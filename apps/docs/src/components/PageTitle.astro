@@ -1,0 +1,29 @@
+---
+import Status from './Status.astro';
+const { title, status } = Astro.locals.starlightRoute.entry.data;
+---
+
+<div class="title">
+	<h1 id="_top">{title}</h1>
+	{status && <Status is={status} />}
+</div>
+
+<style>
+	.title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1rem;
+		margin-top: 1.5rem;
+	}
+	h1 {
+		font-family: var(--cc-font-display);
+		font-size: clamp(2.25rem, 1.6rem + 2.6vw, 3.4rem);
+		font-weight: 500;
+		line-height: 1.05;
+		letter-spacing: -0.02em;
+		font-variation-settings: 'opsz' 72;
+		color: var(--cc-text-strong);
+		text-wrap: balance;
+	}
+</style>

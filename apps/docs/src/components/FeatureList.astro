@@ -1,0 +1,70 @@
+---
+import { FEATURES } from '../lib/features';
+import Status from './Status.astro';
+import { href } from '../lib/href';
+
+
+---
+
+<ul class="features not-content">
+	{FEATURES.map((f) => (
+		<li>
+			<div class="head">
+				<h3>{f.page ? <a href={href(f.page)}>{f.name}</a> : f.name}</h3>
+				<Status is={f.status} />
+			</div>
+			<p>{f.summary}</p>
+		</li>
+	))}
+</ul>
+
+<style>
+	.features {
+		display: grid;
+		gap: 0;
+		padding: 0;
+		list-style: none;
+		border-top: 1px solid var(--cc-hairline);
+	}
+	li {
+		padding: 1.25rem 0 1.35rem;
+		border-bottom: 1px solid var(--cc-hairline);
+	}
+	.head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+	h3 {
+		font-family: var(--cc-font-display);
+		font-size: 1.3rem;
+		font-weight: 520;
+		letter-spacing: -0.01em;
+		color: var(--cc-text-strong);
+	}
+	h3 a {
+		color: inherit;
+		text-decoration: none;
+	}
+	h3 a:hover {
+		color: var(--cc-accent);
+	}
+	p {
+		margin-top: 0.4rem;
+		max-width: 46ch;
+		color: var(--cc-text-muted);
+		line-height: 1.55;
+	}
+	@media (min-width: 48rem) {
+		.features {
+			grid-template-columns: repeat(2, 1fr);
+			column-gap: 3rem;
+		}
+	}
+	@media (min-width: 72rem) {
+		.features {
+			grid-template-columns: repeat(3, 1fr);
+		}
+	}
+</style>

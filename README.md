@@ -9,7 +9,7 @@
 
 > **Status: early development.** The Worker skeleton, the release pipeline and the docs are in place. The app is being built.
 
-## What it is
+## Planned app features
 
 - **A comfortable remote.** One-thumb control with presets, live feedback and an emergency stop that always wins.
 - **Sharing with real granularity.** Invite identified members with permanent access, or guests with an expiring link. Per shocker, you set the modes, the maximum intensity and duration, the cooldown, the time windows and the expiry.
@@ -37,7 +37,7 @@ Every commit and PR title follows [Conventional Commits](https://www.conventiona
 
 ## Docs
 
-[Architecture](docs/architecture.md) · [Releases](docs/releases.md) · [Contributor rules](AGENTS.md)
+[Documentation site](https://sigterm-015.github.io/ConCurrent/) · [Architecture](docs/architecture.md) · [Releases](docs/releases.md) · [Contributor rules](AGENTS.md)
 
 ## License
 

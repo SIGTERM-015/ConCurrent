@@ -1,39 +1,41 @@
 # Architecture
 
-ConCurrent is one Cloudflare Worker (Hono) that fronts PiShock and OpenShock devices. A deployment runs one build, either a nightly or a stable one: see [Releases](releases.md).
+ConCurrent runs on one Cloudflare Worker using Hono. Today the Worker serves `/healthz`, which reports its version and channel. A deployment runs either a nightly or a stable release. See [Releases](releases.md).
+
+The rest of this page describes the planned architecture for controlling PiShock and OpenShock devices.
 
 ## Identity
 
-Identity is [Clerk](https://clerk.com). Sign-in methods are switched on in the Clerk dashboard, not in code: Discord, Google, email with password, and passkeys. The Worker never stores a password. It verifies the Clerk session JWT on every request and maps the Clerk user id to a member of a space.
+Identified members will sign in through [Clerk](https://clerk.com) using Discord, Google, email and password, or passkeys. The Worker will verify the Clerk session token and map its user ID to a member of a space. Clerk will handle passwords.
 
-Guests are not Clerk users. An invitation is a signed, expiring token in a link. It carries the space, the shockers and the limits the guest gets, and it can be revoked before it expires.
+Guests will use signed, expiring invitations without a Clerk account. A guest link will specify the space, the devices and the guest's limits. The owner will be able to revoke the invitation early.
 
 ## Who may do what
 
-A **space** owns shockers. Every member holds a grant per shocker. A grant is data, never a role name:
+A **space** will own devices. Each member will have a grant per device. The planned fields are:
 
 | Field | Meaning |
 | --- | --- |
 | `view` | See state, battery and the activity feed |
 | `vibrate`, `sound`, `shock` | Which modes the member may send |
-| `maxIntensity`, `maxDuration` | Hard caps, 0 to 100 and seconds |
+| `maxIntensity`, `maxDuration` | Maximum intensity (0 to 100) and duration (seconds) |
 | `cooldown` | Minimum seconds between two commands |
 | `schedule` | Time windows in which the grant is live |
-| `games` | May start mini-games that use the shocker |
+| `games` | May start mini-games that use the device |
 | `webhooks` | May create inbound webhooks for it |
-| `expiresAt` | The grant ends by itself |
+| `expiresAt` | When access ends |
 
-A guest link is a grant with an `expiresAt` that nobody has to remember to revoke. Every command is checked against the grant in one place, before it reaches a device, whatever its origin: the app, a webhook, the API, the MCP server, a game or a heart-rate rule.
+An identified member can be granted ongoing access in this design. A guest grant will always have an expiry. Every command will pass through one grant check in the Worker before it reaches a device.
 
-## Surfaces
+## Planned surfaces
 
-- **Web app and Android.** One responsive client, installable as a PWA, with Android home-screen widgets.
-- **REST API.** Described by an OpenAPI document served at `/openapi.json`. API keys carry a grant like any member.
-- **MCP server.** The same operations as tools, with the same grant checks.
-- **Webhooks.** An inbound endpoint with a secret and a payload mapping, such as a tip event to a 2 s vibration at 30%.
-- **Heart-rate band.** Readings from a band feed rules such as "above 140 bpm, vibrate".
-- **Mini-games.** Russian roulette and guess the intensity, always inside the grant of whoever plays.
+- **Web and Android.** A responsive client installable as a PWA. Home-screen widgets are planned for Android and iOS.
+- **REST API.** An OpenAPI description at `/openapi.json` and API keys scoped by grant.
+- **MCP server.** Tools for the same operations, with the same grant checks.
+- **Webhooks.** Inbound endpoints with a secret and an event-to-command mapping.
+- **Heart-rate bands.** Sports band readings as inputs to rules.
+- **Mini-games.** Russian roulette and guess the intensity, subject to the player's grant.
 
 ## Safety
 
-The emergency stop is always one tap away and always wins. Caps and cooldowns live in the Worker, so a client cannot raise them.
+The planned remote will keep the emergency stop one tap away and give it priority over other commands. The Worker will enforce caps and cooldowns independently of the client.

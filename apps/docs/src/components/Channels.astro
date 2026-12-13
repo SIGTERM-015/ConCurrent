@@ -1,0 +1,154 @@
+---
+import { href } from '../lib/href';
+
+// Fourteen nights of main. Night 7 is the nightly a maintainer promoted, so stable uses that exact commit.
+const nights = Array.from({ length: 14 }, (_, i) => ({ night: i + 1, built: ![3, 10].includes(i + 1) }));
+const PROMOTED = 7;
+---
+
+<section class="channels not-content" aria-labelledby="channels-title">
+	<div class="intro">
+		<h2 id="channels-title">One Worker, two channels</h2>
+		<p>
+			You pick a channel by picking a release. Nightlies come from <code>main</code>. Stable promotion rebuilds the latest nightly commit
+			with its stable version.
+		</p>
+	</div>
+
+	<div class="track" role="img" aria-label="Example showing fourteen nights. Twelve produced a nightly. The nightly from night 7 became the stable release.">
+		<ol class="nights">
+			{nights.map(({ night, built }) => (
+				<li class:list={['night', { skipped: !built, promoted: night === PROMOTED }]}></li>
+			))}
+		</ol>
+		<div class="promotion" style={`--at: ${(PROMOTED - 0.5) / nights.length}`}></div>
+	</div>
+
+	<dl class="pair">
+		<div>
+			<dt>Nightly</dt>
+			<dd>
+				Built from <code>main</code> at 03:17 UTC when the Worker changed and CI passed. Published as a GitHub
+				pre-release, such as <code>0.3.0-nightly.20261126.57</code>.
+			</dd>
+		</div>
+		<div>
+			<dt>Stable</dt>
+			<dd>
+				The commit of the latest nightly, unchanged, when a maintainer decides. Published as the latest release, such
+				as <code>0.3.0</code>.
+			</dd>
+		</div>
+	</dl>
+	<p class="more"><a href={href('releases')}>How releases work</a></p>
+</section>
+
+<style>
+	.channels {
+		display: grid;
+		gap: 2rem;
+	}
+	.intro {
+		max-width: 40rem;
+	}
+	h2 {
+		font-family: var(--cc-font-display);
+		font-size: clamp(2rem, 1.5rem + 2vw, 3rem);
+		font-weight: 460;
+		line-height: 1.05;
+		letter-spacing: -0.025em;
+		color: var(--cc-text-strong);
+	}
+	.intro p {
+		margin-top: 1rem;
+		font-size: 1.0625rem;
+		line-height: 1.6;
+		color: var(--cc-text);
+	}
+	code {
+		font-size: 0.88em;
+		padding: 0.1em 0.35em;
+		border-radius: 0.3rem;
+		background: var(--cc-surface-2);
+		color: var(--cc-text-strong);
+	}
+	.track {
+		position: relative;
+		padding-bottom: 2.75rem;
+	}
+	.nights {
+		display: grid;
+		grid-template-columns: repeat(14, 1fr);
+		align-items: center;
+		gap: 0;
+		padding: 0;
+		margin: 0;
+		list-style: none;
+		background: linear-gradient(var(--cc-hairline), var(--cc-hairline)) center / 100% 2px no-repeat;
+	}
+	.night {
+		justify-self: center;
+		width: 0.85rem;
+		height: 0.85rem;
+		border-radius: 50%;
+		background: var(--cc-bg);
+		border: 2px solid var(--cc-accent);
+		margin: 0;
+	}
+	.night.skipped {
+		width: 0.4rem;
+		height: 0.4rem;
+		border-color: var(--cc-text-faint);
+	}
+	.night.promoted {
+		background: var(--cc-accent);
+		box-shadow: 0 0 0 5px var(--cc-accent-soft);
+	}
+	.promotion {
+		position: absolute;
+		left: calc(var(--at) * 100%);
+		top: 0.85rem;
+		height: 2rem;
+		border-left: 2px solid var(--cc-accent);
+	}
+	.promotion::after {
+		content: 'stable';
+		position: absolute;
+		top: 100%;
+		left: -1px;
+		transform: translate(-50%, 0.25rem);
+		padding: 0.1rem 0.6rem;
+		border-radius: 999px;
+		font-size: 0.8rem;
+		font-weight: 600;
+		background: var(--cc-accent);
+		color: var(--cc-on-accent);
+	}
+	.pair {
+		display: grid;
+		gap: 1.5rem;
+		margin: 0;
+	}
+	dt {
+		font-family: var(--cc-font-display);
+		font-size: 1.35rem;
+		font-weight: 520;
+		color: var(--cc-text-strong);
+	}
+	dd {
+		margin: 0.4rem 0 0;
+		color: var(--cc-text-muted);
+		line-height: 1.6;
+	}
+	.more a {
+		color: var(--cc-accent);
+		font-weight: 600;
+		text-underline-offset: 0.22em;
+	}
+	@media (min-width: 48rem) {
+		.pair {
+			grid-template-columns: 1fr 1fr;
+			gap: 3rem;
+		}
+	}
+</style>

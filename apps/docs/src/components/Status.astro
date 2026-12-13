@@ -1,0 +1,11 @@
+---
+import { STATUS, type Status } from '../lib/status';
+
+interface Props {
+	is: Status;
+}
+const { is } = Astro.props;
+const { label, hint } = STATUS[is];
+---
+
+<span class:list={['cc-status', `cc-status--${is}`]} title={hint}>{label}</span>

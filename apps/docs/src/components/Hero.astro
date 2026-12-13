@@ -1,0 +1,103 @@
+---
+import CapWave from './CapWave.astro';
+
+const { data } = Astro.locals.starlightRoute.entry;
+const { title = data.title, tagline, actions = [] } = data.hero ?? {};
+---
+
+<header class="hero">
+	<div class="copy">
+		<h1 id="_top">{title}</h1>
+		{tagline && <p class="tagline" set:html={tagline} />}
+		<div class="actions">
+			{actions.map(({ link, text, variant }) => (
+				<a class:list={['action', `action--${variant}`]} href={link}>{text}</a>
+			))}
+		</div>
+	</div>
+	<CapWave />
+</header>
+
+<style>
+	.hero {
+		display: grid;
+		gap: 2.5rem;
+		padding-block: 2rem 3rem;
+	}
+	.copy {
+		display: flex;
+		flex-direction: column;
+		gap: 1.25rem;
+	}
+	h1 {
+		font-family: var(--cc-font-display);
+		font-size: clamp(3rem, 1.8rem + 6vw, 6rem);
+		font-weight: 440;
+		line-height: 0.95;
+		letter-spacing: -0.035em;
+		font-variation-settings: 'opsz' 72;
+		color: var(--cc-text-strong);
+		text-wrap: balance;
+	}
+	.tagline {
+		max-width: 34rem;
+		font-size: clamp(1.05rem, 0.95rem + 0.5vw, 1.25rem);
+		line-height: 1.55;
+		color: var(--cc-text);
+		text-wrap: pretty;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem;
+		margin-top: 0.5rem;
+	}
+	.action {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.875rem;
+		padding: 0 1.25rem;
+		border-radius: 999px;
+		font-weight: 600;
+		text-decoration: none;
+		transition:
+			background-color 160ms ease-out,
+			box-shadow 160ms ease-out,
+			transform 160ms ease-out;
+	}
+	.action--primary {
+		background: var(--cc-accent);
+		color: var(--cc-on-accent);
+		box-shadow: 0 6px 24px -8px var(--cc-glow);
+	}
+	.action--primary:hover {
+		background: var(--cc-accent-strong);
+		box-shadow: 0 10px 32px -8px var(--cc-glow);
+		transform: translateY(-1px);
+	}
+	.action--secondary,
+	.action--minimal {
+		color: var(--cc-text-strong);
+		box-shadow: inset 0 0 0 1.5px var(--cc-hairline);
+	}
+	.action--secondary:hover,
+	.action--minimal:hover {
+		box-shadow: inset 0 0 0 1.5px var(--cc-accent);
+	}
+	@media (min-width: 60rem) {
+		.hero {
+			grid-template-columns: 5fr 6fr;
+			align-items: center;
+			gap: 3.5rem;
+			padding-block: 4.5rem 5rem;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.action {
+			transition: none;
+		}
+		.action:hover {
+			transform: none;
+		}
+	}
+</style>

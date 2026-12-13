@@ -1,0 +1,101 @@
+---
+import { href } from '../lib/href';
+import Status from './Status.astro';
+---
+
+<section class="safety not-content" aria-labelledby="safety-title">
+	<div class="stop" aria-hidden="true">
+		<span>Stop</span>
+	</div>
+	<div class="body">
+		<h2 id="safety-title">Safety lives in the Worker</h2>
+		<Status is="planned" />
+		<ul>
+			<li>The emergency stop is one tap away on every screen, and it overrides every other command.</li>
+			<li>Caps, cooldowns and time windows are enforced on the server. A modified client cannot raise them.</li>
+			<li>
+				Every command passes one grant check before it reaches a device, whether it comes from the app, a webhook, the
+				API, the MCP server, a game or a heart-rate rule.
+			</li>
+			<li>A guest link expires by itself. Nobody has to remember to revoke it.</li>
+		</ul>
+		<p class="more"><a href={href('concepts')}>Read about grants and the stop</a></p>
+	</div>
+</section>
+
+<style>
+	.safety {
+		display: grid;
+		gap: 2rem;
+		align-items: center;
+		padding: clamp(1.5rem, 1rem + 3vw, 3rem);
+		border-radius: 1rem;
+		background: var(--cc-surface);
+		border: 1px solid var(--cc-hairline);
+	}
+	.stop {
+		display: grid;
+		place-items: center;
+		justify-self: center;
+		width: clamp(8rem, 6rem + 8vw, 11rem);
+		aspect-ratio: 1;
+		border-radius: 50%;
+		background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--cc-stop-fill) 82%, white), var(--cc-stop-fill) 68%);
+		box-shadow:
+			0 0 0 10px color-mix(in srgb, var(--cc-stop-fill) 18%, transparent),
+			0 18px 40px -12px color-mix(in srgb, var(--cc-stop-fill) 60%, transparent);
+	}
+	.stop span {
+		font-family: var(--cc-font-display);
+		font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.2rem);
+		font-weight: 600;
+		color: var(--cc-on-stop);
+		letter-spacing: -0.01em;
+	}
+	h2 {
+		font-family: var(--cc-font-display);
+		font-size: clamp(2rem, 1.5rem + 2vw, 3rem);
+		font-weight: 460;
+		line-height: 1.05;
+		letter-spacing: -0.025em;
+		color: var(--cc-text-strong);
+		margin-bottom: 0.75rem;
+	}
+	ul {
+		display: grid;
+		gap: 0.75rem;
+		margin: 1.25rem 0 0;
+		padding: 0;
+		list-style: none;
+	}
+	li {
+		position: relative;
+		padding-left: 1.5rem;
+		line-height: 1.55;
+		color: var(--cc-text);
+		max-width: 60ch;
+	}
+	li::before {
+		content: '';
+		position: absolute;
+		left: 0;
+		top: 0.6em;
+		width: 0.6rem;
+		height: 2px;
+		background: var(--cc-stop);
+	}
+	.more {
+		margin-top: 1.5rem;
+	}
+	.more a {
+		color: var(--cc-accent);
+		font-weight: 600;
+		text-underline-offset: 0.22em;
+	}
+	@media (min-width: 52rem) {
+		.safety {
+			grid-template-columns: auto 1fr;
+			gap: 3.5rem;
+		}
+	}
+</style>

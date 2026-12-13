@@ -1,0 +1,150 @@
+---
+// The hero visual. Each pulse is a command someone sends, drawn at the intensity they asked for. The grant caps
+// intensity at CAP, so the bright line is what reaches the device: every peak above the cap is cut flat.
+const CAP = 60;
+const commands = [
+	{ intensity: 35, seconds: 1.2 },
+	{ intensity: 85, seconds: 2 },
+	{ intensity: 50, seconds: 1 },
+	{ intensity: 100, seconds: 1.6 },
+	{ intensity: 25, seconds: 0.8 },
+	{ intensity: 70, seconds: 1.4 },
+	{ intensity: 45, seconds: 1.1 },
+];
+
+const W = 640;
+const H = 300;
+const BASE = 250;
+const TOP = 50;
+const GAP = 0.9;
+const RAMP = 0.25;
+const total = commands.reduce((sum, c) => sum + c.seconds + GAP, GAP);
+const x = (seconds: number) => (seconds / total) * W;
+const y = (intensity: number) => BASE - ((BASE - TOP) * intensity) / 100;
+
+function wave(level: (intensity: number) => number): string {
+	let t = GAP;
+	let d = `M0 ${BASE} H${x(t).toFixed(1)}`;
+	for (const c of commands) {
+		const top = y(level(c.intensity)).toFixed(1);
+		d += ` L${x(t + RAMP).toFixed(1)} ${top} H${x(t + c.seconds - RAMP).toFixed(1)} L${x(t + c.seconds).toFixed(1)} ${BASE}`;
+		t += c.seconds + GAP;
+		d += ` H${x(t).toFixed(1)}`;
+	}
+	return d;
+}
+
+const requested = wave((i) => i);
+const delivered = wave((i) => Math.min(i, CAP));
+let t = GAP;
+const clamps = commands.flatMap((c) => {
+	const start = t;
+	t += c.seconds + GAP;
+	return c.intensity > CAP ? [{ x1: x(start + RAMP), x2: x(start + c.seconds - RAMP), cut: c.intensity - CAP }] : [];
+});
+const capY = y(CAP);
+---
+
+<figure class="capwave">
+	<svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="capwave-title">
+		<title id="capwave-title">
+			Example of a planned intensity limit. The dashed trace shows requests, and the solid trace stays at or below {CAP}.
+		</title>
+		<defs>
+			<linearGradient id="capwave-cut" x1="0" y1="0" x2="0" y2="1">
+				<stop offset="0" stop-color="var(--cc-stop)" stop-opacity="0"></stop>
+				<stop offset="1" stop-color="var(--cc-stop)" stop-opacity="0.22"></stop>
+			</linearGradient>
+		</defs>
+		{[0, 25, 50, 75, 100].map((i) => <line class="grid" x1="0" x2={W} y1={y(i)} y2={y(i)}></line>)}
+		{clamps.map((c) => <rect x={c.x1} width={c.x2 - c.x1} y={y(CAP + c.cut)} height={capY - y(CAP + c.cut)} fill="url(#capwave-cut)"></rect>)}
+		<path class="requested" d={requested}></path>
+		<line class="cap" x1="0" x2={W} y1={capY} y2={capY}></line>
+		<path class="delivered" d={delivered}></path>
+		{clamps.map((c) => <line class="clamp" x1={c.x1} x2={c.x2} y1={capY} y2={capY}></line>)}
+	</svg>
+	<figcaption>
+		<strong>Example of a planned intensity limit</strong>
+		<span class="key key--requested">Requested</span>
+		<span class="key key--delivered">Within limit</span>
+		<span class="key key--cap"><code>maxIntensity: {CAP}</code></span>
+	</figcaption>
+</figure>
+
+<style>
+	.capwave {
+		margin: 0;
+		width: 100%;
+	}
+	svg {
+		display: block;
+		width: 100%;
+		height: auto;
+		overflow: visible;
+	}
+	.grid {
+		stroke: var(--cc-hairline);
+		stroke-width: 1;
+		opacity: 0.6;
+	}
+	.requested {
+		fill: none;
+		stroke: var(--cc-text-faint);
+		stroke-width: 1.5;
+		stroke-dasharray: 3 5;
+	}
+	.cap {
+		stroke: var(--cc-stop);
+		stroke-width: 1.5;
+		stroke-dasharray: 8 6;
+	}
+	.delivered {
+		fill: none;
+		stroke: var(--cc-accent);
+		stroke-width: 3;
+		stroke-linejoin: round;
+	}
+	.clamp {
+		stroke: var(--cc-stop);
+		stroke-width: 4;
+		stroke-linecap: round;
+	}
+	figcaption {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem 1.25rem;
+		margin-top: 0.75rem;
+		font-size: var(--sl-text-sm);
+		color: var(--cc-text-muted);
+	}
+	figcaption strong {
+		flex-basis: 100%;
+		color: var(--cc-text);
+	}
+	.key {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+	.key::before {
+		content: '';
+		width: 1.5rem;
+		border-top: 2px solid;
+	}
+	.key--requested::before {
+		border-top: 2px dashed var(--cc-text-faint);
+	}
+	.key--delivered::before {
+		border-color: var(--cc-accent);
+		border-width: 3px;
+	}
+	.key--cap::before {
+		border-top: 2px dashed var(--cc-stop);
+	}
+	.key code {
+		font-size: inherit;
+		background: none;
+		padding: 0;
+		color: var(--cc-text);
+	}
+</style>

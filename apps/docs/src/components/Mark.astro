@@ -1,0 +1,24 @@
+---
+// The ConCurrent mark. An open ring for control, a pulse through its gap for current.
+interface Props {
+	size?: number;
+	class?: string;
+}
+const { size = 28, class: className } = Astro.props;
+---
+
+<svg class:list={['cc-mark', className]} viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
+	<g fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+		<path class="ring" d="M22.4 9.6A9 9 0 1 0 22.4 22.4"></path>
+		<path class="pulse" d="M10.5 16H15l2-5 3 10 2-5h6"></path>
+	</g>
+</svg>
+
+<style>
+	.ring {
+		stroke: var(--cc-text-strong);
+	}
+	.pulse {
+		stroke: var(--cc-accent);
+	}
+</style>

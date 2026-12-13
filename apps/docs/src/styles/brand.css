@@ -1,0 +1,86 @@
+/*
+	Provisional documentation theme: every colour and typeface on the docs site. site.css and the components read only these
+	--cc-* tokens, so a new identity replaces this file and nothing else. The second half maps the tokens onto
+	Starlight's --sl-* variables.
+*/
+
+:root {
+	--cc-font-display: 'Newsreader Variable', 'Iowan Old Style', Georgia, serif;
+	--cc-font-sans: 'Instrument Sans Variable', system-ui, sans-serif;
+	--cc-font-mono: 'Geist Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+	/* Dark: deep ink with a blue cast, warm paper text, a muted blue accent. */
+	--cc-bg: #0e1120;
+	--cc-surface: #151a2e;
+	--cc-surface-2: #1c2238;
+	--cc-hairline: #2a3150;
+	--cc-text-strong: #f7f4ea;
+	--cc-text: #e2ded1;
+	--cc-text-muted: #a3a8bd;
+	--cc-text-faint: #6e7590;
+	--cc-accent: #a2c2c8;
+	--cc-accent-strong: #c6dce0;
+	--cc-accent-soft: #26393f;
+	--cc-on-accent: #0e1120;
+	--cc-glow: rgb(162 194 200 / 0.45);
+	--cc-stop: #ff6b5e;
+	--cc-stop-fill: #c2361f;
+	--cc-on-stop: #ffffff;
+	--cc-code-bg: #11152a;
+	--cc-selection: rgb(162 194 200 / 0.32);
+}
+
+:root[data-theme='light'] {
+	/* Light: warm off-white paper, ink text, a darker blue accent. */
+	--cc-bg: #f5f1e6;
+	--cc-surface: #ece6d7;
+	--cc-surface-2: #e3dccb;
+	--cc-hairline: #d4ccb8;
+	--cc-text-strong: #0e1120;
+	--cc-text: #23273a;
+	--cc-text-muted: #55596b;
+	--cc-text-faint: #8a8775;
+	--cc-accent: #365968;
+	--cc-accent-strong: #213d49;
+	--cc-accent-soft: #dae4e4;
+	--cc-on-accent: #f5f1e6;
+	--cc-glow: rgb(54 89 104 / 0.28);
+	--cc-stop: #c2361f;
+	--cc-stop-fill: #c2361f;
+	--cc-on-stop: #ffffff;
+	--cc-code-bg: #efeadf;
+	--cc-selection: rgb(54 89 104 / 0.18);
+}
+
+:root,
+:root[data-theme='light'] {
+	--sl-font: var(--cc-font-sans);
+	--sl-font-mono: var(--cc-font-mono);
+
+	--sl-color-white: var(--cc-text-strong);
+	--sl-color-gray-1: var(--cc-text-strong);
+	--sl-color-gray-2: var(--cc-text);
+	--sl-color-gray-3: var(--cc-text-muted);
+	--sl-color-gray-4: var(--cc-text-faint);
+	--sl-color-gray-5: var(--cc-hairline);
+	--sl-color-gray-6: var(--cc-surface);
+	--sl-color-gray-7: var(--cc-surface);
+	--sl-color-black: var(--cc-bg);
+
+	--sl-color-accent-low: var(--cc-accent-soft);
+	--sl-color-accent: var(--cc-accent);
+	--sl-color-accent-high: var(--cc-accent-strong);
+
+	--sl-color-text: var(--cc-text);
+	--sl-color-text-accent: var(--cc-accent);
+	--sl-color-text-invert: var(--cc-on-accent);
+	--sl-color-bg: var(--cc-bg);
+	--sl-color-bg-nav: var(--cc-bg);
+	--sl-color-bg-sidebar: var(--cc-bg);
+	--sl-color-bg-inline-code: var(--cc-surface-2);
+	--sl-color-bg-accent: var(--cc-accent);
+	--sl-color-hairline-light: var(--cc-hairline);
+	--sl-color-hairline: var(--cc-hairline);
+	--sl-color-hairline-shade: var(--cc-hairline);
+	--sl-color-backdrop-overlay: rgb(14 17 32 / 0.7);
+}

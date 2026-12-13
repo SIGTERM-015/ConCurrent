@@ -1,0 +1,75 @@
+// Copies the Markdown in /docs into the site, so /docs stays the one source of truth. Every build and typecheck
+// runs it. It turns the first `# heading` into the page title, rewrites links between the synced files into site
+// links and links to other repository files into GitHub links, and writes the grant table that the concepts page
+// imports. A missing heading or table fails the build rather than publishing a half page.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { BASE, REPO } from '../site.mjs';
+
+const app = fileURLToPath(new URL('..', import.meta.url));
+const repo = fileURLToPath(new URL('../../..', import.meta.url));
+
+export const SOURCES = [
+	{
+		source: 'docs/architecture.md',
+		page: 'architecture',
+		description: 'The design of ConCurrent. Identity, grants, surfaces and safety, in one page.',
+		status: 'partial',
+	},
+	{
+		source: 'docs/releases.md',
+		page: 'releases',
+		title: 'Releases and channels',
+		description: 'How nightly and stable releases are made, verified, deployed and fixed.',
+	},
+];
+
+const pageOf = new Map(SOURCES.map((s) => [s.source, s.page]));
+
+export function rewriteLinks(markdown, source) {
+	return markdown.replace(/\]\(([^)\s]+)\)/g, (match, target) => {
+		if (/^[a-z]+:|^#/.test(target)) return match;
+		const [path, hash = ''] = target.split('#');
+		const file = posix.normalize(posix.join(posix.dirname(source), path));
+		const anchor = hash ? `#${hash}` : '';
+		const page = pageOf.get(file);
+		if (page) return `](${BASE}/${page}/${anchor})`;
+		return `](${REPO}/blob/main/${file}${anchor})`;
+	});
+}
+
+export function toPage(markdown, { source, title, description, status }) {
+	const heading = /^# (.+)\n+/.exec(markdown);
+	if (!heading) throw new Error(`${source} must start with a "# " heading`);
+	const frontmatter = [
+		'---',
+		`title: ${JSON.stringify(title ?? heading[1])}`,
+		`description: ${JSON.stringify(description)}`,
+		status && `status: ${status}`,
+		`editUrl: ${REPO}/edit/main/${source}`,
+		'---',
+		`<!-- Written by apps/docs/scripts/sync-docs.mjs from ${source}. Edit that file. -->`,
+	].filter(Boolean);
+	return `${frontmatter.join('\n')}\n\n${rewriteLinks(markdown.slice(heading[0].length), source)}`;
+}
+
+export function grantTable(markdown) {
+	const table = /^\| Field \| Meaning \|\n(?:\|.*\|\n?)+/m.exec(markdown);
+	if (!table) throw new Error('docs/architecture.md lost its "| Field | Meaning |" grant table');
+	return table[0];
+}
+
+function write(relative, content) {
+	const file = `${app}${relative}`;
+	mkdirSync(dirname(file), { recursive: true });
+	writeFileSync(file, content);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+	for (const entry of SOURCES) {
+		const markdown = readFileSync(`${repo}${entry.source}`, 'utf8');
+		write(`src/content/docs/${entry.page}.md`, toPage(markdown, entry));
+	}
+	write('src/generated/grant-fields.md', grantTable(readFileSync(`${repo}docs/architecture.md`, 'utf8')));
+}

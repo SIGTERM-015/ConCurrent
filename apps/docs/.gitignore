@@ -1,0 +1,5 @@
+.astro
+# Written by scripts/sync-docs.mjs from the Markdown in /docs. Edit the source there.
+src/content/docs/architecture.md
+src/content/docs/releases.md
+src/generated

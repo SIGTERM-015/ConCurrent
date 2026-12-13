@@ -1,0 +1,29 @@
+---
+title: Concepts
+description: How invitations, per-device grants and release channels fit together.
+status: partial
+---
+
+import { Content as GrantFields } from '../../generated/grant-fields.md';
+
+The release channels exist today. The access model below describes the planned app.
+
+## Members and guests
+
+A space will group devices and the people invited to use them. An identified member will sign in through Clerk using Discord, Google, email and password, or a passkey. An owner will be able to give that person ongoing access, with separate limits for each device.
+
+For a short visit, the owner will be able to send a guest a link containing a signed invitation token. The token will identify the space, the devices and the limits. Guests will use the link without a Clerk account. The owner will be able to revoke the invitation before its expiry.
+
+## What a grant allows
+
+A grant will describe what one person may do with one device. For example, an owner could let a guest see the device state and use vibration for the evening while reserving other modes for themselves.
+
+<GrantFields />
+
+## One check for every command
+
+The Worker will check the applicable grant before sending any command to a device. A game, widget, webhook or heart-rate rule will have to respect the same limits as the remote. The planned emergency stop will take priority over other commands.
+
+## Nightly and stable
+
+A deployment runs one Worker. Choose its channel by selecting a release. Nightlies follow qualifying changes on `main`. Stable promotion uses the exact commit of the latest nightly and stamps it with a stable version. See [releases and channels](../releases/).
