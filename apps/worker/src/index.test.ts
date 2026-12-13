@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { app } from './index';
+import { app } from './app';
 import { channelOf } from './version';
 
 test('/healthz reports the stamped version and its channel', async () => {

@@ -1,0 +1,125 @@
+import { OpenAPIRegistry, OpenApiGeneratorV31, type RouteConfig } from '@asteasolutions/zod-to-openapi';
+import {
+  CommandSchema,
+  DeviceSchema,
+  GrantSchema,
+  InvitationSchema,
+  MemberSchema,
+  SpaceSchema,
+} from '@concurrent/core';
+import { z } from 'zod';
+import { DeviceInput, DeviceUpdate, MemberInput, MemberUpdate, SpaceInput } from './contracts';
+
+function document() {
+  const r = new OpenAPIRegistry();
+  for (const [name, description] of [
+    ['ClerkBearer', 'Clerk session JWT'],
+    ['GuestToken', 'Expiring invitation token'],
+  ] as const)
+    r.registerComponent('securitySchemes', name, {
+      type: 'http',
+      scheme: 'bearer',
+      bearerFormat: 'JWT',
+      description,
+    });
+  const space = r.register('Space', SpaceSchema);
+  const device = r.register('Device', DeviceSchema);
+  const member = r.register('Member', MemberSchema);
+  const grant = r.register('Grant', GrantSchema);
+  const invitation = r.register('Invitation', InvitationSchema);
+  const cmd = r.register('Command', CommandSchema);
+  const state = r.register(
+    'State',
+    z.object({
+      type: z.literal('state'),
+      simulated: z.literal(true),
+      requestedLevel: z.int(),
+      acknowledgedLevel: z.int(),
+      lastAckAt: z.int().nullable(),
+    }),
+  );
+  const error = {
+    description: 'Request failed',
+    content: { 'application/json': { schema: z.object({ error: z.string() }) } },
+  };
+  function route(
+    method: RouteConfig['method'],
+    path: string,
+    summary: string,
+    status: number,
+    response?: z.ZodType,
+    input?: z.ZodType,
+    guest = false,
+  ) {
+    const params = Object.fromEntries(
+      [...path.matchAll(/\{(\w+)\}/g)].map((m) => [m[1]!, z.string().min(1)]),
+    );
+    r.registerPath({
+      method,
+      path: '/api/v1' + path,
+      summary,
+      request: {
+        params: z.object(params),
+        body: input ? { required: true, content: { 'application/json': { schema: input } } } : undefined,
+      },
+      security: guest ? [{ ClerkBearer: [] }, { GuestToken: [] }] : [{ ClerkBearer: [] }],
+      responses: {
+        [status]: {
+          description: summary,
+          content: response ? { 'application/json': { schema: response } } : undefined,
+        },
+        default: error,
+      },
+    });
+  }
+  const spaces = '/spaces/{spaceId}';
+  const devices = '/devices/{deviceId}';
+  const members = spaces + '/members';
+  const grants = devices + '/grants/{userId}';
+  route('get', '/spaces', 'List accessible spaces', 200, z.array(space), undefined, true);
+  route('post', '/spaces', 'Create a space', 201, space, SpaceInput);
+  route('get', spaces, 'Read space', 200, space, undefined, true);
+  route('patch', spaces, 'Rename space', 200, space, SpaceInput);
+  route('delete', spaces, 'Delete space', 204);
+  route('get', spaces + '/devices', 'List visible devices', 200, z.array(device), undefined, true);
+  route('post', spaces + '/devices', 'Register device', 201, device, DeviceInput);
+  route('get', devices, 'Read device', 200, device, undefined, true);
+  route('patch', devices, 'Rename device', 200, device, DeviceUpdate);
+  route('delete', devices, 'Delete device', 204);
+  route('get', members, 'List members', 200, z.array(member));
+  route('post', members, 'Add member', 201, member, MemberInput);
+  route('get', members + '/{userId}', 'Read member', 200, member);
+  route('patch', members + '/{userId}', 'Set member display name', 200, member, MemberUpdate);
+  route('delete', members + '/{userId}', 'Remove member and grants', 204);
+  route('get', devices + '/grants', 'List grants', 200, z.array(z.object({ userId: z.string(), grant })));
+  route('get', grants, 'Read grant', 200, grant);
+  route('put', grants, 'Create or replace grant', 200, grant, grant);
+  route('delete', grants, 'Delete grant', 204);
+  route(
+    'post',
+    spaces + '/invitations',
+    'Issue an invitation',
+    201,
+    z.object({ id: z.string(), token: z.string().optional() }),
+    invitation,
+  );
+  route('delete', spaces + '/invitations/{invitationId}', 'Revoke invitation', 204);
+  route('post', '/invitations/{invitationId}/accept', 'Accept identified invitation', 204);
+  route('post', devices + '/commands', 'Apply simulated command', 200, state, cmd, true);
+  route('post', devices + '/stop', 'Stop simulated session', 200, state, undefined, true);
+  route(
+    'get',
+    devices + '/live',
+    'Upgrade to WebSocket for simulated device state',
+    101,
+    undefined,
+    undefined,
+    true,
+  );
+  return new OpenApiGeneratorV31(r.definitions).generateDocument({
+    openapi: '3.1.0',
+    info: { title: 'ConCurrent API', version: 'v1' },
+  });
+}
+let cached: ReturnType<typeof document> | undefined;
+export const openapi = () => (cached ??= document());

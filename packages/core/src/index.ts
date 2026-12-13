@@ -1,0 +1,123 @@
+import { z } from 'zod';
+
+const id = z.string().min(1).max(256);
+const name = z.string().trim().min(1).max(128);
+const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+const windowSchema = z
+  .strictObject({
+    day: z.int().min(0).max(6),
+    start: clock,
+    end: clock,
+  })
+  .refine((w) => w.start !== w.end, 'Window endpoints must differ');
+
+export const GrantSchema = z.strictObject({
+  view: z.boolean(),
+  vibrate: z.boolean(),
+  sound: z.boolean(),
+  shock: z.boolean(),
+  maxIntensity: z.int().min(0).max(100),
+  maxDuration: z.number().nonnegative(),
+  cooldown: z.number().nonnegative(),
+  schedule: z.array(windowSchema).optional(),
+  games: z.boolean(),
+  webhooks: z.boolean(),
+  expiresAt: z.iso.datetime({ offset: true }).optional(),
+});
+export const GuestGrantSchema = GrantSchema.required({ expiresAt: true });
+export const CommandSchema = z.discriminatedUnion('mode', [
+  z.strictObject({ mode: z.literal('stop') }),
+  z.strictObject({
+    mode: z.enum(['vibrate', 'sound', 'shock']),
+    intensity: z.int().min(0).max(100),
+    durationMs: z.int().positive(),
+  }),
+]);
+export const DeviceSchema = z.strictObject({
+  id,
+  name,
+  spaceId: id,
+  kind: z.enum(['pishock', 'openshock']),
+});
+export const SpaceSchema = z.strictObject({ id, name, ownerId: id });
+export const MemberSchema = z.strictObject({ spaceId: id, userId: id, name: name.nullable().optional() });
+export const InvitationSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('identified'),
+    userId: id,
+    grant: GrantSchema,
+    devices: z.array(id).min(1).max(50),
+  }),
+  z.strictObject({ kind: z.literal('guest'), grant: GuestGrantSchema, devices: z.array(id).min(1).max(50) }),
+]);
+export type Grant = z.infer<typeof GrantSchema>;
+export type Command = z.infer<typeof CommandSchema>;
+export type Device = z.infer<typeof DeviceSchema>;
+export type Space = z.infer<typeof SpaceSchema>;
+export type Member = z.infer<typeof MemberSchema>;
+export type Invitation = z.infer<typeof InvitationSchema>;
+
+export type DriverCommand = { mode: 'vibrate' | 'sound'; intensity: number; durationMs: number };
+export type DriverResult = { ok: true } | { ok: false; error: string };
+export type DriverStatus = { online: boolean; battery?: number };
+export interface DeviceDriver {
+  readonly kind: Device['kind'];
+  send(command: DriverCommand): Promise<DriverResult>;
+  stop(): Promise<DriverResult>;
+  status(): Promise<DriverStatus>;
+}
+
+function inSchedule(schedule: NonNullable<Grant['schedule']>, now: number): boolean {
+  const utc = new Date(now);
+  const day = utc.getUTCDay();
+  const time = utc.toISOString().slice(11, 16);
+  return schedule.some((w) =>
+    w.start < w.end
+      ? w.day === day && time >= w.start && time < w.end
+      : (w.day === day && time >= w.start) || ((w.day + 1) % 7 === day && time < w.end),
+  );
+}
+
+export function checkCommand(
+  grant: Grant,
+  command: Command,
+  now: number,
+  lastCommandAt: number | null,
+  isOwner = false,
+): { allowed: true; clamped: Command } | { allowed: false; reason: string } {
+  if (command.mode === 'stop')
+    return grant.view || isOwner
+      ? { allowed: true, clamped: command }
+      : { allowed: false, reason: 'view_required' };
+  if (command.mode === 'shock' || !grant[command.mode]) return { allowed: false, reason: 'mode_denied' };
+  if (grant.expiresAt && now >= Date.parse(grant.expiresAt)) return { allowed: false, reason: 'expired' };
+  if (grant.schedule && !inSchedule(grant.schedule, now))
+    return { allowed: false, reason: 'outside_schedule' };
+  if (lastCommandAt !== null && now - lastCommandAt < grant.cooldown * 1000)
+    return { allowed: false, reason: 'cooldown' };
+  return {
+    allowed: true,
+    clamped: {
+      ...command,
+      intensity: Math.min(grant.maxIntensity, command.intensity),
+      durationMs: Math.min(command.durationMs, Math.floor(grant.maxDuration * 1000)),
+    },
+  };
+}
+
+export const HEARTBEAT_MS = 1500;
+export function effectiveLevel(
+  session: { requestedLevel: number; lastHeartbeatAt: number | null },
+  now: number,
+): number {
+  const age = session.lastHeartbeatAt === null ? Infinity : now - session.lastHeartbeatAt;
+  return age >= 0 && age < HEARTBEAT_MS ? session.requestedLevel : 0;
+}
+
+const words = ['calma', 'leve', 'suave', 'firme', 'intenso'] as const;
+export type LevelWord = (typeof words)[number];
+export function levelWord(level: number, cap: number): LevelWord {
+  if (level <= 0 || cap <= 0) return 'calma';
+  const ratio = Math.min(level, cap) / cap;
+  return words[Math.ceil(ratio * (words.length - 1))] ?? 'calma';
+}
