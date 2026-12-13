@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
+import { z } from 'zod';
 import {
   CreateConnectionInputSchema,
+  DeviceLinkInputSchema,
   type ApiClient,
   type Connection,
   type CreateConnectionInput,
@@ -31,6 +33,7 @@ export function Conexiones({
 }) {
   const [list, setList] = useState<Connection[] | null>(null);
   const [adding, setAdding] = useState(false);
+  const [linking, setLinking] = useState<Connection | null>(null);
 
   const reload = () => api.connections(device.spaceId).then(setList, () => setList([]));
 
@@ -94,9 +97,14 @@ export function Conexiones({
               <strong>{c.label}</strong>
               <small>
                 {KIND_LABEL[c.kind]} · Credenciales guardadas (solo escritura)
-                {c.deviceIds.length > 0 ? ` · ${c.deviceIds.length} disp.` : ''}
+                {c.deviceIds.includes(device.id) ? ' · Vinculada a este aparato' : ''}
               </small>
             </span>
+            {c.kind === device.kind && !c.deviceIds.includes(device.id) && device.isOwner && (
+              <button class="plain" onClick={() => setLinking(c)} aria-label={`Vincular ${device.name} a ${c.label}`}>
+                Vincular
+              </button>
+            )}
             <button
               class="plain"
               onClick={() => remove(c)}
@@ -107,6 +115,29 @@ export function Conexiones({
           </div>
         ))}
       </div>
+
+      {linking && (
+        <LinkSheet
+          api={api}
+          device={device}
+          connection={linking}
+          onClose={() => setLinking(null)}
+          onLinked={() => {
+            const id = linking.id;
+            setList((prev) =>
+              prev?.map((x) => ({
+                ...x,
+                deviceIds:
+                  x.id === id
+                    ? [...x.deviceIds.filter((d) => d !== device.id), device.id]
+                    : x.deviceIds.filter((d) => d !== device.id),
+              })) ?? null,
+            );
+            setLinking(null);
+            toast(`${device.name} vinculado a ${linking.label}`);
+          }}
+        />
+      )}
 
       {adding && (
         <AddConnectionSheet
@@ -299,6 +330,72 @@ function AddConnectionSheet({
         <div class="actions">
           <button class="action" type="submit" disabled={saving}>
             {saving ? 'Guardando…' : 'Guardar credenciales'}
+          </button>
+          <button class="plain" type="button" onClick={onClose}>
+            Cancelar
+          </button>
+        </div>
+      </form>
+    </Sheet>
+  );
+}
+
+function LinkSheet({
+  api,
+  device,
+  connection,
+  onClose,
+  onLinked,
+}: {
+  api: ApiClient;
+  device: Device;
+  connection: Connection;
+  onClose: () => void;
+  onLinked: () => void;
+}) {
+  const [remoteId, setRemoteId] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const isPi = connection.kind === 'pishock';
+
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    setError('');
+    const checked = DeviceLinkInputSchema.safeParse({ connectionId: connection.id, remoteId });
+    if (!checked.success || (!isPi && !z.uuid().safeParse(checked.data.remoteId).success)) {
+      setError(isPi ? 'Escribe el share code.' : 'El Shocker ID debe ser un UUID válido.');
+      return;
+    }
+    setSaving(true);
+    try {
+      await api.linkDevice(device.id, checked.data);
+      onLinked();
+    } catch {
+      setError('No se pudo vincular. Comprueba que la conexión es del mismo proveedor.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Sheet title={`Vincular ${device.name}`} onClose={onClose}>
+      <form onSubmit={submit} autoComplete="off">
+        <p>
+          Desde ahora las órdenes de {device.name} llegarán al aparato real de {connection.label}. Sin vínculo se
+          quedan en el simulador.
+        </p>
+        <input
+          class="wide"
+          required
+          placeholder={isPi ? 'Share code de PiShock' : 'Shocker ID (UUID)'}
+          aria-label={isPi ? 'Share code' : 'Shocker ID'}
+          value={remoteId}
+          onInput={(e) => setRemoteId(e.currentTarget.value)}
+        />
+        {error && <p class="error">{error}</p>}
+        <div class="actions">
+          <button class="action" type="submit" disabled={saving}>
+            {saving ? 'Vinculando…' : 'Vincular'}
           </button>
           <button class="plain" type="button" onClick={onClose}>
             Cancelar

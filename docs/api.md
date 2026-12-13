@@ -22,6 +22,10 @@ The owner can create, list and delete connections under `/spaces/{spaceId}/conne
 
 To link a device, pass both `connectionId` and `remoteId` when creating or patching it. Use a PiShock share code or an OpenShock shocker UUID. The connection must belong to the same space and provider. D1 stores the configuration and linked remote ID under AES-256-GCM with fresh IVs and row-specific authenticated data. Deleting a connection removes its links. The affected devices then use the simulator.
 
+## Webhooks and MCP
+
+Signed inbound webhooks live under `/hooks/*` and are managed by the owner. The MCP server answers at `/mcp`. Both act through the same permission check as the REST API. See the Webhooks and MCP pages of the documentation site.
+
 ## Output and stop
 
 `POST /devices/{deviceId}/commands` accepts vibrate, sound and shock. Unlinked devices use a simulator and linked devices send to the provider. The space owner is not clamped by the Worker, so owner shock at intensity 100 for any duration is allowed, subject only to the device and provider limits. Members and guests use their grant, where each mode is off until the owner enables it, and intensity and duration are clamped to the grant. Command durations use milliseconds. Grant durations and cooldowns use seconds. Weekly schedule days use UTC, with Sunday as 0 and the end time exclusive. A window may cross midnight.

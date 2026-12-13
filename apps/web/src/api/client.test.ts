@@ -383,3 +383,42 @@ describe('DemoClient write-only connections', () => {
     expect((await demo.connections('espacio-propio')).some((c) => c.id === created.id)).toBe(false);
   });
 });
+
+describe('linkDevice', () => {
+  it('PATCHes exactly connectionId and remoteId, which the Worker contract accepts', async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    const client = new HttpClient(
+      async () => 't',
+      '/api/v1',
+      (async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+      }) as unknown as typeof fetch,
+    );
+    await client.linkDevice('d1', { connectionId: 'c1', remoteId: ' ABC123 ' });
+    expect(calls[0]!.url).toBe('/api/v1/devices/d1');
+    expect(calls[0]!.init.method).toBe('PATCH');
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ connectionId: 'c1', remoteId: 'ABC123' });
+  });
+
+  it('demo client marks the connection as linked and refuses another provider', async () => {
+    const demo = new DemoClient();
+    const own = (await demo.devices()).find((d) => d.spaceId === 'espacio-propio')!;
+    const other = own.kind === 'pishock' ? 'openshock' : 'pishock';
+    const mk = (kind: 'pishock' | 'openshock') =>
+      demo.createConnection('espacio-propio', {
+        kind,
+        label: kind,
+        config:
+          kind === 'pishock'
+            ? { kind, username: 'u', apiKey: 'k', shareCode: 's' }
+            : { kind, apiToken: 't', shockerId: '11111111-1111-4111-8111-111111111111' },
+      });
+    const same = await mk(own.kind);
+    const wrong = await mk(other);
+    await demo.linkDevice(own.id, { connectionId: same.id, remoteId: 'CODE' });
+    const list = await demo.connections('espacio-propio');
+    expect(list.find((c) => c.id === same.id)!.deviceIds).toEqual([own.id]);
+    await expect(demo.linkDevice(own.id, { connectionId: wrong.id, remoteId: 'CODE' })).rejects.toThrow();
+  });
+});

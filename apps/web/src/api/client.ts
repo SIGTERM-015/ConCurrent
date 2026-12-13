@@ -109,6 +109,12 @@ export const CreateConnectionInputSchema = z.object({
   label: z.string().trim().min(1).max(128),
   config: driverConfigSchema,
 });
+export const DeviceLinkInputSchema = z.strictObject({
+  connectionId: z.string().min(1),
+  remoteId: z.string().trim().min(1).max(1024),
+});
+export type DeviceLinkInput = z.infer<typeof DeviceLinkInputSchema>;
+
 export type CreateConnectionInput = {
   kind: 'pishock' | 'openshock';
   label: string;
@@ -260,6 +266,8 @@ export interface ApiClient {
   connections(spaceId: string): Promise<Connection[]>;
   createConnection(spaceId: string, input: CreateConnectionInput): Promise<Connection>;
   deleteConnection(spaceId: string, connectionId: string): Promise<void>;
+  /** Links a device to a stored connection. `remoteId` is a PiShock share code or an OpenShock shocker UUID. */
+  linkDevice(deviceId: string, link: DeviceLinkInput): Promise<void>;
   /** Emergency stop. Goes over plain HTTP so it works even when the live socket is down. */
   stop(deviceId: string): Promise<Frame | void>;
   live(deviceId: string, handlers: LiveHandlers): LiveLink;
@@ -365,6 +373,14 @@ export class HttpClient implements ApiClient {
   async deleteConnection(spaceId: string, connectionId: string) {
     await this.call(z.undefined(), `/spaces/${enc(spaceId)}/connections/${enc(connectionId)}`, {
       method: 'DELETE',
+    });
+  }
+
+  async linkDevice(deviceId: string, link: DeviceLinkInput) {
+    const parsed = DeviceLinkInputSchema.parse(link);
+    await this.call(z.unknown(), `/devices/${enc(deviceId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(parsed),
     });
   }
 
@@ -704,6 +720,16 @@ export class DemoClient implements ApiClient {
     const idx = list.findIndex((c) => c.id === connectionId);
     if (idx === -1) throw new ApiError(404, 'connection not found', 'not_found');
     list.splice(idx, 1);
+  }
+
+  async linkDevice(deviceId: string, link: DeviceLinkInput) {
+    const parsed = DeviceLinkInputSchema.parse(link);
+    const device = this.devicesData.find((d) => d.id === deviceId);
+    const target = [...this.connectionsBySpace.values()].flat().find((c) => c.id === parsed.connectionId);
+    if (!device || !target || target.kind !== device.kind) throw new ApiError(400, 'invalid link', 'invalid_link');
+    for (const list of this.connectionsBySpace.values())
+      for (const c of list) c.deviceIds = c.deviceIds.filter((id) => id !== deviceId);
+    target.deviceIds.push(deviceId);
   }
 
   async stop(deviceId: string) {
