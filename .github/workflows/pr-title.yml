@@ -1,0 +1,48 @@
+name: pr-title
+
+# A squash merge turns the PR title into the commit subject on `main`, so check the title and every PR commit with
+# the script the local commit-msg hook runs. It is a workflow of its own because it must run again when a PR is renamed.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main, "release-*"]
+
+permissions:
+  contents: read
+
+jobs:
+  pr-title:
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Check PR title and commit messages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          bad=0
+          if ! printf '%s\n' "$PR_TITLE" | node scripts/check-commit-msg.mjs --stdin; then
+            echo "::error::PR title failed commit-msg check: $PR_TITLE"
+            bad=1
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" \
+            --jq '.[] | {sha: .sha, message: .commit.message}' > commits.jsonl
+          while IFS= read -r entry; do
+            sha=$(jq -r '.sha' <<< "$entry")
+            if ! jq -r '.message' <<< "$entry" | node scripts/check-commit-msg.mjs --stdin; then
+              echo "::error::Commit $sha failed commit-msg check"
+              bad=1
+            fi
+          done < commits.jsonl
+          exit "$bad"

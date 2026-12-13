@@ -1,0 +1,109 @@
+name: release
+
+# Publishes ConCurrent, one Worker bundle with two channels and one plan, scripts/release.mjs:
+#
+# - Nightly: every night, and on demand, from `main`. When the Worker changed since the last nightly and the commit
+#   passed `ci-ok`, it publishes `X.Y.0-nightly.<date>.<run>` as a GitHub pre-release.
+# - Stable from `main`: promotes the commit of the latest nightly, unchanged, to `X.Y.0` (or the version you type).
+# - Stable from `release-X.Y`: a fix, published as the next patch of X.Y.
+#
+# Only someone with the admin or maintain role can publish a stable release: the plan checks who started the run.
+# The steps for a person are in docs/releases.md.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "nightly publishes main now; stable promotes the latest nightly (from main) or ships a fix (from release-X.Y)"
+        type: choice
+        options: [nightly, stable]
+        default: nightly
+      version:
+        description: "Stable from main only: the version to publish, such as 1.0.0. Empty takes X.Y.0 from the nightly"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      checks: read
+    outputs:
+      releases: ${{ steps.plan.outputs.releases }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+          ACTOR: ${{ github.actor }}
+          RUN: ${{ github.run_number }}
+        run: node scripts/release.mjs plan
+
+  publish:
+    needs: plan
+    if: needs.plan.outputs.releases != '' && needs.plan.outputs.releases != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.releases) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.release.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build the bundle with its version stamped in
+        env:
+          CONCURRENT_VERSION: ${{ matrix.release.version }}
+          ASSET: ${{ matrix.release.asset }}
+        run: |
+          pnpm build
+          mkdir release
+          cp apps/worker/dist/index.js "release/$ASSET"
+          (cd release && sha256sum "$ASSET" > SHA256SUMS)
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/${{ matrix.release.asset }}
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.release.tag }}
+          SHA: ${{ matrix.release.sha }}
+          TITLE: ${{ matrix.release.title }}
+          NOTES: ${{ matrix.release.notes }}
+          FLAG: ${{ matrix.release.releaseFlag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" release/* --clobber
+          else
+            gh release create "$TAG" release/* --target "$SHA" --title "$TITLE" --notes "$NOTES" "$FLAG"
+          fi
