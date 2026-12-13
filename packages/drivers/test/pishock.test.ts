@@ -145,7 +145,7 @@ describe('PiShockDriver', () => {
     const netRes = await driver.send({ mode: 'shock', intensity: 20, durationMs: 1000 });
     expect(netRes).toEqual({
       ok: false,
-      error: 'PiShock network error: connect ECONNREFUSED key=[REDACTED] code=[REDACTED]',
+      error: 'PiShock network error',
     });
   });
 
@@ -175,7 +175,7 @@ describe('PiShockDriver', () => {
     const driver = new PiShockDriver(BASE_CONFIG, { fetch: server.fetch });
 
     const sendRes = await driver.send({ mode: 'shock', intensity: 50, durationMs: 2000 });
-    expect(sendRes).toEqual({ ok: false, error: 'PiShock network error: upstream timeout' });
+    expect(sendRes).toEqual({ ok: false, error: 'PiShock network error' });
 
     const stopRes = await driver.stop();
     expect(stopRes).toEqual({ ok: true });

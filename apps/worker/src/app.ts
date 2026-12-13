@@ -26,11 +26,17 @@ export function createApp(fetcher: typeof fetch = fetch) {
         .header('Sec-WebSocket-Protocol')
         ?.split(',')
         .map((p) => p.trim()) ?? [];
-    const ticket =
-      protocols.includes('concurrent.v1') && c.req.header('Upgrade')?.toLowerCase() === 'websocket'
-        ? protocols.find((p) => p.startsWith('bearer.'))?.slice(7)
-        : undefined;
-    const token = c.req.header('Authorization')?.match(/^Bearer ([^ ]+)$/i)?.[1] ?? ticket;
+    const live =
+      c.req.method === 'GET' &&
+      /^\/api\/v1\/devices\/[^/]+\/live$/.test(c.req.path) &&
+      c.req.header('Upgrade')?.toLowerCase() === 'websocket';
+    const authorization = c.req.header('Authorization');
+    const token =
+      authorization !== undefined
+        ? authorization.match(/^Bearer ([^ ]+)$/i)?.[1]
+        : live
+          ? (protocols.find((p) => p.startsWith('bearer.'))?.slice(7) ?? c.req.query('access_token'))
+          : undefined;
     const actor = token && (await verify(token, c.env));
     if (!actor || (actor.kind === 'guest' && !(await guestInvitation(c.env.DB, actor))))
       return c.json({ error: 'unauthorized' }, 401);
@@ -51,13 +57,15 @@ export function createApp(fetcher: typeof fetch = fetch) {
         if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket')
           return c.json({ error: 'websocket_required' }, 426);
         headers.set('Upgrade', 'websocket');
-        if (
+        const offered =
           c.req
             .header('Sec-WebSocket-Protocol')
             ?.split(',')
-            .some((p) => p.trim() === 'concurrent.v1')
-        )
-          headers.set('Sec-WebSocket-Protocol', 'concurrent.v1');
+            .map((p) => p.trim()) ?? [];
+        const selected = offered.includes('concurrent.v1')
+          ? 'concurrent.v1'
+          : offered.find((p) => p.startsWith('bearer.'));
+        if (selected) headers.set('Sec-WebSocket-Protocol', selected);
       }
       const stub = c.env.SESSIONS.get(c.env.SESSIONS.idFromName(device));
       return stub.fetch('https://session.internal/', {

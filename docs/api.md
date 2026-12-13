@@ -1,19 +1,45 @@
 # Worker API
 
-## Working locally
+`GET /openapi.json` describes each public operation, request body, response and authentication scheme. `GET /healthz` reports the release channel and version. The Worker serves the web build when the assets exist at build time.
 
-`GET /openapi.json` lists the REST routes, request bodies, response schemas and authentication schemes. `GET /healthz` reports the release channel and version. The Worker serves the web build when `apps/web/dist/index.html` exists at Worker build time.
+## Setup
 
-Apply `apps/worker/migrations/0001_spaces.sql` to the bound D1 database before serving API traffic. Configure `CLERK_ISSUER` and `CLERK_JWKS_URL` for one Clerk instance. Provide `GUEST_TOKEN_SECRET` as a secret binding with at least 32 random bytes. The local example lists binding names.
+Apply the D1 migrations in filename order, including `0001_spaces.sql` and `0002_connections.sql`. Configure `CLERK_ISSUER` and `CLERK_JWKS_URL` for one Clerk instance. Provide `GUEST_TOKEN_SECRET` with at least 32 random bytes. Set `CREDENTIALS_KEY` to the standard base64 encoding of exactly 32 random bytes. Keep this key stable across deployments that share a database. Rows encrypted with a different key are unreadable.
 
-Send a Clerk session JWT or an invitation token in the HTTP bearer header. A space owner creates devices, manages members, sets per-device grants, and issues invitations. An identified invitee accepts with their named Clerk subject. Removing their membership deletes their grants. Revoking a guest invitation invalidates its token on the next request, WebSocket message, or state broadcast. Token expiry applies to open sockets too.
+## Discover and share devices
 
-Commands and stops use `POST /api/v1/devices/{deviceId}/commands` and `POST /api/v1/devices/{deviceId}/stop`. The current session simulates sound and vibration. Shock requests receive HTTP 403. A view grant permits emergency stop through cooldowns and schedule restrictions. Command duration uses milliseconds. Grant duration and cooldown use seconds. Schedule days use UTC, with Sunday as 0 and the end time exclusive. A window may cross midnight.
+REST paths below use the prefix `/api/v1`. Authenticate with an HTTP bearer header containing a Clerk session JWT or an expiring guest token.
 
-Open `/api/v1/devices/{deviceId}/live` as a WebSocket. A browser offers two subprotocols, `concurrent.v1` and `bearer.<token>`. The server selects `concurrent.v1`. A hold frame is `{"type":"hold","level":20}`. Repeat it while held. Release with `{"type":"release"}`. State messages include `simulated`, `requestedLevel`, `acknowledgedLevel`, and `lastAckAt` in epoch milliseconds. The session expires a hold at its duration cap or after 1,500 ms without a heartbeat. A Durable Object alarm publishes the change. Alarm delivery can lag the deadline. An interrupted hold requires a release frame before that socket can start another hold.
+- `GET /me` returns the authenticated actor and their spaces. The actor's `expires` is an epoch timestamp in milliseconds.
+- `GET /devices` lists the devices the actor can view across those spaces. Each entry contains `id`, `name`, `kind`, `spaceId`, `grant`, `owner` and `online`. Simulators are online. Linked devices report their provider's status at request time.
+- `GET /devices/{deviceId}/members` lists the device's space members. Only the space owner can use it.
+- `POST /devices/{deviceId}/invitations` creates a single-device invitation. It accepts the space invitation body with an optional `devices` field. If present, the list must contain exactly the device in the path. Only the owner can issue an invitation. Each omitted mode defaults to false. Guest grants require `expiresAt`.
+- Identified invitees accept with their named Clerk subject. Removing their membership deletes their grants. Revocation and expiry apply to subsequent HTTP requests, WebSocket messages and state broadcasts.
 
-Vitest runs the Worker in local Miniflare with SQLite-backed D1, Durable Objects, WebSockets and an in-process JWKS fixture. Each test run generates fresh signing keys. No device or identity provider connection is involved.
+## Provider connections
 
-## Planned
+The owner can create, list and delete connections under `/spaces/{spaceId}/connections`. Creation takes `{ kind, label, config }` with the matching provider's driver configuration. The Worker accepts the default PiShock and OpenShock service endpoints. Responses contain only `id`, `kind`, `label`, `createdAt` and `deviceIds`.
 
-Production provisioning, API keys, games, webhooks, and non-simulated device acknowledgements are outside this implementation.
+To link a device, pass both `connectionId` and `remoteId` when creating or patching it. Use a PiShock share code or an OpenShock shocker UUID. The connection must belong to the same space and provider. D1 stores the configuration and linked remote ID under AES-256-GCM with fresh IVs and row-specific authenticated data. Deleting a connection removes its links. The affected devices then use the simulator.
+
+## Output and stop
+
+`POST /devices/{deviceId}/commands` accepts vibrate, sound and shock. Unlinked devices use a simulator and linked devices send to the provider. The space owner is not clamped by the Worker, so owner shock at intensity 100 for any duration is allowed, subject only to the device and provider limits. Members and guests use their grant, where each mode is off until the owner enables it, and intensity and duration are clamped to the grant. Command durations use milliseconds. Grant durations and cooldowns use seconds. Weekly schedule days use UTC, with Sunday as 0 and the end time exclusive. A window may cross midnight.
+
+`POST /devices/{deviceId}/stop` permits a viewer to stop during cooldown or outside a schedule. On a linked device it calls the provider driver. A successful provider request returns `{"type":"stop_requested","simulated":false}`. PiShock has no dedicated stop operation. The response confirms the provider accepted the request. A stop on a linked device is always attempted, including after a failed send.
+
+## WebSocket
+
+Upgrade `GET /devices/{deviceId}/live`. The Worker uses the first supplied credential in this order.
+
+1. The `Authorization: Bearer <token>` header.
+2. A `bearer.<token>` entry in `Sec-WebSocket-Protocol`.
+3. The `access_token` query parameter.
+
+An invalid higher-priority credential returns 401. The subprotocol and query forms apply only to this upgrade route. Browsers can offer both `concurrent.v1` and `bearer.<token>` to select `concurrent.v1` in the response. A client offering only the bearer subprotocol gets that subprotocol back in the upgrade headers. Prefer the two-protocol form to keep tokens out of URLs and response headers.
+
+Send `{"type":"hold","level":20,"mode":"vibrate"}` while held (`mode` is `vibrate`, `sound` or `shock` and defaults to `vibrate`) and `{"type":"release"}` on lift. The Worker renews the output in slices of up to 1,000 ms for PiShock and 400 ms for OpenShock, on the linked device or the simulator. Release, 1,500 ms of heartbeat loss, loss of access, and the total duration cap end renewal. An interrupted hold requires release before the next hold on that socket. Durable Object alarms can arrive late. State frames include `simulated`, `requestedLevel`, `acknowledgedLevel` and `lastAckAt` in epoch milliseconds.
+
+## Verification
+
+The integration tests use local Miniflare with D1, Durable Objects, WebSockets and fixture providers. Fake-clock tests exercise renewal, release, heartbeat loss, total duration and stop after a failed send. Live hardware behavior and production provisioning have not been verified.

@@ -30,6 +30,10 @@ describe('device permissions', () => {
     });
   });
   it('checks modes and stops despite expiry, schedule and cooldown', () => {
+    expect(checkCommand(grant, { ...cmd, mode: 'shock' }, t, null, true)).toEqual({
+      allowed: true,
+      clamped: { ...cmd, mode: 'shock' },
+    });
     for (const mode of ['sound', 'shock'] as const)
       expect(checkCommand(grant, { ...cmd, mode }, t, null)).toEqual({
         allowed: false,

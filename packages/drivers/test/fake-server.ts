@@ -1,4 +1,4 @@
-import type { FetchLike } from '../src/types.ts';
+import type { FetchLike } from '@concurrent/core';
 
 export interface RecordedRequest {
   method: string;

@@ -11,7 +11,7 @@ import {
   type PiShockConfig,
   type PiShockConfigInput,
 } from './pishock.ts';
-import type { DeviceDriver, DriverDependencies } from './types.ts';
+import type { DeviceDriver, DriverDependencies } from '@concurrent/core';
 
 export const driverConfigSchema = z.discriminatedUnion('kind', [
   piShockConfigSchema,
@@ -69,4 +69,4 @@ export type {
   DriverResult,
   DriverStatus,
   FetchLike,
-} from './types.ts';
+} from '@concurrent/core';

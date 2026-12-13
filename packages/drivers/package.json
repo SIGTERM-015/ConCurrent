@@ -10,7 +10,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "zod": "^4.3.0"
+    "zod": "^4.3.0",
+    "@concurrent/core": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260101.0",

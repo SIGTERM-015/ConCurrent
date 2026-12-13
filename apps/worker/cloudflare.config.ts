@@ -24,6 +24,7 @@ export default defineConfig({
       SESSIONS: bindings.durableObject({ worker: 'concurrent', exportName: 'DeviceSession' }),
       CLERK_ISSUER: bindings.text(process.env.CLERK_ISSUER ?? ''),
       CLERK_JWKS_URL: bindings.text(process.env.CLERK_JWKS_URL ?? ''),
+      CREDENTIALS_KEY: bindings.secret(),
       GUEST_TOKEN_SECRET: bindings.secret(),
       ASSETS: webBuilt ? bindings.assets() : undefined,
     },

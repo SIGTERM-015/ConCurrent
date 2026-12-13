@@ -169,7 +169,7 @@ describe('OpenShockDriver', () => {
     const netRes = await driver.send({ mode: 'shock', intensity: 10, durationMs: 300 });
     expect(netRes).toEqual({
       ok: false,
-      error: 'OpenShock network error: fetch failed with token [REDACTED]',
+      error: 'OpenShock network error',
     });
   });
 

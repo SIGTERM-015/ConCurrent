@@ -8,7 +8,16 @@ import {
   SpaceSchema,
 } from '@concurrent/core';
 import { z } from 'zod';
-import { DeviceInput, DeviceUpdate, MemberInput, MemberUpdate, SpaceInput } from './contracts';
+import {
+  ConnectionInfo,
+  ConnectionInput,
+  DeviceInvitationInput,
+  DeviceInput,
+  DeviceUpdate,
+  MemberInput,
+  MemberUpdate,
+  SpaceInput,
+} from './contracts';
 
 function document() {
   const r = new OpenAPIRegistry();
@@ -22,6 +31,18 @@ function document() {
       bearerFormat: 'JWT',
       description,
     });
+  r.registerComponent('securitySchemes', 'LiveProtocol', {
+    type: 'apiKey',
+    in: 'header',
+    name: 'Sec-WebSocket-Protocol',
+    description: 'bearer.<token> on a WebSocket upgrade',
+  });
+  r.registerComponent('securitySchemes', 'LiveQuery', {
+    type: 'apiKey',
+    in: 'query',
+    name: 'access_token',
+    description: 'WebSocket upgrade only',
+  });
   const space = r.register('Space', SpaceSchema);
   const device = r.register('Device', DeviceSchema);
   const member = r.register('Member', MemberSchema);
@@ -62,7 +83,11 @@ function document() {
         params: z.object(params),
         body: input ? { required: true, content: { 'application/json': { schema: input } } } : undefined,
       },
-      security: guest ? [{ ClerkBearer: [] }, { GuestToken: [] }] : [{ ClerkBearer: [] }],
+      security: path.endsWith('/live')
+        ? [{ ClerkBearer: [] }, { GuestToken: [] }, { LiveProtocol: [] }, { LiveQuery: [] }]
+        : guest
+          ? [{ ClerkBearer: [] }, { GuestToken: [] }]
+          : [{ ClerkBearer: [] }],
       responses: {
         [status]: {
           description: summary,
@@ -76,6 +101,48 @@ function document() {
   const devices = '/devices/{deviceId}';
   const members = spaces + '/members';
   const grants = devices + '/grants/{userId}';
+  const actor = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('member'), id: z.string(), expires: z.int() }),
+    z.object({ kind: z.literal('guest'), id: z.string(), expires: z.int(), space: z.string() }),
+  ]);
+  const inviteResult = z.object({ id: z.string(), token: z.string().optional() });
+  route(
+    'get',
+    '/me',
+    'Read actor and spaces',
+    200,
+    z.object({ actor, spaces: z.array(space) }),
+    undefined,
+    true,
+  );
+  route(
+    'get',
+    '/devices',
+    'List devices visible across spaces',
+    200,
+    z.array(DeviceSchema.extend({ grant, owner: z.boolean(), online: z.boolean() })),
+    undefined,
+    true,
+  );
+  route('get', devices + '/members', 'List members in the device space', 200, z.array(member));
+  route(
+    'post',
+    devices + '/invitations',
+    'Issue a single-device invitation',
+    201,
+    inviteResult,
+    DeviceInvitationInput,
+  );
+  route('get', spaces + '/connections', 'List connection metadata', 200, z.array(ConnectionInfo));
+  route(
+    'post',
+    spaces + '/connections',
+    'Store write-only connection credentials',
+    201,
+    ConnectionInfo,
+    ConnectionInput,
+  );
+  route('delete', spaces + '/connections/{connectionId}', 'Delete a connection and its links', 204);
   route('get', '/spaces', 'List accessible spaces', 200, z.array(space), undefined, true);
   route('post', '/spaces', 'Create a space', 201, space, SpaceInput);
   route('get', spaces, 'Read space', 200, space, undefined, true);
@@ -95,27 +162,50 @@ function document() {
   route('get', grants, 'Read grant', 200, grant);
   route('put', grants, 'Create or replace grant', 200, grant, grant);
   route('delete', grants, 'Delete grant', 204);
-  route(
-    'post',
-    spaces + '/invitations',
-    'Issue an invitation',
-    201,
-    z.object({ id: z.string(), token: z.string().optional() }),
-    invitation,
-  );
+  route('post', spaces + '/invitations', 'Issue an invitation', 201, inviteResult, invitation);
   route('delete', spaces + '/invitations/{invitationId}', 'Revoke invitation', 204);
   route('post', '/invitations/{invitationId}/accept', 'Accept identified invitation', 204);
-  route('post', devices + '/commands', 'Apply simulated command', 200, state, cmd, true);
-  route('post', devices + '/stop', 'Stop simulated session', 200, state, undefined, true);
+  const output = z.union([
+    state,
+    z.object({ type: z.literal('stop_requested'), simulated: z.literal(false) }),
+  ]);
+  route('post', devices + '/commands', 'Apply simulated command', 200, output, cmd, true);
+  route('post', devices + '/stop', 'Stop device session', 200, output, undefined, true);
   route(
     'get',
     devices + '/live',
-    'Upgrade to WebSocket for simulated device state',
+    'WebSocket upgrade. Token precedence: Authorization, bearer subprotocol, access_token query.',
     101,
     undefined,
     undefined,
     true,
   );
+  for (const [path, summary, schema] of [
+    [
+      '/healthz',
+      'Read release status',
+      z.object({
+        ok: z.literal(true),
+        name: z.literal('concurrent'),
+        version: z.string(),
+        channel: z.string(),
+      }),
+    ],
+    [
+      '/openapi.json',
+      'Read the OpenAPI document',
+      z
+        .object({ openapi: z.string(), info: z.object({}).passthrough(), paths: z.object({}).passthrough() })
+        .passthrough(),
+    ],
+  ] as const) {
+    r.registerPath({
+      method: 'get',
+      path,
+      summary,
+      responses: { 200: { description: summary, content: { 'application/json': { schema } } } },
+    });
+  }
   return new OpenApiGeneratorV31(r.definitions).generateDocument({
     openapi: '3.1.0',
     info: { title: 'ConCurrent API', version: 'v1' },

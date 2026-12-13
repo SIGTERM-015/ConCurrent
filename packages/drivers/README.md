@@ -4,7 +4,7 @@ HTTP device drivers for PiShock and OpenShock, written for Cloudflare Workers us
 
 ## Interface
 
-Every driver implements `DeviceDriver` (currently declared in `src/types.ts` and intended to be re-exported from `@concurrent/core` once that package lands):
+Every driver implements `DeviceDriver`. The driver package re-exports the shared types from `@concurrent/core`.
 
 - `kind`: `'pishock' | 'openshock'`
 - `send(cmd: DriverCommand): Promise<DriverResult>`

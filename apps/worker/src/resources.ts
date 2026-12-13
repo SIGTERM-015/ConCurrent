@@ -2,9 +2,19 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { GrantSchema, InvitationSchema, type Device, type Member, type Space } from '@concurrent/core';
 import type { z } from 'zod';
+import { checkEndpoint, connectedDriver, linkDevice } from './connections';
+import { seal } from './credentials';
 import { signGuest } from './auth';
-import { access, canView, guestInvitation, type AppEnv } from './access';
-import { DeviceInput, DeviceUpdate, MemberInput, MemberUpdate, SpaceInput } from './contracts';
+import { access, canView, ownerGrant, guestInvitation, type AppEnv } from './access';
+import {
+  ConnectionInput,
+  DeviceInvitationInput,
+  DeviceInput,
+  DeviceUpdate,
+  MemberInput,
+  MemberUpdate,
+  SpaceInput,
+} from './contracts';
 
 export async function body<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T> {
   const result = schema.safeParse(await c.req.json().catch(() => undefined));
@@ -47,22 +57,18 @@ function changed(result: D1Result) {
 }
 
 export const resources = new Hono<AppEnv>();
-resources.get('/spaces', async (c) => {
+async function visibleSpaces(c: Context<AppEnv>) {
   const actor = c.get('actor');
-  if (actor.kind === 'guest') {
-    const row = await c.env.DB.prepare('SELECT * FROM spaces WHERE id=?').bind(actor.space).first();
-    return c.json(row ? [row] : []);
-  }
-  return c.json(
-    (
-      await c.env.DB.prepare(
-        'SELECT s.* FROM spaces s JOIN members m ON m.spaceId=s.id WHERE m.userId=? ORDER BY s.id',
-      )
-        .bind(actor.id)
-        .all()
-    ).results,
-  );
-});
+  const query =
+    actor.kind === 'guest'
+      ? c.env.DB.prepare('SELECT * FROM spaces WHERE id=?').bind(actor.space)
+      : c.env.DB.prepare(
+          'SELECT s.* FROM spaces s JOIN members m ON m.spaceId=s.id WHERE m.userId=? ORDER BY s.id',
+        ).bind(actor.id);
+  return (await query.all<Space>()).results;
+}
+resources.get('/spaces', async (c) => c.json(await visibleSpaces(c)));
+resources.get('/me', async (c) => c.json({ actor: c.get('actor'), spaces: await visibleSpaces(c) }));
 resources.post('/spaces', async (c) => {
   const ownerId = memberId(c);
   const { name } = await body(c, SpaceInput);
@@ -88,50 +94,66 @@ resources.delete('/spaces/:spaceId', async (c) => {
   return c.body(null, 204);
 });
 
-resources.get('/spaces/:spaceId/devices', async (c) => {
-  const space = await spaceFor(c);
+async function visibleDevices(c: Context<AppEnv>, space: Space) {
   const actor = c.get('actor');
   const db = c.env.DB;
   if (actor.kind === 'guest') {
     const invitation = await guestInvitation(db, actor);
-    if (!invitation?.grant.view) return c.json([]);
-    return c.json(
-      (
-        await db
-          .prepare(
-            'SELECT * FROM devices WHERE spaceId=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id',
-          )
-          .bind(space.id, JSON.stringify(invitation.devices))
-          .all()
-      ).results,
-    );
+    if (!invitation?.grant.view) return [];
+    const rows = await db
+      .prepare('SELECT * FROM devices WHERE spaceId=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id')
+      .bind(space.id, JSON.stringify(invitation.devices))
+      .all<Device>();
+    return rows.results.map((device) => ({ device, grant: invitation.grant, owner: false }));
   }
-  if (space.ownerId === actor.id)
-    return c.json(
-      (await db.prepare('SELECT * FROM devices WHERE spaceId=? ORDER BY id').bind(space.id).all()).results,
-    );
+  if (space.ownerId === actor.id) {
+    const rows = await db
+      .prepare('SELECT * FROM devices WHERE spaceId=? ORDER BY id')
+      .bind(space.id)
+      .all<Device>();
+    return rows.results.map((device) => ({ device, grant: ownerGrant, owner: true }));
+  }
   const rows = await db
     .prepare(
-      'SELECT d.*, g.policy FROM devices d JOIN grants g ON d.id=g.deviceId WHERE d.spaceId=? AND g.userId=? ORDER BY d.id',
+      `SELECT d.*, g.policy FROM devices d JOIN grants g ON d.id=g.deviceId
+    WHERE d.spaceId=? AND g.userId=? ORDER BY d.id`,
     )
     .bind(space.id, actor.id)
     .all<Device & { policy: string }>();
-  return c.json(
-    rows.results.flatMap(({ policy, ...device }) =>
-      canView({ spaceId: space.id, owner: false, grant: GrantSchema.parse(JSON.parse(policy)) })
-        ? [device]
-        : [],
-    ),
-  );
+  return rows.results.flatMap(({ policy, ...device }) => {
+    const permission = { spaceId: space.id, owner: false, grant: GrantSchema.parse(JSON.parse(policy)) };
+    return canView(permission) ? [{ device, grant: permission.grant, owner: false }] : [];
+  });
+}
+resources.get('/spaces/:spaceId/devices', async (c) =>
+  c.json((await visibleDevices(c, await spaceFor(c))).map((row) => row.device)),
+);
+resources.get('/devices', async (c) => {
+  const devices = [];
+  for (const space of await visibleSpaces(c)) {
+    for (const { device, grant, owner } of await visibleDevices(c, space)) {
+      const driver = await connectedDriver(c.env, device.id);
+      devices.push({ ...device, grant, owner, online: driver ? (await driver.status()).online : true });
+    }
+  }
+  return c.json(devices);
 });
 resources.post('/spaces/:spaceId/devices', async (c) => {
   const space = await spaceFor(c, true);
   const input = await body(c, DeviceInput);
   const id = crypto.randomUUID();
-  await c.env.DB.prepare('INSERT INTO devices(id,spaceId,name,kind) VALUES (?,?,?,?)')
-    .bind(id, space.id, input.name, input.kind)
-    .run();
-  return c.json({ id, spaceId: space.id, ...input }, 201);
+  const device = { id, spaceId: space.id, name: input.name, kind: input.kind };
+  const writes = [
+    c.env.DB.prepare('INSERT INTO devices(id,spaceId,name,kind) VALUES (?,?,?,?)').bind(
+      id,
+      space.id,
+      input.name,
+      input.kind,
+    ),
+  ];
+  if ('connectionId' in input) writes.push(await linkDevice(c.env, device, input));
+  await c.env.DB.batch(writes);
+  return c.json(device, 201);
 });
 resources.get('/devices/:deviceId', async (c) => {
   await findDevice(c);
@@ -141,11 +163,16 @@ resources.get('/devices/:deviceId', async (c) => {
 });
 resources.patch('/devices/:deviceId', async (c) => {
   await findDevice(c, true);
-  const { name } = await body(c, DeviceUpdate);
-  const row = await c.env.DB.prepare('UPDATE devices SET name=? WHERE id=? RETURNING *')
-    .bind(name, c.req.param('deviceId'))
-    .first();
-  return c.json(row);
+  const input = await body(c, DeviceUpdate);
+  const id = c.req.param('deviceId');
+  const device = await c.env.DB.prepare('SELECT * FROM devices WHERE id=?').bind(id).first<Device>();
+  if (!device) throw new HTTPException(404, { message: 'device_not_found' });
+  const writes = [];
+  if (input.name !== undefined)
+    writes.push(c.env.DB.prepare('UPDATE devices SET name=? WHERE id=?').bind(input.name, id));
+  if ('connectionId' in input) writes.push(await linkDevice(c.env, device, input));
+  await c.env.DB.batch(writes);
+  return c.json({ ...device, name: input.name ?? device.name });
 });
 resources.delete('/devices/:deviceId', async (c) => {
   await findDevice(c, true);
@@ -153,13 +180,14 @@ resources.delete('/devices/:deviceId', async (c) => {
   return c.body(null, 204);
 });
 
-resources.get('/spaces/:spaceId/members', async (c) => {
-  const space = await spaceFor(c, true);
+async function listMembers(c: Context<AppEnv>, spaceId: string) {
   return c.json(
-    (await c.env.DB.prepare('SELECT * FROM members WHERE spaceId=? ORDER BY userId').bind(space.id).all())
+    (await c.env.DB.prepare('SELECT * FROM members WHERE spaceId=? ORDER BY userId').bind(spaceId).all())
       .results,
   );
-});
+}
+resources.get('/spaces/:spaceId/members', async (c) => listMembers(c, (await spaceFor(c, true)).id));
+resources.get('/devices/:deviceId/members', async (c) => listMembers(c, (await findDevice(c, true)).spaceId));
 resources.post('/spaces/:spaceId/members', async (c) => {
   const space = await spaceFor(c, true);
   const { userId, name = null } = await body(c, MemberInput);
@@ -245,9 +273,11 @@ resources.delete(grantPath, async (c) => {
   return c.body(null, 204);
 });
 
-resources.post('/spaces/:spaceId/invitations', async (c) => {
-  const space = await spaceFor(c, true);
-  const invitation = await body(c, InvitationSchema);
+async function invite(c: Context<AppEnv>, spaceId: string, deviceId?: string) {
+  const data = deviceId ? await body(c, DeviceInvitationInput) : await body(c, InvitationSchema);
+  const invitation = { ...data, devices: data.devices ?? [deviceId!] };
+  if (deviceId && (invitation.devices.length !== 1 || invitation.devices[0] !== deviceId))
+    throw new HTTPException(400, { message: 'invalid_devices' });
   const id = crypto.randomUUID();
   const exp = invitation.grant.expiresAt
     ? Math.floor(Date.parse(invitation.grant.expiresAt) / 1000)
@@ -257,7 +287,7 @@ resources.post('/spaces/:spaceId/invitations', async (c) => {
   const token =
     invitation.kind === 'guest'
       ? await signGuest(
-          { iss: 'concurrent:guest', sub: id, space: space.id, devices, grant: invitation.grant, exp: exp! },
+          { iss: 'concurrent:guest', sub: id, space: spaceId, devices, grant: invitation.grant, exp: exp! },
           c.env.GUEST_TOKEN_SECRET,
         )
       : undefined;
@@ -267,9 +297,9 @@ resources.post('/spaces/:spaceId/invitations', async (c) => {
   )
     .bind(
       id,
-      space.id,
+      spaceId,
       JSON.stringify({ ...invitation, devices }),
-      space.id,
+      spaceId,
       JSON.stringify(devices),
       devices.length,
     )
@@ -277,7 +307,11 @@ resources.post('/spaces/:spaceId/invitations', async (c) => {
   if (!result.meta.changes) throw new HTTPException(400, { message: 'invalid_devices' });
   c.header('Cache-Control', 'no-store');
   return c.json({ id, token }, 201);
-});
+}
+resources.post('/spaces/:spaceId/invitations', async (c) => invite(c, (await spaceFor(c, true)).id));
+resources.post('/devices/:deviceId/invitations', async (c) =>
+  invite(c, (await findDevice(c, true)).spaceId, c.req.param('deviceId')),
+);
 resources.delete('/spaces/:spaceId/invitations/:invitationId', async (c) => {
   const space = await spaceFor(c, true);
   changed(
@@ -318,5 +352,41 @@ resources.post('/invitations/:invitationId/accept', async (c) => {
     db.prepare('UPDATE invitations SET accepted=1 WHERE id=? AND revoked=0').bind(id),
   ]);
   changed(results[3]!);
+  return c.body(null, 204);
+});
+
+const connections = '/spaces/:spaceId/connections';
+resources.get(connections, async (c) => {
+  const space = await spaceFor(c, true);
+  const rows = await c.env.DB.prepare(
+    `SELECT c.id,c.kind,c.label,c.createdAt,
+    (SELECT json_group_array(deviceId ORDER BY deviceId) FROM device_connections WHERE connectionId=c.id) AS devices
+    FROM connections c WHERE spaceId=? ORDER BY c.id`,
+  )
+    .bind(space.id)
+    .all<{ id: string; kind: Device['kind']; label: string; createdAt: string; devices: string }>();
+  return c.json(rows.results.map(({ devices, ...info }) => ({ ...info, deviceIds: JSON.parse(devices) })));
+});
+resources.post(connections, async (c) => {
+  const space = await spaceFor(c, true);
+  const { label, kind, config } = await body(c, ConnectionInput);
+  checkEndpoint(config);
+  const id = crypto.randomUUID();
+  const ciphertext = await seal(c.env.CREDENTIALS_KEY, id, JSON.stringify(config));
+  const createdAt = new Date().toISOString();
+  await c.env.DB.prepare(
+    'INSERT INTO connections(id,spaceId,kind,label,createdAt,ciphertext) VALUES (?,?,?,?,?,?)',
+  )
+    .bind(id, space.id, kind, label, createdAt, ciphertext)
+    .run();
+  return c.json({ id, kind, label, createdAt, deviceIds: [] }, 201);
+});
+resources.delete(connections + '/:connectionId', async (c) => {
+  const space = await spaceFor(c, true);
+  changed(
+    await c.env.DB.prepare('DELETE FROM connections WHERE spaceId=? AND id=?')
+      .bind(space.id, c.req.param('connectionId'))
+      .run(),
+  );
   return c.body(null, 204);
 });

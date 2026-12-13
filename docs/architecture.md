@@ -1,57 +1,33 @@
 # Architecture
 
-ConCurrent runs on one Cloudflare Worker using Hono. Today the Worker serves `/healthz`, which reports its version and channel. A deployment runs either a nightly or a stable release. See [Releases](releases.md).
+ConCurrent runs on one Cloudflare Worker. Hono serves the REST API, WebSocket upgrades, release metadata and the compiled web assets. A deployment runs a nightly or stable release. [Releases](releases.md)
 
-The rest of this page describes the planned architecture for controlling PiShock and OpenShock devices.
+## Identity and access
 
-## Identity
-
-Identified members will sign in through [Clerk](https://clerk.com) using Discord, Google, email and password, or passkeys. The Worker will verify the Clerk session token and map its user ID to a member of a space. Clerk will handle passwords.
-
-Guests will use signed, expiring invitations without a Clerk account. A guest link will specify the space, the devices and the guest's limits. The owner will be able to revoke the invitation early.
-
-## Who may do what
-
-A **space** will own devices. Each member will have a grant per device. The planned fields are:
+The Worker verifies Clerk session JWTs against the configured issuer and JWKS. Signed guest tokens represent expiring invitations. D1 stores spaces, devices, memberships, per-device grants, invitations and audit events. Owners manage a space. Members and guests see only devices they have permission to view. The API can return an actor's spaces and visible devices without a client selecting a space first.
 
 | Field | Meaning |
 | --- | --- |
-| `view` | See state, battery and the activity feed |
-| `vibrate`, `sound`, `shock` | Which modes the member may send |
-| `maxIntensity`, `maxDuration` | Maximum intensity (0 to 100) and duration (seconds) |
-| `cooldown` | Minimum seconds between two commands |
-| `schedule` | Time windows in which the grant is live |
-| `games` | May start mini-games that use the device |
-| `webhooks` | May create inbound webhooks for it |
-| `expiresAt` | When access ends |
+| `view` | Read device state and request an emergency stop |
+| `vibrate`, `sound`, `shock` | Granted output modes. Every mode starts off for an invited member or guest. The owner has all three on their own device |
+| `maxIntensity`, `maxDuration` | Maximum intensity (0 to 100) and total duration (seconds) |
+| `cooldown` | Minimum seconds between commands |
+| `schedule` | Weekly UTC time windows for output |
+| `games`, `webhooks` | Permissions reserved for planned integrations |
+| `expiresAt` | End of access, required for guests |
 
-An identified member can be granted ongoing access in this design. A guest grant will always have an expiry. Every command will pass through one grant check in the Worker before it reaches a device.
+Invitation modes default to off. The Worker checks grants on commands and rechecks access during simulated holds. Revoking a guest invitation invalidates its bearer for subsequent use. [Worker API](api.md)
 
-## Planned surfaces
+## Device sessions
 
-- **Web and Android.** A responsive client installable as a PWA. Home-screen widgets are planned for Android and iOS.
-- **REST API.** An OpenAPI description at `/openapi.json` and API keys scoped by grant.
-- **MCP server.** Tools for the same operations, with the same grant checks.
-- **Webhooks.** Inbound endpoints with a secret and an event-to-command mapping.
-- **Heart-rate bands.** Sports band readings as inputs to rules.
-- **Mini-games.** Russian roulette and guess the intensity, subject to the player's grant.
+Each device has a Durable Object that serializes commands and holds, tracks requested and acknowledged state, and broadcasts over WebSocket. Unlinked devices use an in-memory driver. The session persists the hold deadline and the next slice time with the alarm. On renewal it checks the socket, access, heartbeat age and total elapsed hold time. A late alarm can shorten or end a hold. Release and emergency stop discard pending renewals.
 
-## Web client
+The owner of a device can use vibration, sound and shock at any intensity and duration the device and its provider API allow. The Worker adds no cap of its own for the owner. Members and guests are limited by their grant, mode by mode. A hold is sent to a linked device as short renewed pulses, about one second for PiShock and 400 ms for OpenShock, so output ends within one pulse after release or heartbeat loss. An unlinked device uses a simulator. An accepted stop request is a provider acknowledgement. The application has no independent sensor for physical output.
 
-`apps/web` is the web client, built with Vite and Preact into `apps/web/dist` for the Worker to serve as static assets. It installs as a PWA. The UI is in Spanish.
+## Connections
 
-Working today, without a backend:
+Owners store write-only PiShock or OpenShock configuration. Connection and device-link rows use AES-GCM with a key from the Worker secret binding. D1 enforces provider and space boundaries on both sides of each link. A missing link selects the simulator. A credential decryption failure returns an error.
 
-- Five screens: Control, Gente, Juegos, Conexiones and Widgets. Widgets previews the planned home-screen widgets.
-- The control. Hold the print to send the agreed level and drag up to raise it. Lift to stop. The level meets rising resistance and a hard stop at the other person's cap. A stepper and the keyboard reach the same control with the same cap.
-- Honest state. If the device stops answering for 1.5 s, or the browser goes offline, the control freezes on the last acknowledged level and shows when it was acknowledged.
-- An in-memory demo client that simulates the cap and the 1.5 s heartbeat deadman. The app uses it when `VITE_API_BASE` is empty.
+## Web client and planned work
 
-Planned, written but not yet tested against the Worker:
-
-- The HTTP client for `/api/v1` and the live WebSocket at `/api/v1/devices/:id/live`. The client sends `hold` with the level every 400 ms while held, and `release` on lift. The server sends frames with the requested and acknowledged levels, the acknowledgement time and the link state.
-- Clerk sign-in, used when `VITE_CLERK_PUBLISHABLE_KEY` is set. Guest links at `/g/<token>` skip Clerk and send the token as the bearer.
-
-## Safety
-
-The planned remote will keep the emergency stop one tap away and give it priority over other commands. The Worker will enforce caps and cooldowns independently of the client.
+The Spanish Preact web client builds with Vite. Its local demo supports the hold gesture, release, caps and heartbeat loss. The Worker contract and provider adapters have local tests. Production provisioning, end-to-end testing against physical devices, scoped API keys, webhooks, heart-rate input, mini-games and home-screen widgets remain planned.

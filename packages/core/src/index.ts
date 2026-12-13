@@ -41,14 +41,23 @@ export const DeviceSchema = z.strictObject({
 });
 export const SpaceSchema = z.strictObject({ id, name, ownerId: id });
 export const MemberSchema = z.strictObject({ spaceId: id, userId: id, name: name.nullable().optional() });
+const invitationGrant = GrantSchema.extend({
+  vibrate: z.boolean().default(false),
+  sound: z.boolean().default(false),
+  shock: z.boolean().default(false),
+});
 export const InvitationSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('identified'),
     userId: id,
-    grant: GrantSchema,
+    grant: invitationGrant,
     devices: z.array(id).min(1).max(50),
   }),
-  z.strictObject({ kind: z.literal('guest'), grant: GuestGrantSchema, devices: z.array(id).min(1).max(50) }),
+  z.strictObject({
+    kind: z.literal('guest'),
+    grant: invitationGrant.required({ expiresAt: true }),
+    devices: z.array(id).min(1).max(50),
+  }),
 ]);
 export type Grant = z.infer<typeof GrantSchema>;
 export type Command = z.infer<typeof CommandSchema>;
@@ -57,14 +66,25 @@ export type Space = z.infer<typeof SpaceSchema>;
 export type Member = z.infer<typeof MemberSchema>;
 export type Invitation = z.infer<typeof InvitationSchema>;
 
-export type DriverCommand = { mode: 'vibrate' | 'sound'; intensity: number; durationMs: number };
+export type DriverKind = Device['kind'];
+export type DriverCommand = Exclude<Command, { mode: 'stop' }>;
+export type DriverMode = DriverCommand['mode'];
 export type DriverResult = { ok: true } | { ok: false; error: string };
 export type DriverStatus = { online: boolean; battery?: number };
 export interface DeviceDriver {
-  readonly kind: Device['kind'];
+  readonly kind: DriverKind;
   send(command: DriverCommand): Promise<DriverResult>;
   stop(): Promise<DriverResult>;
   status(): Promise<DriverStatus>;
+}
+
+/**
+ * Minimal fetch signature compatible with Cloudflare Workers and standard Fetch API.
+ */
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
+
+export interface DriverDependencies {
+  fetch?: FetchLike;
 }
 
 function inSchedule(schedule: NonNullable<Grant['schedule']>, now: number): boolean {
@@ -89,7 +109,12 @@ export function checkCommand(
     return grant.view || isOwner
       ? { allowed: true, clamped: command }
       : { allowed: false, reason: 'view_required' };
-  if (command.mode === 'shock' || !grant[command.mode]) return { allowed: false, reason: 'mode_denied' };
+  if (isOwner)
+    return {
+      allowed: true,
+      clamped: { ...command, intensity: Math.min(100, command.intensity) },
+    };
+  if (!grant[command.mode]) return { allowed: false, reason: 'mode_denied' };
   if (grant.expiresAt && now >= Date.parse(grant.expiresAt)) return { allowed: false, reason: 'expired' };
   if (grant.schedule && !inSchedule(grant.schedule, now))
     return { allowed: false, reason: 'outside_schedule' };

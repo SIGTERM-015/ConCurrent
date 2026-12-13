@@ -8,7 +8,7 @@ import type {
   DriverResult,
   DriverStatus,
   FetchLike,
-} from './types.ts';
+} from '@concurrent/core';
 
 export const DEFAULT_PISHOCK_BASE_URL = 'https://do.pishock.com';
 export const DEFAULT_PISHOCK_LOG_NAME = 'ConCurrent';
@@ -135,10 +135,6 @@ export class PiShockDriver implements DeviceDriver {
     this.#fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   }
 
-  #secrets(): readonly string[] {
-    return [this.#apiKey, this.#shareCode, this.#username];
-  }
-
   async send(cmd: DriverCommand): Promise<DriverResult> {
     const durationSec = toPiShockDurationSeconds(cmd.durationMs);
     if (durationSec === null) {
@@ -238,8 +234,8 @@ export class PiShockDriver implements DeviceDriver {
         },
         body: JSON.stringify(payload),
       });
-    } catch (err) {
-      return mapNetworkError(err, 'PiShock', this.#secrets());
+    } catch {
+      return mapNetworkError('PiShock');
     }
 
     if (!response.ok) {
@@ -249,8 +245,8 @@ export class PiShockDriver implements DeviceDriver {
     try {
       const body = await response.text();
       return mapPiShockBody(body);
-    } catch (err) {
-      return mapNetworkError(err, 'PiShock', this.#secrets());
+    } catch {
+      return mapNetworkError('PiShock');
     }
   }
 }

@@ -8,7 +8,7 @@ import type {
   DriverResult,
   DriverStatus,
   FetchLike,
-} from './types.ts';
+} from '@concurrent/core';
 
 export const DEFAULT_OPENSHOCK_BASE_URL = 'https://api.openshock.app';
 export const DEFAULT_OPENSHOCK_USER_AGENT = 'ConCurrent/0.1 (+https://github.com/SIGTERM-015/ConCurrent)';
@@ -99,10 +99,6 @@ export class OpenShockDriver implements DeviceDriver {
     this.#userAgent = parsed.userAgent;
     this.#baseUrl = normalizeBaseUrl(parsed.baseUrl);
     this.#fetch = deps.fetch ?? ((input, init) => fetch(input, init));
-  }
-
-  #secrets(): readonly string[] {
-    return [this.#apiToken];
   }
 
   #headers(includeJsonContentType: boolean): Record<string, string> {
@@ -237,8 +233,8 @@ export class OpenShockDriver implements DeviceDriver {
         headers: this.#headers(true),
         body: JSON.stringify(body),
       });
-    } catch (err) {
-      return mapNetworkError(err, 'OpenShock', this.#secrets());
+    } catch {
+      return mapNetworkError('OpenShock');
     }
 
     if (!response.ok) {

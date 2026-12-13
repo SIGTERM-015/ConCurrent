@@ -1,4 +1,4 @@
-import type { DriverResult } from './types.ts';
+import type { DriverResult } from '@concurrent/core';
 
 /**
  * Maps an HTTP status code to a safe, credential-free error result.
@@ -27,23 +27,8 @@ export function mapHttpError(status: number, provider: string): DriverResult {
   return { ok: false, error: `${provider} request failed (HTTP ${status})` };
 }
 
-/**
- * Maps a thrown network or fetch error to a safe DriverResult.
- * Strips any secret values that might appear in an exception message.
- */
-export function mapNetworkError(
-  err: unknown,
-  provider: string,
-  secrets: readonly string[],
-): DriverResult {
-  const raw = err instanceof Error ? err.message : 'network request failed';
-  let sanitized = raw || 'network request failed';
-  for (const secret of secrets) {
-    if (secret.length > 0 && sanitized.includes(secret)) {
-      sanitized = sanitized.split(secret).join('[REDACTED]');
-    }
-  }
-  return { ok: false, error: `${provider} network error: ${sanitized}` };
+export function mapNetworkError(provider: string): DriverResult {
+  return { ok: false, error: `${provider} network error` };
 }
 
 /**

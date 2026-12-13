@@ -12,7 +12,8 @@
     "hono": "^4.7.0",
     "@concurrent/core": "workspace:*",
     "@asteasolutions/zod-to-openapi": "8.5.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@concurrent/drivers": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",

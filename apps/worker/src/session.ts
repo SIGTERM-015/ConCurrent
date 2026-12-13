@@ -3,6 +3,8 @@ import { checkCommand, CommandSchema, effectiveLevel, HEARTBEAT_MS, type Command
 import { access, canView, type Access, type Env } from './access';
 import type { Actor } from './auth';
 import { LiveMessage } from './contracts';
+import { connectedDriver } from './connections';
+import type { DeviceDriver } from '@concurrent/core';
 import { FakeDriver } from './fake-driver';
 
 type Client = { device: string; actor: Actor; socket: string | null; requiresRelease?: boolean };
@@ -15,6 +17,8 @@ type Session = {
   deadline: number | null;
   holdStartedAt: number | null;
   socket: string | null;
+  renewAt?: number;
+  mode?: 'vibrate' | 'sound' | 'shock';
 };
 const idle: Session = {
   requestedLevel: 0,
@@ -29,16 +33,18 @@ const idle: Session = {
 
 export class DeviceSession extends DurableObject<Env> {
   private simulator = new FakeDriver();
+  private hardware: DeviceDriver | null = null;
 
   private async save(s: Session) {
     await this.ctx.storage.transaction(async (tx) => {
       await tx.put('state', s);
       if (s.deadline === null) await tx.deleteAlarm();
-      else await tx.setAlarm(s.deadline);
+      else await tx.setAlarm(Math.min(s.deadline, s.renewAt ?? Infinity));
     });
   }
-  private async stop(s: Session, now: number): Promise<Session> {
+  private async stop(s: Session, now: number, hardwareStopped = false): Promise<Session> {
     await this.simulator.stop();
+    if (!hardwareStopped) await this.hardware?.stop().catch(() => undefined);
     // Discard heartbeats already in flight from the interrupted hold.
     if (s.socket !== null) {
       for (const ws of this.ctx.getWebSockets()) {
@@ -60,7 +66,7 @@ export class DeviceSession extends DurableObject<Env> {
   private state(s: Session) {
     return {
       type: 'state',
-      simulated: true,
+      simulated: this.hardware === null,
       requestedLevel: s.requestedLevel,
       acknowledgedLevel: s.acknowledgedLevel,
       lastAckAt: s.lastAckAt,
@@ -92,10 +98,16 @@ export class DeviceSession extends DurableObject<Env> {
       )
       .run();
   }
-  private async command(client: Client, permission: Access, cmd: Command) {
+  private async command(client: Client, permission: Access, cmd: Command, renewal = false) {
+    const hardware = await connectedDriver(this.env, client.device);
+    this.hardware = hardware;
     const s = await this.current();
     const now = Date.now();
     const continuing = client.socket !== null && s.socket === client.socket;
+    if (renewal && !continuing) {
+      await this.broadcast(s);
+      return Response.json(this.state(s));
+    }
     const result = checkCommand(
       permission.grant,
       cmd,
@@ -109,7 +121,15 @@ export class DeviceSession extends DurableObject<Env> {
     }
     const applied = result.clamped;
     let next: Session;
-    if (applied.mode === 'shock') return Response.json({ error: 'mode_denied' }, { status: 403 });
+    const driver: DeviceDriver = hardware ?? this.simulator;
+    if (hardware && applied.mode === 'stop') {
+      const stopped = await hardware.stop();
+      await this.stop(s, now, true);
+      await this.log(client, permission, applied, stopped.ok ? 'stop_requested' : 'stop_failed');
+      return stopped.ok
+        ? Response.json({ type: 'stop_requested', simulated: false })
+        : Response.json({ error: 'stop_failed' }, { status: 502 });
+    }
     if (applied.mode === 'stop' || applied.intensity === 0 || applied.durationMs === 0) {
       next = await this.stop(s, now);
     } else {
@@ -118,26 +138,40 @@ export class DeviceSession extends DurableObject<Env> {
         start + applied.durationMs,
         client.actor.expires,
         permission.grant.expiresAt ? Date.parse(permission.grant.expiresAt) : Infinity,
-        client.socket ? now + HEARTBEAT_MS : Infinity,
+        client.socket ? (renewal ? s.lastHeartbeatAt! : now) + HEARTBEAT_MS : Infinity,
       );
       if (deadline <= now) next = await this.stop(s, now);
       else {
-        await this.simulator.send({ ...applied, mode: applied.mode });
+        const due = !continuing || now >= (s.renewAt ?? 0);
+        const sliceMs = permission.kind === 'pishock' ? 1000 : 400;
+        const durationMs = client.socket ? Math.min(sliceMs, deadline - now) : applied.durationMs;
+        if (due) {
+          const sent = await driver
+            .send({ mode: applied.mode, intensity: applied.intensity, durationMs })
+            .catch(() => ({ ok: false }));
+          if (!sent.ok) {
+            await this.broadcast(await this.stop({ ...s, socket: client.socket }, now));
+            await this.log(client, permission, applied, 'send_failed');
+            return Response.json({ error: 'send_failed' }, { status: 502 });
+          }
+        }
         next = {
           requestedLevel: applied.intensity,
-          acknowledgedLevel: this.simulator.level,
-          lastAckAt: now,
+          acknowledgedLevel: due ? applied.intensity : s.acknowledgedLevel,
+          lastAckAt: due ? now : s.lastAckAt,
           lastCommandAt: continuing ? s.lastCommandAt : now,
-          lastHeartbeatAt: client.socket ? now : null,
+          lastHeartbeatAt: client.socket ? (renewal ? s.lastHeartbeatAt : now) : null,
           holdStartedAt: client.socket ? start : null,
           socket: client.socket,
           deadline,
+          renewAt: client.socket ? (due ? now + durationMs : s.renewAt) : undefined,
+          mode: applied.mode,
         };
         await this.save(next);
       }
     }
-    await this.log(client, permission, applied, 'simulated');
-    await this.broadcast(next);
+    if (!renewal) await this.log(client, permission, applied, hardware ? 'sent' : 'simulated');
+    if (!renewal || next.socket === null) await this.broadcast(next);
     return Response.json(this.state(next));
   }
 
@@ -160,7 +194,7 @@ export class DeviceSession extends DurableObject<Env> {
       ws.serializeAttachment({ ...client, socket: crypto.randomUUID() });
       ws.send(JSON.stringify(this.state(await this.current())));
       const headers = req.headers.has('Sec-WebSocket-Protocol')
-        ? { 'Sec-WebSocket-Protocol': 'concurrent.v1' }
+        ? { 'Sec-WebSocket-Protocol': req.headers.get('Sec-WebSocket-Protocol')! }
         : undefined;
       return new Response(null, { status: 101, webSocket: pair[0], headers });
     });
@@ -192,7 +226,7 @@ export class DeviceSession extends DurableObject<Env> {
       const cmd: Command =
         msg.data.type === 'release' || !msg.data.level
           ? { mode: 'stop' }
-          : { mode: 'vibrate', intensity: msg.data.level, durationMs: Number.MAX_SAFE_INTEGER };
+          : { mode: msg.data.mode, intensity: msg.data.level, durationMs: Number.MAX_SAFE_INTEGER };
       const res = await this.command(client, permission, cmd);
       if (cmd.mode === 'stop' && res.ok) ws.serializeAttachment({ ...client, requiresRelease: false });
       if (!res.ok) ws.send(JSON.stringify(await res.json()));
@@ -210,7 +244,30 @@ export class DeviceSession extends DurableObject<Env> {
   }
   async alarm() {
     await this.ctx.blockConcurrencyWhile(async () => {
-      await this.broadcast(await this.current());
+      const state = await this.current();
+      if (state.renewAt === undefined || state.socket === null || state.renewAt > Date.now()) {
+        await this.broadcast(state);
+        return;
+      }
+      const client = this.ctx
+        .getWebSockets()
+        .map((ws) => ws.deserializeAttachment() as Client)
+        .find((client) => client.socket === state.socket);
+      const permission = client && (await access(this.env.DB, client.actor, client.device));
+      if (client && permission && canView(permission)) {
+        const response = await this.command(
+          client,
+          permission,
+          {
+            mode: state.mode ?? 'vibrate',
+            intensity: state.requestedLevel,
+            durationMs: Number.MAX_SAFE_INTEGER,
+          },
+          true,
+        );
+        if (response.ok || response.status === 502) return;
+      }
+      await this.broadcast(await this.stop(state, Date.now()));
     });
   }
 }
