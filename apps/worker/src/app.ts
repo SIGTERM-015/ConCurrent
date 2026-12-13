@@ -7,6 +7,8 @@ import { guestInvitation, type AppEnv } from './access';
 import { body, resources } from './resources';
 import { openapi } from './openapi';
 import { channelOf } from './version';
+import { mcp } from './mcp';
+import { webhooks } from './webhooks';
 
 export function createApp(fetcher: typeof fetch = fetch) {
   const app = new Hono<AppEnv>();
@@ -76,6 +78,8 @@ export function createApp(fetcher: typeof fetch = fetch) {
     });
   }
   app.route('/api/v1', api);
+  app.route('/', webhooks);
+  app.route('/mcp', mcp(app));
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
   app.get('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()));
   return app;

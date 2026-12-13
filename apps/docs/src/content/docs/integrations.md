@@ -1,23 +1,23 @@
 ---
 title: Integrations
-description: Planned ways to connect events, API clients and heart-rate readings to the Worker.
-status: planned
+description: The REST API, the MCP server and inbound webhooks that connect other software to the remote, and what is still planned.
+status: partial
 ---
 
-These interfaces are planned. The [health endpoint](../quick-start/) is the only Worker endpoint available today.
-
-## Inbound webhooks
-
-A webhook will accept an event from another service. Its configuration will associate a secret and a payload mapping with the device. The owner will decide who can create webhooks through the device grant.
+Every integration reaches a device through the same grant check as the app. A command from the REST API, the MCP server or a webhook is clamped or refused by the same rules and is written to the same audit log. The device session is simulated today: commands reach a simulator, not a real device.
 
 ## REST API and OpenAPI
 
-A REST API will expose the remote's operations to other clients. The plan includes an OpenAPI description at `/openapi.json` and API keys scoped by grant. There is no published schema or device endpoint yet.
+Built. The REST API covers spaces, devices, members, grants, invitations, commands, stop and a live WebSocket. `GET /openapi.json` describes it. Requests use a Clerk session token or a guest invitation token. See the [API reference](https://github.com/SIGTERM-015/ConCurrent/blob/main/docs/api.md). API keys scoped by grant are planned.
 
 ## MCP server
 
-The planned Model Context Protocol (MCP) server will expose the same operations as tools. The Worker will check each device command against the caller's grant before forwarding it.
+Built. The [MCP server](../mcp/) at `/mcp` gives AI agents six tools: list devices, read state, send a command, stop, list members and set a grant. It uses the same bearer token as the REST API.
+
+## Inbound webhooks
+
+Built. An owner creates a [webhook](../webhooks/) for one device. Another service sends signed JSON events, and rules turn them into commands inside the webhook's own grant, which starts with every mode off.
 
 ## Sports bands
 
-The plan includes heart-rate readings from sports bands, such as a Mi Band, as inputs to rules. A reading could trigger a vibration within an existing grant. Supported models and pairing steps have yet to be specified.
+Planned. The plan includes heart-rate readings from sports bands, such as a Mi Band, as inputs to rules. A reading could trigger a vibration within an existing grant. Supported models and pairing steps have yet to be specified.

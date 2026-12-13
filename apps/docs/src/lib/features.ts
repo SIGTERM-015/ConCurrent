@@ -45,7 +45,7 @@ export const FEATURES: Feature[] = [
 	{
 		name: 'Webhooks, API and MCP',
 		summary: 'Inbound webhooks, a REST API described by OpenAPI, and an MCP server, behind the same grant check.',
-		status: 'planned',
+		status: 'built',
 		page: 'integrations',
 	},
 	{

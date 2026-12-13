@@ -1,5 +1,5 @@
+import { migrate } from './migrate.mjs';
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
 import { seal } from '../src/credentials';
@@ -110,17 +110,7 @@ beforeAll(async () => {
     }),
   );
   db = await mf.getD1Database('DB');
-  const directory = new URL('../migrations/', import.meta.url);
-  for (const name of (await readdir(directory)).filter((name) => name.endsWith('.sql')).sort()) {
-    const sql = await readFile(new URL(name, directory), 'utf8');
-    await db.batch(
-      sql
-        .split(';')
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .map((s) => db.prepare(s)),
-    );
-  }
+  await migrate(db);
 });
 afterAll(async () => {
   await mf?.dispose();
@@ -456,6 +446,9 @@ it('documents all public operations and their successful responses', async () =>
     '/invitations/{invitationId}/accept': 'post:204',
     '/spaces/{spaceId}/connections': 'get:200 post:201',
     '/spaces/{spaceId}/connections/{connectionId}': 'delete:204',
+    '/devices/{deviceId}/webhooks': 'get:200 post:201',
+    '/devices/{deviceId}/webhooks/{webhookId}': 'delete:204 get:200 patch:200',
+    '/devices/{deviceId}/webhooks/{webhookId}/secret': 'post:200',
   };
   expect(
     Object.fromEntries(

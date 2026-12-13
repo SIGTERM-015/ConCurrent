@@ -75,6 +75,9 @@ importers:
       '@concurrent/drivers':
         specifier: workspace:*
         version: link:../../packages/drivers
+      '@concurrent/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       hono:
         specifier: ^4.7.0
         version: 4.13.24
@@ -132,6 +135,22 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.20260101.0
         version: 4.20260702.1
+      typescript:
+        specifier: ^5.8.0
+        version: 5.9.3
+      vitest:
+        specifier: ^3.2.0
+        version: 3.2.7(@types/debug@4.1.13)(@types/node@26.6.12)(lightningcss@1.33.0)(yaml@2.9.1)
+
+  packages/integrations:
+    dependencies:
+      '@concurrent/core':
+        specifier: workspace:*
+        version: link:../core
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
       typescript:
         specifier: ^5.8.0
         version: 5.9.3

@@ -50,7 +50,7 @@ export default defineConfig({
 			sidebar: [
 				{ label: 'Start here', items: ['introduction', 'quick-start'] },
 				{ label: 'Understand', items: ['concepts', 'architecture', 'releases'] },
-				{ label: 'Features', items: ['integrations', 'mini-games', 'android-widgets'] },
+				{ label: 'Features', items: ['integrations', 'mcp', 'webhooks', 'mini-games', 'android-widgets'] },
 				{ label: 'Project', items: ['contributing', 'roadmap'] },
 			],
 		}),

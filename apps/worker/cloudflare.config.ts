@@ -15,7 +15,7 @@ export default defineConfig({
     assets: webBuilt
       ? {
           notFoundHandling: 'single-page-application',
-          runWorkerFirst: ['/api/*', '/healthz', '/openapi.json'],
+          runWorkerFirst: ['/api/*', '/healthz', '/openapi.json', '/mcp', '/hooks/*'],
         }
       : undefined,
     env: {

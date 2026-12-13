@@ -18,6 +18,7 @@ import {
   MemberUpdate,
   SpaceInput,
 } from './contracts';
+import { webhookRoutes } from './webhooks';
 
 function document() {
   const r = new OpenAPIRegistry();
@@ -206,6 +207,7 @@ function document() {
       responses: { 200: { description: summary, content: { 'application/json': { schema } } } },
     });
   }
+  webhookRoutes(route);
   return new OpenApiGeneratorV31(r.definitions).generateDocument({
     openapi: '3.1.0',
     info: { title: 'ConCurrent API', version: 'v1' },
