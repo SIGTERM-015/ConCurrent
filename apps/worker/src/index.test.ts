@@ -2,10 +2,15 @@ import { expect, test } from 'vitest';
 import { app } from './index';
 import { channelOf } from './version';
 
-test('/healthz reports the build version and channel', async () => {
-  const res = await app.request('/healthz');
+test('/healthz reports the stamped version and its channel', async () => {
+  const res = await app.request('/healthz', {}, { VERSION: '0.1.0-nightly.20261213.1' });
   expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ ok: true, name: 'concurrent', version: '0.0.0-dev', channel: 'dev' });
+  expect(await res.json()).toEqual({
+    ok: true,
+    name: 'concurrent',
+    version: '0.1.0-nightly.20261213.1',
+    channel: 'nightly',
+  });
 });
 
 test('the channel comes from the version string', () => {

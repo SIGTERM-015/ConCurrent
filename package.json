@@ -8,7 +8,7 @@
     "prepare": "node scripts/install-hooks.mjs",
     "dev": "pnpm --filter @concurrent/worker dev",
     "typecheck": "pnpm -r typecheck",
-    "test": "node --test scripts/test/ && pnpm -r test",
+    "test": "node --test \"scripts/test/*.test.mjs\" && pnpm -r test",
     "build": "pnpm --filter @concurrent/worker build"
   }
 }

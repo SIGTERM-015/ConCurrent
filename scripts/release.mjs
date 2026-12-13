@@ -12,7 +12,6 @@ export const PATHS = [
 	'package.json',
 	'pnpm-lock.yaml',
 	'pnpm-workspace.yaml',
-	'scripts/build-worker.mjs',
 	':(exclude,glob)**/*.test.ts',
 	':(exclude,glob)**/*.md',
 ];
@@ -83,7 +82,7 @@ function notesFor(version, prevTag, subjects) {
 	return [
 		...changes,
 		'',
-		`Deploy: download \`concurrent-${version}.js\`, check it against \`SHA256SUMS\`, and publish it with \`wrangler deploy\`.`,
+		`Deploy: download \`concurrent-${version}.tar.gz\`, check it against \`SHA256SUMS\`, unpack it inside \`apps/worker\` and run \`cf deploy --prebuilt\`.`,
 	].join('\n');
 }
 
@@ -97,7 +96,7 @@ function release({ version, sha, channel, prevTag, io }) {
 		sha,
 		title: `ConCurrent ${version}`,
 		notes: notesFor(version, prevTag, prevSha ? io.log(prevSha, sha, PATHS) : []),
-		asset: `concurrent-${version}.js`,
+		asset: `concurrent-${version}.tar.gz`,
 		releaseFlag: channel === 'nightly' ? '--prerelease' : '--latest',
 	};
 }

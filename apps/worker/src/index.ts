@@ -1,8 +1,12 @@
 import { Hono } from 'hono';
-import { channelOf, version } from './version';
+import { channelOf } from './version';
 
-export const app = new Hono();
+export type Env = { VERSION: string };
 
-app.get('/healthz', (c) => c.json({ ok: true, name: 'concurrent', version, channel: channelOf(version) }));
+export const app = new Hono<{ Bindings: Env }>();
+
+app.get('/healthz', (c) =>
+  c.json({ ok: true, name: 'concurrent', version: c.env.VERSION, channel: channelOf(c.env.VERSION) }),
+);
 
 export default app;
