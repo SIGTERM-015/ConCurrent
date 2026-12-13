@@ -36,6 +36,22 @@ An identified member can be granted ongoing access in this design. A guest grant
 - **Heart-rate bands.** Sports band readings as inputs to rules.
 - **Mini-games.** Russian roulette and guess the intensity, subject to the player's grant.
 
+## Web client
+
+`apps/web` is the web client, built with Vite and Preact into `apps/web/dist` for the Worker to serve as static assets. It installs as a PWA. The UI is in Spanish.
+
+Working today, without a backend:
+
+- Five screens: Control, Gente, Juegos, Conexiones and Widgets. Widgets previews the planned home-screen widgets.
+- The control. Hold the print to send the agreed level and drag up to raise it. Lift to stop. The level meets rising resistance and a hard stop at the other person's cap. A stepper and the keyboard reach the same control with the same cap.
+- Honest state. If the device stops answering for 1.5 s, or the browser goes offline, the control freezes on the last acknowledged level and shows when it was acknowledged.
+- An in-memory demo client that simulates the cap and the 1.5 s heartbeat deadman. The app uses it when `VITE_API_BASE` is empty.
+
+Planned, written but not yet tested against the Worker:
+
+- The HTTP client for `/api/v1` and the live WebSocket at `/api/v1/devices/:id/live`. The client sends `hold` with the level every 400 ms while held, and `release` on lift. The server sends frames with the requested and acknowledged levels, the acknowledgement time and the link state.
+- Clerk sign-in, used when `VITE_CLERK_PUBLISHABLE_KEY` is set. Guest links at `/g/<token>` skip Clerk and send the token as the bearer.
+
 ## Safety
 
 The planned remote will keep the emergency stop one tap away and give it priority over other commands. The Worker will enforce caps and cooldowns independently of the client.
