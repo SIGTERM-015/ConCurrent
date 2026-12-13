@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+
+engineStrict: true
+savePrefix: ""
+
+allowBuilds:
+  esbuild: true
+  # wrangler's local runtime; its postinstall only checks the platform binary, which `wrangler deploy` never runs
+  workerd: false
