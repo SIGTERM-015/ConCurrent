@@ -10,6 +10,8 @@
     "shots": "node scripts/shots.mjs"
   },
   "dependencies": {
+    "@concurrent/core": "workspace:*",
+    "@concurrent/drivers": "workspace:*",
     "preact": "11.3.0",
     "zod": "4.6.7"
   },

@@ -129,9 +129,9 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
         ) : page === 'Gente' ? (
           <Gente api={api} device={device} toast={toast} />
         ) : page === 'Juegos' ? (
-          <Juegos device={device} />
+          <Juegos api={api} device={device} toast={toast} />
         ) : page === 'Conexiones' ? (
-          <Conexiones api={api} live={live} onLink={() => setLinkOpen(true)} toast={toast} />
+          <Conexiones api={api} device={device} live={live} onLink={() => setLinkOpen(true)} toast={toast} />
         ) : (
           <Widgets device={device} live={live} open={() => go('Control')} />
         )}
@@ -140,7 +140,9 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
         <Sheet title="Estado del enlace" onClose={() => setLinkOpen(false)}>
           <p>
             {live.link === 'up'
-              ? `Enlazado con ${session.device.name.toLowerCase()} de ${session.device.owner.name}.`
+              ? session.device.isOwner
+                ? `Enlazado con tu ${session.device.name.toLowerCase()}.`
+                : `Enlazado con ${session.device.name.toLowerCase()} de ${session.device.ownerName}.`
               : live.link === 'connecting'
                 ? 'Abriendo el enlace…'
                 : 'Enlace interrumpido. La huella conserva el último nivel confirmado.'}

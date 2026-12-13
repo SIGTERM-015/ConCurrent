@@ -8,9 +8,10 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-async function setup() {
+async function setup(deviceId = 'banda-ines') {
   const api = new DemoClient(10);
-  const [device] = await api.devices();
+  const devices = await api.devices();
+  const device = devices.find((d) => d.id === deviceId)!;
   const sent: ClientMessage[] = [];
   const buzzes: unknown[] = [];
   const live = api.live.bind(api);
@@ -18,10 +19,10 @@ async function setup() {
     const link = live(id, h);
     return { send: (m) => (sent.push(m), link.send(m)), close: () => link.close() };
   };
-  const session = new ControlSession(api, device!, (p) => buzzes.push(p));
+  const session = new ControlSession(api, device, (p) => buzzes.push(p));
   session.connect();
   await vi.advanceTimersByTimeAsync(1);
-  return { api, session, sent, buzzes };
+  return { api, session, sent, buzzes, device };
 }
 
 describe('control session', () => {
@@ -30,21 +31,21 @@ describe('control session', () => {
     expect(session.press()).toBe(true);
     await vi.advanceTimersByTimeAsync(1200);
     expect(sent).toEqual([
-      { type: 'hold', level: 24 },
-      { type: 'hold', level: 24 },
-      { type: 'hold', level: 24 },
-      { type: 'hold', level: 24 },
+      { type: 'hold', level: 24, mode: 'vibrate' },
+      { type: 'hold', level: 24, mode: 'vibrate' },
+      { type: 'hold', level: 24, mode: 'vibrate' },
+      { type: 'hold', level: 24, mode: 'vibrate' },
     ]);
     expect(session.state.acknowledged).toBe(24);
   });
 
-  it('clamps to the cap and knocks hard there', async () => {
+  it('clamps to the cap and knocks hard there for an invited member', async () => {
     const { session, sent, buzzes } = await setup();
     session.press();
     session.move(95);
     expect(session.state.level).toBe(60);
     expect(session.state.atCap).toBe(true);
-    expect(sent.at(-1)).toEqual({ type: 'hold', level: 60 });
+    expect(sent.at(-1)).toEqual({ type: 'hold', level: 60, mode: 'vibrate' });
     expect(buzzes).toEqual([11, [22, 18, 55]]);
   });
 
@@ -67,7 +68,7 @@ describe('control session', () => {
   it('can start a hold at a chosen level, still clamped to the cap', async () => {
     const { session, sent } = await setup();
     session.press(75);
-    expect(sent).toEqual([{ type: 'hold', level: 60 }]);
+    expect(sent).toEqual([{ type: 'hold', level: 60, mode: 'vibrate' }]);
     expect(session.state.atCap).toBe(true);
   });
 
@@ -90,6 +91,8 @@ describe('control session', () => {
       atCap: false,
       acknowledged: 42,
       ackAt: '2026-12-13T20:15:00.011Z',
+      mode: 'vibrate',
+      electroArmed: false,
     });
     const count = sent.length;
     await vi.advanceTimersByTimeAsync(2000);
@@ -97,16 +100,47 @@ describe('control session', () => {
   });
 });
 
+describe('owner mode selection and Electro confirmation', () => {
+  it('gives the owner all three modes with no cap wall, and requires deliberate Electro selection each session', async () => {
+    const { session, sent } = await setup('collar-tuyo');
+    expect(session.modes).toEqual(['vibrate', 'sound', 'shock']);
+    expect(session.state.mode).toBe('vibrate');
+    expect(session.state.electroArmed).toBe(false);
+
+    // Selecting shock without explicit confirmation fails.
+    expect(session.selectMode('shock')).toBe(false);
+    expect(session.state.mode).toBe('vibrate');
+
+    // Explicit confirmation enables Electro for this session.
+    expect(session.selectMode('shock', { confirmElectro: true })).toBe(true);
+    expect(session.state.mode).toBe('shock');
+    expect(session.state.electroArmed).toBe(true);
+
+    // Owner reaches 100 without hitting an invited cap wall.
+    expect(session.press(100)).toBe(true);
+    expect(session.state.level).toBe(100);
+    expect(session.state.atCap).toBe(false);
+    expect(sent.at(-1)).toEqual({ type: 'hold', level: 100, mode: 'shock' });
+  });
+
+  it('restricts an invited member to only the modes in their grant', async () => {
+    const { session } = await setup('banda-ines');
+    expect(session.modes).toEqual(['vibrate', 'sound']);
+    expect(session.selectMode('sound')).toBe(true);
+    expect(session.state.mode).toBe('sound');
+    expect(session.selectMode('shock', { confirmElectro: true })).toBe(false);
+    expect(session.state.mode).toBe('sound');
+  });
+});
+
 describe('link loss', () => {
   it('freezes when the device stops answering heartbeats', async () => {
     const { session, sent } = await setup();
-    // A link that swallows everything: the socket looks open but nothing comes back.
     session.press();
     await vi.advanceTimersByTimeAsync(50);
     expect(session.state.acknowledged).toBe(24);
     sent.length = 0;
     (session as unknown as { link: { send(): void } }).link.send = () => {};
-    // The last answer came at 10 ms; the watchdog fires 1.5 s after it.
     await vi.advanceTimersByTimeAsync(1400);
     expect(session.state.link).toBe('up');
     await vi.advanceTimersByTimeAsync(100);
@@ -135,7 +169,7 @@ describe('device deadman', () => {
     const api = new DemoClient(10);
     const frames: Frame[] = [];
     const link = api.live('banda-ines', { onFrame: (f) => frames.push(f), onClose: () => {} });
-    link.send({ type: 'hold', level: 50 });
+    link.send({ type: 'hold', level: 50, mode: 'vibrate' });
     await vi.advanceTimersByTimeAsync(1400);
     expect(frames.at(-1)?.acknowledged).toBe(50);
     await vi.advanceTimersByTimeAsync(200);
@@ -147,7 +181,7 @@ describe('device deadman', () => {
     const frames: Frame[] = [];
     const link = api.live('banda-ines', { onFrame: (f) => frames.push(f), onClose: () => {} });
     for (let i = 0; i < 6; i++) {
-      link.send({ type: 'hold', level: 50 });
+      link.send({ type: 'hold', level: 50, mode: 'vibrate' });
       await vi.advanceTimersByTimeAsync(400);
     }
     expect(frames.at(-1)?.acknowledged).toBe(50);
@@ -157,8 +191,14 @@ describe('device deadman', () => {
     const api = new DemoClient(10);
     const frames: Frame[] = [];
     const link = api.live('banda-ines', { onFrame: (f) => frames.push(f), onClose: () => {} });
-    link.send({ type: 'hold', level: 99 });
+    link.send({ type: 'hold', level: 99, mode: 'vibrate' });
     await vi.advanceTimersByTimeAsync(20);
-    expect(frames.at(-1)).toEqual({ requested: 60, acknowledged: 60, ackAt: '2026-12-13T20:15:00.010Z', connected: true });
+    expect(frames.at(-1)).toEqual({
+      requested: 60,
+      acknowledged: 60,
+      ackAt: '2026-12-13T20:15:00.010Z',
+      connected: true,
+      simulated: true,
+    });
   });
 });
