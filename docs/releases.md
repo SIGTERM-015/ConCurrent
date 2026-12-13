@@ -1,0 +1,84 @@
+# Releases
+
+How ConCurrent gets from `main` to the people who run it. [AGENTS.md](../AGENTS.md) holds the short rules. This guide holds the model and the steps. The `release` workflow does the work, and `scripts/release.mjs` decides what it publishes.
+
+ConCurrent is one Worker. Whoever deploys it picks a channel by picking which release to deploy.
+
+## Channels
+
+| Channel | Comes from | When | Version | GitHub Release |
+| --- | --- | --- | --- | --- |
+| Nightly | `main` | Every night at 03:17 UTC, if the Worker changed and `ci-ok` passed | `0.3.0-nightly.20261126.57` | Pre-release |
+| Stable | A nightly, unchanged | When a maintainer decides | `0.3.0` | Latest |
+
+A nightly carries the number of the next stable release (one minor above the last one), then the date and the run number. By SemVer, `0.3.0-nightly.…` sorts after `0.2.0` and before `0.3.0`.
+
+A stable release is a nightly that people already ran. The workflow publishes the exact commit of the latest nightly. It does not take what `main` holds that day.
+
+Until 1.0.0, stable is the public beta: a minor release may change the API or the settings, and its notes say how. From 1.0.0, stable follows SemVer.
+
+No file in the repository holds a version. The workflow stamps it into the bundle as the `VERSION` binding, and `/healthz` reports it with its channel. The Releases page is the changelog.
+
+## What a release contains
+
+`concurrent-<version>.tar.gz`, the Build Output of `cf build`, plus `SHA256SUMS` and a build provenance attestation. Verify and deploy it:
+
+```sh
+VERSION=0.1.0-nightly.20261213.1
+gh release download "v$VERSION" -R SIGTERM-015/ConCurrent
+sha256sum -c SHA256SUMS
+tar -xzf "concurrent-$VERSION.tar.gz" -C apps/worker
+cd apps/worker && cf deploy --prebuilt
+```
+
+## Branches
+
+| Branch | Holds | Who writes to it |
+| --- | --- | --- |
+| `main` | The next release. Every PR targets it | PRs, by squash merge |
+| `release-X.Y` | Fixes for an older stable line, such as `release-0.3` | Fix PRs, only when needed |
+
+No branch tracks what is released: the tags do. Nobody tags by hand.
+
+## Publish a nightly
+
+Nothing to do. To publish one now:
+
+```sh
+gh workflow run release --ref main -f channel=nightly
+```
+
+It publishes nothing when `ci-ok` has not passed on the head of `main` or when the Worker did not change since the last nightly. To pull a bad nightly, delete its release and tag:
+
+```sh
+gh release delete v0.3.0-nightly.20261126.57 --cleanup-tag --yes
+```
+
+## Publish a stable release
+
+1. Pick the nightly. The default rule: it has run for seven days with no open issue that blocks it.
+2. Run **release** on `main` with `channel` `stable`. Leave `version` empty to publish the version the nightly previews, or type a higher one, such as `1.0.0`:
+
+   ```sh
+   gh workflow run release --ref main -f channel=stable
+   ```
+
+   Only someone with the admin or maintain role can run it. The plan checks who started the run.
+3. Check that the GitHub Release exists and that `/healthz` of a deployment answers with the version.
+
+## Fix a stable release
+
+A fix usually waits for the next stable release. When it cannot, merge it into `main` first, then:
+
+```sh
+git fetch --tags origin
+git push origin v0.3.0^{commit}:refs/heads/release-0.3
+git switch -c fix-timeout-0.3 origin/release-0.3
+git cherry-pick -x <commit in main>
+```
+
+Open a PR into `release-0.3`, merge it, and run **release** on `release-0.3` with `channel` `stable`. It publishes `v0.3.1`.
+
+## Commits
+
+Every commit and every PR title is a Conventional Commit: `<type>(<scope>): <description>`, with the type one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`, a lower-case description and no trailing period. Breaking changes use `!` before the colon. The `commit-msg` hook (installed by `pnpm install`) and the `pr-title` workflow run the same script, `scripts/check-commit-msg.mjs`. A squash merge turns the PR title into the commit subject, and the release notes list those subjects.
