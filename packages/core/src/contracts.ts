@@ -1,0 +1,108 @@
+import { z } from 'zod';
+import { DeviceSchema, GrantSchema, SpaceSchema } from './domain.ts';
+
+// The HTTP and WebSocket shapes the Worker sends and the web client reads. Both import them from here.
+
+const text = z.string().trim().min(1);
+
+/** GET /config. Public, read before sign-in. */
+export const ConfigViewSchema = z.object({
+  clerkPublishableKey: z.string().min(1).nullable(),
+  version: z.string(),
+  channel: z.enum(['dev', 'nightly', 'stable']),
+});
+
+/** GET /api/v1/me */
+export const MeViewSchema = z.object({
+  actor: z.object({ kind: z.enum(['member', 'guest']), id: z.string().min(1), expires: z.number() }),
+  spaces: z.array(SpaceSchema),
+});
+
+/** Every route that returns a device returns this. */
+export const DeviceViewSchema = DeviceSchema.extend({
+  grant: GrantSchema,
+  owner: z.boolean(),
+  ownerName: z.string().nullable(),
+  /** False when no provider account is linked and output goes to the simulator. */
+  linked: z.boolean(),
+  online: z.boolean().nullable(),
+});
+
+/** GET /api/v1/devices/:id/members. `grant` is the real one on that device, or null when there is none. */
+export const DeviceMemberViewSchema = z.object({
+  userId: z.string().min(1),
+  name: z.string().nullable(),
+  kind: z.enum(['owner', 'member', 'webhook']),
+  grant: GrantSchema.nullable(),
+});
+
+/** The provider account behind a connection. The shocker is chosen when a device is linked. */
+export const AccountSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('pishock'), username: text.max(256), apiKey: text.max(1024) }),
+  z.strictObject({ kind: z.literal('openshock'), apiToken: text.max(1024) }),
+]);
+export const ConnectionInputSchema = z.strictObject({ label: text.max(128), account: AccountSchema });
+export const ConnectionViewSchema = z.object({
+  id: z.string().min(1),
+  kind: DeviceSchema.shape.kind,
+  label: z.string(),
+  createdAt: z.iso.datetime(),
+  deviceIds: z.array(z.string()),
+});
+
+/**
+ * What a device points at in the provider.
+ * PiShock: `shocker:<numeric id>` or `share:<code>`. OpenShock: the shocker UUID.
+ */
+export const RemoteIdSchema = z.union([z.uuid(), z.string().regex(/^(?:shocker:\d{1,10}|share:[A-Za-z0-9-]{1,128})$/)]);
+export const DeviceLinkSchema = z.strictObject({ connectionId: z.string().min(1), remoteId: RemoteIdSchema });
+
+/** GET /api/v1/spaces/:id/connections/:id/shockers. It doubles as the connection test. */
+export const ShockerOptionSchema = z.object({
+  remoteId: RemoteIdSchema,
+  name: z.string(),
+  shared: z.boolean(),
+  /** Why it cannot be used now, in a stable code. Null when it can. */
+  problem: z.enum(['paused', 'old_firmware']).nullable(),
+});
+
+/** Sent over the live socket. */
+export const LiveMessageSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('hold'),
+    level: z.int().min(0).max(100),
+    mode: z.enum(['vibrate', 'sound', 'shock']).default('vibrate'),
+  }),
+  z.strictObject({ type: z.literal('release') }),
+  /** A fresh token for the same person, sent before the current one expires. */
+  z.strictObject({ type: z.literal('auth'), token: z.string().min(1).max(16_384) }),
+]);
+
+/** Pushed on every change, and the 200 body of POST /commands and POST /stop. */
+export const StateFrameSchema = z.object({
+  type: z.literal('state'),
+  simulated: z.boolean(),
+  mode: z.enum(['vibrate', 'sound', 'shock']).nullable(),
+  requestedLevel: z.int().min(0).max(100),
+  acknowledgedLevel: z.int().min(0).max(100),
+  lastAckAt: z.int().nullable(),
+  /** True when the provider refused or did not answer the last stop. */
+  stopUnconfirmed: z.boolean(),
+});
+/** Error body of every route, and pushed on the socket. `detail` is safe to show and never holds credentials. */
+export const ErrorBodySchema = z.object({ error: z.string(), detail: z.string().optional() });
+export const ErrorFrameSchema = ErrorBodySchema.extend({ type: z.literal('error') });
+export const LiveFrameSchema = z.discriminatedUnion('type', [StateFrameSchema, ErrorFrameSchema]);
+
+export type ConfigView = z.infer<typeof ConfigViewSchema>;
+export type MeView = z.infer<typeof MeViewSchema>;
+export type DeviceView = z.infer<typeof DeviceViewSchema>;
+export type DeviceMemberView = z.infer<typeof DeviceMemberViewSchema>;
+export type Account = z.infer<typeof AccountSchema>;
+export type ConnectionInput = z.infer<typeof ConnectionInputSchema>;
+export type ConnectionView = z.infer<typeof ConnectionViewSchema>;
+export type DeviceLink = z.infer<typeof DeviceLinkSchema>;
+export type ShockerOption = z.infer<typeof ShockerOptionSchema>;
+export type LiveMessage = z.infer<typeof LiveMessageSchema>;
+export type StateFrame = z.infer<typeof StateFrameSchema>;
+export type LiveFrame = z.infer<typeof LiveFrameSchema>;
