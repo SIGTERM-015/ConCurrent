@@ -122,7 +122,7 @@ export function checkCommand(
   isOwner = false,
 ): { allowed: true; clamped: Command } | { allowed: false; reason: string } {
   if (command.mode === 'stop')
-    return grant.view || isOwner
+    return grant.view || grant.vibrate || grant.sound || grant.shock || isOwner
       ? { allowed: true, clamped: command }
       : { allowed: false, reason: 'view_required' };
   if (isOwner)

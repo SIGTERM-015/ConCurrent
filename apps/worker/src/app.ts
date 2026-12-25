@@ -1,10 +1,12 @@
 import './openapi-init';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { CommandSchema } from '@concurrent/core';
-import { createVerifier } from './auth';
-import { guestInvitation, type AppEnv } from './access';
-import { body, resources } from './resources';
+import { CommandSchema, type ConfigView } from '@concurrent/core';
+import { clerkIssuer, createVerifier } from './auth';
+import { guestInvitation, sessionOf, type AppEnv } from './access';
+import type { Client } from './session';
+import { body, reply } from './http';
+import { resources } from './resources';
 import { openapi } from './openapi';
 import { channelOf } from './version';
 import { mcp } from './mcp';
@@ -15,12 +17,21 @@ export function createApp(fetcher: typeof fetch = fetch) {
   const verify = createVerifier(fetcher);
   app.onError((error, c) =>
     error instanceof HTTPException
-      ? c.json({ error: error.message }, error.status)
+      ? c.json({ error: error.message, ...(typeof error.cause === 'string' && { detail: error.cause }) }, error.status)
       : c.json({ error: 'internal_error' }, 500),
   );
   app.get('/healthz', (c) =>
     c.json({ ok: true, name: 'concurrent', version: c.env.VERSION, channel: channelOf(c.env.VERSION) }),
   );
+  app.get('/config', (c) => {
+    const key = c.env.CLERK_PUBLISHABLE_KEY;
+    c.header('Cache-Control', 'no-store');
+    return c.json({
+      clerkPublishableKey: clerkIssuer(key) ? key : null,
+      version: c.env.VERSION,
+      channel: channelOf(c.env.VERSION),
+    } satisfies ConfigView);
+  });
   app.get('/openapi.json', (c) => c.json(openapi()));
   app.use('/api/v1/*', async (c, next) => {
     const protocols =
@@ -37,7 +48,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
       authorization !== undefined
         ? authorization.match(/^Bearer ([^ ]+)$/i)?.[1]
         : live
-          ? (protocols.find((p) => p.startsWith('bearer.'))?.slice(7) ?? c.req.query('access_token'))
+          ? protocols.find((p) => p.startsWith('bearer.'))?.slice(7)
           : undefined;
     const actor = token && (await verify(token, c.env));
     if (!actor || (actor.kind === 'guest' && !(await guestInvitation(c.env.DB, actor))))
@@ -48,35 +59,22 @@ export function createApp(fetcher: typeof fetch = fetch) {
   });
   const api = new Hono<AppEnv>();
   api.route('/', resources);
-  for (const action of ['commands', 'stop', 'live'] as const) {
-    api.on(action === 'live' ? 'GET' : 'POST', '/devices/:deviceId/' + action, async (c) => {
-      const device = c.req.param('deviceId')!;
-      const command = action === 'commands' ? await body(c, CommandSchema) : { mode: 'stop' };
-      const headers = new Headers({
-        'x-session-client': JSON.stringify({ device, actor: c.get('actor'), socket: null }),
-      });
-      if (action === 'live') {
-        if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket')
-          return c.json({ error: 'websocket_required' }, 426);
-        headers.set('Upgrade', 'websocket');
-        const offered =
-          c.req
-            .header('Sec-WebSocket-Protocol')
-            ?.split(',')
-            .map((p) => p.trim()) ?? [];
-        const selected = offered.includes('concurrent.v1')
-          ? 'concurrent.v1'
-          : offered.find((p) => p.startsWith('bearer.'));
-        if (selected) headers.set('Sec-WebSocket-Protocol', selected);
-      }
-      const stub = c.env.SESSIONS.get(c.env.SESSIONS.idFromName(device));
-      return stub.fetch('https://session.internal/', {
-        method: action === 'live' ? 'GET' : 'POST',
-        headers,
-        body: action === 'live' ? undefined : JSON.stringify(command),
-      });
-    });
-  }
+  const client = (c: Context<AppEnv>): Client => ({ device: c.req.param('deviceId')!, actor: c.get('actor'), socket: null });
+  api.post('/devices/:deviceId/commands', async (c) => {
+    const command = await body(c, CommandSchema);
+    return reply(c, await sessionOf(c.env, c.req.param('deviceId')).command(client(c), command));
+  });
+  api.post('/devices/:deviceId/stop', async (c) =>
+    reply(c, await sessionOf(c.env, c.req.param('deviceId')).command(client(c), { mode: 'stop' })),
+  );
+  api.get('/devices/:deviceId/live', async (c) => {
+    if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'websocket_required' }, 426);
+    const headers = new Headers({ Upgrade: 'websocket', 'x-session-client': JSON.stringify(client(c)) });
+    const offered = c.req.header('Sec-WebSocket-Protocol')?.split(',').map((p) => p.trim()) ?? [];
+    // Never answer with the subprotocol that holds the token.
+    if (offered.includes('concurrent.v1')) headers.set('Sec-WebSocket-Protocol', 'concurrent.v1');
+    return sessionOf(c.env, c.req.param('deviceId')).fetch('https://session.internal/', { headers });
+  });
   app.route('/api/v1', api);
   app.route('/', webhooks);
   app.route('/mcp', mcp(app));

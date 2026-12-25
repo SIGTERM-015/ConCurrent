@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { handleMcp, INSTRUCTIONS, TOOLS, type ToolResult } from '@concurrent/integrations';
+import { ErrorBodySchema } from '@concurrent/core';
 import type { AppEnv } from './access';
-
 
 // Every tool is a call to the REST API on the same Worker, made in process with the caller's own bearer token.
 // Authentication, the grant check, clamping, the device session and the audit log are therefore the REST ones,
@@ -46,8 +46,10 @@ type Call = (path: string, init?: RequestInit) => Promise<Response>;
 async function result(response: Response): Promise<ToolResult> {
   const data: unknown = await response.json().catch(() => null);
   if (response.ok) return { ok: true, data };
-  const error = (data as { error?: unknown } | null)?.error;
-  return { ok: false, error: typeof error === 'string' ? error : 'http_' + response.status };
+  const failure = ErrorBodySchema.safeParse(data);
+  if (!failure.success) return { ok: false, error: 'http_' + response.status };
+  const { error, detail } = failure.data;
+  return { ok: false, error: detail ? `${error}: ${detail}` : error };
 }
 const post = (body?: unknown): RequestInit => ({
   method: 'POST',
