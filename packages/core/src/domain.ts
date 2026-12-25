@@ -99,6 +99,8 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 
 export interface DriverDependencies {
   fetch?: FetchLike;
+  /** Provider address, for self-hosted servers and tests. */
+  baseUrl?: string;
 }
 
 function inSchedule(schedule: NonNullable<Grant['schedule']>, now: number): boolean {
