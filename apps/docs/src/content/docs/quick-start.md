@@ -17,7 +17,7 @@ pnpm dev
 
 `pnpm setup:local` is idempotent: it writes local random values for `GUEST_TOKEN_SECRET` and `CREDENTIALS_KEY` to `apps/worker/.dev.vars` (preserving any values you already set) and applies every D1 migration in `apps/worker/migrations/` to the local database used by `cf dev`.
 
-To enable Clerk sign-in in local development, export `CLERK_PUBLISHABLE_KEY=pk_test_...` before starting `pnpm dev` (or build the web app first with `pnpm build`). Without Clerk configured, `GET /config` returns `clerkPublishableKey: null`, and the web app still offers its offline `?demo` mode.
+To enable Clerk sign-in in local development, add `CLERK_PUBLISHABLE_KEY=pk_test_...` to `apps/worker/.dev.vars` before starting `pnpm dev`. Without Clerk configured, `GET /config` returns `clerkPublishableKey: null`, and the web app still offers its offline `?demo` mode.
 
 ## 2. Check the endpoints
 

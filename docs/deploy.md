@@ -108,8 +108,7 @@ Inside `apps/worker`, the unpacked bundle lives at `.cloudflare/output/v1/worker
 
 **How per-deployer values and the D1 ID work in `cf` 1.1.0 `--prebuilt`:**
 
-- `cf deploy` has no `--var` flag, so `CLERK_PUBLISHABLE_KEY` cannot be passed as a CLI flag.
-- Passing `secrets.env` via `--secrets-file` uploads `GUEST_TOKEN_SECRET`, `CREDENTIALS_KEY`, and `CLERK_PUBLISHABLE_KEY` as Cloudflare Worker secrets (`secret_text`), overriding the empty `CLERK_PUBLISHABLE_KEY` binding from `worker.config.json`. At runtime, `env.CLERK_PUBLISHABLE_KEY` is still a plain string on the Worker `env` and `GET /config` serves it to the web app.
+- `CLERK_PUBLISHABLE_KEY` is public, but it is declared as a secret, like the other two, so that later updates keep the deployed value. Pass all three with `--secrets-file` on the first deploy.
 - For the D1 binding, `worker.config.json` ships with `"DB": { "type": "d1", "name": "concurrent" }` (no `id`). If you created a database named `concurrent` in step 3, `cf deploy --prebuilt` looks up that database by name and connects to it (or auto-provisions one if absent). To bind a specific D1 database UUID instead, add `"id": "<DATABASE_UUID>"` to `env.DB` in `apps/worker/.cloudflare/output/v1/workers/default/worker.config.json` before deploying.
 
 Run a dry run first to check the bindings, then deploy:
@@ -123,17 +122,15 @@ rm -f /path/to/secrets.env
 
 ### Option B: Build and deploy from source
 
-If you prefer to build from a git checkout (or want `CLERK_PUBLISHABLE_KEY` embedded as a plain-text environment variable rather than a secret binding):
+If you prefer to build from a git checkout:
 
 ```sh
 pnpm install --frozen-lockfile
-CLERK_PUBLISHABLE_KEY=pk_test_... pnpm build
+pnpm build
 cd apps/worker
 cf deploy --prebuilt --secrets-file /path/to/secrets.env
 rm -f /path/to/secrets.env
 ```
-
-(`secrets.env` only needs `GUEST_TOKEN_SECRET` and `CREDENTIALS_KEY` when `CLERK_PUBLISHABLE_KEY` was supplied to `pnpm build`.)
 
 ## 7. Verify the deployment
 
@@ -165,7 +162,7 @@ When a new stable or nightly release is published:
    cf deploy --prebuilt
    ```
 
-   On an existing Worker, `cf deploy --prebuilt` keeps previously deployed secrets (`GUEST_TOKEN_SECRET`, `CREDENTIALS_KEY`, and `CLERK_PUBLISHABLE_KEY` if you deployed it via `--secrets-file`) unless you pass `--secrets-file` again. To update a single secret later without redeploying, use `cf workers secrets update <NAME> --worker concurrent`.
+   On an existing Worker, `cf deploy --prebuilt` keeps previously deployed secrets (`GUEST_TOKEN_SECRET`, `CREDENTIALS_KEY`, and `CLERK_PUBLISHABLE_KEY`) unless you pass `--secrets-file` again. To update a single secret later without redeploying, use `cf workers secrets update <NAME> --worker concurrent`.
 
 3. Confirm the new version appears at `GET /healthz`.
 
