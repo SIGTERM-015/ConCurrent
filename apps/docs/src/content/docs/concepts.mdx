@@ -1,28 +1,27 @@
 ---
 title: Concepts
-description: How invitations, per-device grants and release channels fit together.
-status: partial
+description: How spaces, invitations, per-device grants, pulses and release channels fit together.
 ---
 
 import { Content as GrantFields } from '../../generated/grant-fields.md';
 
-The release channels exist today. The access model below describes the planned app.
-
 ## Members and guests
 
-A space will group devices and the people invited to use them. An identified member will sign in through Clerk using Discord, Google, email and password, or a passkey. An owner will be able to give that person ongoing access, with separate limits for each device.
+A space groups devices and the people invited to use them. An identified member signs in through Clerk using Discord, Google, email and password, or a passkey. The space owner gives each member ongoing access with separate limits per device.
 
-For a short visit, the owner will be able to send a guest a link containing a signed invitation token. The token will identify the space, the devices and the limits. Guests will use the link without a Clerk account. The owner will be able to revoke the invitation before its expiry.
+For a short visit, the owner creates a guest invitation link carrying a signed token (`GUEST_TOKEN_SECRET`). The token identifies the space, the devices and the limits. Guests use the link without a Clerk account. The owner can revoke an invitation at any time; revocation immediately ends any active output from that guest and closes their live WebSocket.
 
 ## What a grant allows
 
-A grant will describe what one person may do with one device. For example, an owner could let a guest see the device state and use vibration for the evening while reserving other modes for themselves.
+A grant describes what one person may do with one device. Every output mode starts off for an invited member or guest. For example, an owner can let a guest view device state and use vibration for the evening while reserving other modes for themselves.
 
 <GrantFields />
 
 ## One check for every command
 
-The Worker will check the applicable grant before sending any command to a device. A game, widget, webhook or heart-rate rule will have to respect the same limits as the remote. The planned emergency stop will take priority over other commands.
+Every command from the web app, REST API, MCP server, mini-games or inbound webhooks goes through the same grant check and `DeviceSession` Durable Object. One actor drives a device at a time (the owner can take over). An emergency stop overtakes queued work and ends output for every actor on the device.
+
+Linked devices receive chains of short, non-overlapping pulses (1000 ms for PiShock, 1200 ms for OpenShock). Because PiShock's HTTP API has no documented stop operation, PiShock output is bounded by sending ~1 second pulses and stopping renewal on release, heartbeat loss or stop. See [Architecture](../architecture/) for details.
 
 ## Nightly and stable
 

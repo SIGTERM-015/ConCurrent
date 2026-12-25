@@ -19,28 +19,28 @@ export const FEATURES: Feature[] = [
 	},
 	{
 		name: 'Worker and health check',
-		summary: 'One Cloudflare Worker on Hono. /healthz reports the deployed version and its channel.',
+		summary: 'One Cloudflare Worker on Hono serving the API, Durable Object sessions and static web assets.',
 		status: 'built',
 		page: 'quick-start',
 	},
 	{
 		name: 'Remote control',
-		summary: 'One-thumb control of vibrate, sound and shock, with presets, live feedback and an emergency stop.',
-		status: 'planned',
+		summary: 'One-thumb hold control of vibrate, sound and shock, with presets, live WebSocket state and emergency stop.',
+		status: 'built',
 		page: 'concepts',
 	},
 	{
 		name: 'Sharing with grants',
 		summary:
-			'Members and guests get a grant per shocker: modes, caps, cooldown, time windows and an expiry.',
-		status: 'planned',
+			'Members and guests get a grant per shocker: modes, caps, cooldown, weekly UTC schedule and an expiry.',
+		status: 'built',
 		page: 'concepts',
 	},
 	{
 		name: 'Sign-in with Clerk',
-		summary: 'Discord, Google, email and password, and passkeys. Guests need no account.',
-		status: 'planned',
-		page: 'concepts',
+		summary: 'Discord, Google, email and password, and passkeys via CLERK_PUBLISHABLE_KEY. Guests need no account.',
+		status: 'built',
+		page: 'deploy',
 	},
 	{
 		name: 'Webhooks, API and MCP',
@@ -49,21 +49,21 @@ export const FEATURES: Feature[] = [
 		page: 'integrations',
 	},
 	{
-		name: 'Heart-rate rules',
-		summary: 'Readings from a heart-rate band trigger rules, such as a vibration above 140 bpm.',
-		status: 'planned',
-		page: 'integrations',
-	},
-	{
 		name: 'Mini-games',
-		summary: 'Russian roulette and guess the intensity, always inside the grant of whoever plays.',
-		status: 'planned',
+		summary: 'Russian roulette and guess the intensity in the web app, operating within the player’s grant.',
+		status: 'built',
 		page: 'mini-games',
 	},
 	{
 		name: 'Web app and widgets',
-		summary: 'An installable web app and home-screen widgets for Android and iOS.',
-		status: 'planned',
+		summary: 'Installable Spanish PWA is built; native home-screen widgets for Android and iOS remain planned.',
+		status: 'partial',
 		page: 'android-widgets',
+	},
+	{
+		name: 'Heart-rate rules',
+		summary: 'Readings from a heart-rate band trigger rules, such as a vibration above 140 bpm.',
+		status: 'planned',
+		page: 'integrations',
 	},
 ];

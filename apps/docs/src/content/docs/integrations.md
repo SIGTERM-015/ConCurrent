@@ -4,19 +4,19 @@ description: The REST API, the MCP server and inbound webhooks that connect othe
 status: partial
 ---
 
-Every integration reaches a device through the same grant check as the app. A command from the REST API, the MCP server or a webhook is clamped or refused by the same rules and is written to the same audit log. The device session is simulated today: commands reach a simulator, not a real device.
+Every integration reaches a device through the same grant check and `DeviceSession` Durable Object as the web app. A command from the REST API, the MCP server or a webhook is clamped or refused by the same rules and written to the same audit log. When a device is linked to a PiShock or OpenShock connection, commands are sent to the real provider API (as short renewed pulses); unlinked devices use the built-in simulator. Neither provider driver has been tested on physical hardware yet.
 
 ## REST API and OpenAPI
 
-Built. The REST API covers spaces, devices, members, grants, invitations, commands, stop and a live WebSocket. `GET /openapi.json` describes it. Requests use a Clerk session token or a guest invitation token. See the [API reference](https://github.com/SIGTERM-015/ConCurrent/blob/main/docs/api.md). API keys scoped by grant are planned.
+Built. The REST API covers spaces, devices, provider connections, shocker listing and linking, members, grants, invitations, commands, stop and a live WebSocket. `GET /openapi.json` describes the REST routes. Requests use a Clerk session token or a guest invitation token. See the [Worker API reference](../api/). API keys scoped by grant remain planned.
 
 ## MCP server
 
-Built. The [MCP server](../mcp/) at `/mcp` gives AI agents six tools: list devices, read state, send a command, stop, list members and set a grant. It uses the same bearer token as the REST API.
+Built. The [MCP server](../mcp/) at `/mcp` gives AI agents six tools: list devices, read state, send a command, stop, list members and set a grant. It uses the same bearer token as the REST API and reaches the real device when linked.
 
 ## Inbound webhooks
 
-Built. An owner creates a [webhook](../webhooks/) for one device. Another service sends signed JSON events, and rules turn them into commands inside the webhook's own grant, which starts with every mode off.
+Built. An owner creates a [webhook](../webhooks/) for one device. Another service sends signed JSON events, and rules turn them into commands inside the webhook's own grant, which starts with every mode off. Commands reach the real device when linked.
 
 ## Sports bands
 

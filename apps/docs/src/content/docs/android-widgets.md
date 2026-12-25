@@ -1,15 +1,13 @@
 ---
-title: Home-screen widgets
-description: Planned home-screen access on Android and iOS.
-status: planned
+title: Web app and home-screen widgets
+description: Installable PWA web client and planned home-screen widgets for Android and iOS.
+status: partial
 ---
 
-Home-screen widgets are planned for Android and iOS. The goal is to make common remote actions accessible from the home screen. Neither platform has a widget to install today.
+ConCurrent's web client is a responsive Spanish progressive web app (PWA) served directly by the Worker. You can install it to your home screen from a mobile browser.
 
-## Android and the web app
+## Home-screen widgets (planned)
 
-The proposed client is a responsive web app that can be installed as a progressive web app (PWA). The Android design also calls for home-screen widgets. A widget command will go through the same [grant check](../concepts/#one-check-for-every-command) as a command from the web app.
+Native home-screen widgets for **Android** and **iOS** are still planned; neither platform has an installable widget today.
 
-## iOS
-
-An iOS widget is also planned. The project has yet to specify its controls or how it will be installed.
+By design, a home-screen widget will open the remote control screen (or show status) rather than sending intensity directly from the home screen, avoiding accidental activation from a pocket tap. Any command sent after opening the app goes through the same [grant check](../concepts/#one-check-for-every-command).

@@ -3,7 +3,7 @@ title: Contributing
 description: Set up the workspace, run the checks and prepare a pull request.
 ---
 
-Use a current Node 22 patch release and pnpm 11. From the repository root, install dependencies and run the same checks as CI.
+Use Node 22+ and pnpm 11. From the repository root, install dependencies and run the same checks as CI:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -12,11 +12,13 @@ pnpm test
 pnpm build
 ```
 
-The tests cover release planning, commit subjects and the Worker. They also build this site and check its internal links. The root build runs the Worker build with the Cloudflare CLI (`cf build`). See the [quick start](../quick-start/) to run the health endpoint locally.
+For local development with a seeded D1 database and `.dev.vars`, run `pnpm setup:local` before `pnpm dev` (see [Quick start](../quick-start/)).
+
+The test suite covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider/Clerk harness in `e2e/`, and this docs site (build plus internal link check). The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing.
 
 ## Edit the docs
 
-Edit the architecture and release guides in the root `docs/` directory. The docs build copies them into the site and extracts the grant table for the concepts page. Edit other pages under `apps/docs/src/content/docs/`.
+Edit `docs/deploy.md`, `docs/architecture.md`, `docs/api.md`, and `docs/releases.md` in the root `docs/` directory. The docs build (`apps/docs/scripts/sync-docs.mjs`) copies them into the site and extracts the grant table for the concepts page. Edit other pages under `apps/docs/src/content/docs/`.
 
 ## Prepare a pull request
 
@@ -24,4 +26,4 @@ Use a Conventional Commit subject for each commit and the PR title, for example 
 
 ## From merge to release
 
-Target `main` for normal changes. Maintainers squash merge PRs, so the PR title becomes the commit subject used in release notes. The nightly workflow checks for Worker changes and a passing `ci-ok`. A maintainer can promote the latest nightly commit to stable. The workflow creates the tags and stamps the version into the Worker. See [releases and channels](../releases/) for stable fixes and release procedures.
+Target `main` for normal changes. Maintainers squash merge PRs, so the PR title becomes the commit subject used in release notes. The nightly workflow checks for changes to anything that ships (`apps/worker`, `apps/web`, `packages/*`, root workspace manifests—excluding tests and Markdown) and a passing `ci-ok`. A maintainer can promote the latest nightly commit to stable. The workflow creates the tags and stamps the version into the Worker. See [releases and channels](../releases/) for stable fixes and release procedures.

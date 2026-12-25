@@ -12,10 +12,21 @@ const repo = fileURLToPath(new URL('../../..', import.meta.url));
 
 export const SOURCES = [
 	{
+		source: 'docs/deploy.md',
+		page: 'deploy',
+		title: 'Deploy',
+		description: 'Deploy ConCurrent on Cloudflare Workers with D1, secrets and Clerk, and keep it updated.',
+	},
+	{
 		source: 'docs/architecture.md',
 		page: 'architecture',
-		description: 'The design of ConCurrent. Identity, grants, surfaces and safety, in one page.',
-		status: 'partial',
+		description: 'The design of ConCurrent: identity, grants, device sessions, pulses and safety.',
+	},
+	{
+		source: 'docs/api.md',
+		page: 'api',
+		title: 'Worker API',
+		description: 'REST endpoints, provider connections, WebSocket live control, MCP and webhooks.',
 	},
 	{
 		source: 'docs/releases.md',

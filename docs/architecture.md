@@ -1,10 +1,10 @@
 # Architecture
 
-ConCurrent runs on one Cloudflare Worker. Hono serves the REST API, WebSocket upgrades, release metadata and the compiled web assets. A deployment runs a nightly or stable release. [Releases](releases.md)
+ConCurrent runs on one Cloudflare Worker. Hono serves the REST API, WebSocket upgrades, runtime configuration (`/config`), the MCP server (`/mcp`), signed inbound webhooks (`/hooks/*`), release metadata (`/healthz`), and the compiled web assets. A deployment runs a nightly or stable release. [Releases](releases.md) · [Deploy](deploy.md)
 
 ## Identity and access
 
-The Worker verifies Clerk session JWTs against the configured issuer and JWKS. Signed guest tokens represent expiring invitations. D1 stores spaces, devices, memberships, per-device grants, invitations and audit events. Owners manage a space. Members and guests see only devices they have permission to view. The API can return an actor's spaces and visible devices without a client selecting a space first.
+The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBLISHABLE_KEY`, and verifies HS256 guest tokens signed with `GUEST_TOKEN_SECRET`. D1 stores spaces, devices, memberships, per-device grants, invitations, encrypted provider connections, webhooks, and audit events. Owners manage a space. Members and guests see only devices they have permission to view.
 
 | Field | Meaning |
 | --- | --- |
@@ -13,21 +13,28 @@ The Worker verifies Clerk session JWTs against the configured issuer and JWKS. S
 | `maxIntensity`, `maxDuration` | Maximum intensity (0 to 100) and total duration (seconds) |
 | `cooldown` | Minimum seconds between commands |
 | `schedule` | Weekly UTC time windows for output |
-| `games`, `webhooks` | Permissions reserved for planned integrations |
+| `games`, `webhooks` | `games` is checked by the web client's mini-games screen; `webhooks` is reserved in the grant schema |
 | `expiresAt` | End of access, required for guests |
 
-Invitation modes default to off. The Worker checks grants on commands and rechecks access during simulated holds. Revoking a guest invitation invalidates its bearer for subsequent use. [Worker API](api.md)
+Invitation modes default to off. The Worker checks grants before every command and rechecks access while a hold is active. Removing a member, reducing a grant, or revoking a guest invitation stops any output that actor is running and closes their live WebSocket (`4403`). [Worker API](api.md)
 
-## Device sessions
+## Device sessions and pulses
 
-Each device has a Durable Object that serializes commands and holds, tracks requested and acknowledged state, and broadcasts over WebSocket. Unlinked devices use an in-memory driver. The session persists the hold deadline and the next slice time with the alarm. On renewal it checks the socket, access, heartbeat age and total elapsed hold time. A late alarm can shorten or end a hold. Release and emergency stop discard pending renewals.
+Each device has a Durable Object (`DeviceSession`) that is the single path to that device across the web app, REST API, MCP server, and inbound webhooks. One actor drives a device at a time (the owner can take over; others receive `device_busy`). Explicit stop always wins: it overtakes queued work, ends output for every actor, and does not queue behind pending sends.
 
-The owner of a device can use vibration, sound and shock at any intensity and duration the device and its provider API allow. The Worker adds no cap of its own for the owner. Members and guests are limited by their grant, mode by mode. A hold is sent to a linked device as short renewed pulses, about one second for PiShock and 400 ms for OpenShock, so output ends within one pulse after release or heartbeat loss. An unlinked device uses a simulator. An accepted stop request is a provider acknowledgement. The application has no independent sensor for physical output.
+Unlinked devices use a built-in simulator. Linked devices send commands to the configured PiShock or OpenShock provider API as a chain of short, non-overlapping pulses:
+
+- **PiShock** (Public API v1, `api.pishock.com`): pulses of **1000 ms** (`minMs: 16`, `renewMs: 1000`). PiShock's HTTP API has **no documented stop** operation. `stop()` sends the shortest vibration (`16 ms`) at intensity `0`, and nothing in PiShock's documentation guarantees that it cuts an in-flight pulse. Output is bounded because pulses are about one second long and end when they stop being renewed.
+- **OpenShock** (`api.openshock.app`): pulses of **1200 ms** (`minMs: 300`, `renewMs: 1200`), using 50 of OpenShock's 120 requests/minute per-user budget (stops count against that budget). OpenShock has an explicit `Stop` command (`exclusive: true`).
+
+A hold ends on release, after 1500 ms without a heartbeat, on loss of access, or when the total duration cap is reached. Durable Object alarms can fire late, so renewal checks elapsed time and shortens or ends output accordingly. On an explicit stop, the session retries provider stop up to three times; if the provider still refuses or cannot be reached, the session reports `stop_failed` (`502`) and keeps `stopUnconfirmed: true` in state frames until a later stop succeeds. An accepted stop is a provider API acknowledgement—the application has no independent sensor for physical output, and neither provider driver has been tested on physical hardware.
 
 ## Connections
 
-Owners store write-only PiShock or OpenShock configuration. Connection and device-link rows use AES-GCM with a key from the Worker secret binding. D1 enforces provider and space boundaries on both sides of each link. A missing link selects the simulator. A credential decryption failure returns an error.
+Owners store write-only PiShock or OpenShock credentials under a space. Connection configs and device links are encrypted in D1 with AES-256-GCM using `CREDENTIALS_KEY` and per-row authenticated data. D1 foreign keys enforce space and provider boundaries on both sides of a link. Deleting a connection or unlinking a device stops active output first (refusing with `409 stop_unconfirmed` unless `?force=true` is passed) and falls back to the simulator.
 
 ## Web client and planned work
 
-The Spanish Preact web client builds with Vite. Its local demo supports the hold gesture, release, caps and heartbeat loss. The Worker contract and provider adapters have local tests. Production provisioning, end-to-end testing against physical devices, scoped API keys, webhooks, heart-rate input, mini-games and home-screen widgets remain planned.
+The Spanish Preact PWA (`apps/web`) builds with Vite and is bundled into the Worker's static assets. It loads `CLERK_PUBLISHABLE_KEY` from `GET /config` at runtime, connects to `/api/v1/*` and `/api/v1/devices/:id/live`, includes connection/shocker linking, member/guest grants, and both mini-games (*Ruleta rusa* and *Adivina la intensidad*), and keeps an offline `?demo` mode.
+
+Heart-rate band rules, grant-scoped API keys, native Android/iOS home-screen widgets, and verification against physical hardware remain planned.

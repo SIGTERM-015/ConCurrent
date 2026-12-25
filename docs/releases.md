@@ -2,13 +2,13 @@
 
 How ConCurrent gets from `main` to the people who run it. [AGENTS.md](../AGENTS.md) holds the short rules. This guide holds the model and the steps. The `release` workflow does the work, and `scripts/release.mjs` decides what it publishes.
 
-ConCurrent is one Worker. Whoever deploys it picks a channel by picking which release to deploy.
+ConCurrent is one Worker (with the web app bundled as its static assets). Whoever deploys it picks a channel by picking which release to deploy. For full Cloudflare, D1, secrets, and Clerk setup steps, see [Deploy](deploy.md).
 
 ## Channels
 
 | Channel | Comes from | When | Version | GitHub Release |
 | --- | --- | --- | --- | --- |
-| Nightly | `main` | Every night at 03:17 UTC, if the Worker changed and `ci-ok` passed | `0.3.0-nightly.20261126.57` | Pre-release |
+| Nightly | `main` | Every night at 03:17 UTC, if the app or Worker changed and `ci-ok` passed | `0.3.0-nightly.20261126.57` | Pre-release |
 | Stable | A nightly, unchanged | When a maintainer decides | `0.3.0` | Latest |
 
 A nightly carries the number of the next stable release (one minor above the last one), then the date and the run number. By SemVer, `0.3.0-nightly.…` sorts after `0.2.0` and before `0.3.0`.
@@ -21,15 +21,19 @@ No file in the repository holds a version. The workflow stamps it into the bundl
 
 ## What a release contains
 
-`concurrent-<version>.tar.gz`, the Build Output of `cf build`, plus `SHA256SUMS` and a build provenance attestation. Verify and deploy it:
+`concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), plus `SHA256SUMS` and a build provenance attestation.
+
+Verify and deploy a release tarball:
 
 ```sh
-VERSION=0.1.0-nightly.20261213.1
+VERSION=0.1.0
 gh release download "v$VERSION" -R SIGTERM-015/ConCurrent
 sha256sum -c SHA256SUMS
 tar -xzf "concurrent-$VERSION.tar.gz" -C apps/worker
-cd apps/worker && cf deploy --prebuilt
+cd apps/worker && cf deploy --prebuilt --secrets-file /path/to/secrets.env
 ```
+
+See [Deploy](deploy.md) for creating the D1 database, running migrations, generating `secrets.env` (`GUEST_TOKEN_SECRET`, `CREDENTIALS_KEY`, `CLERK_PUBLISHABLE_KEY`), and updating existing deployments.
 
 ## Branches
 
@@ -48,7 +52,7 @@ Nothing to do. To publish one now:
 gh workflow run release --ref main -f channel=nightly
 ```
 
-It publishes nothing when `ci-ok` has not passed on the head of `main` or when the Worker did not change since the last nightly. To pull a bad nightly, delete its release and tag:
+It publishes nothing when `ci-ok` has not passed on the head of `main` or when nothing shipped (`apps/worker`, `apps/web`, `packages/*`, root workspace manifests—excluding tests and Markdown docs) changed since the last nightly. To pull a bad nightly, delete its release and tag:
 
 ```sh
 gh release delete v0.3.0-nightly.20261126.57 --cleanup-tag --yes
@@ -63,7 +67,7 @@ gh release delete v0.3.0-nightly.20261126.57 --cleanup-tag --yes
    gh workflow run release --ref main -f channel=stable
    ```
 
-   Only someone with the admin or maintain role can run it. The plan checks who started the run.
+   Only someone with the admin or maintain role can run it. The plan checks who started the run via the GitHub collaborators permission API.
 3. Check that the GitHub Release exists and that `/healthz` of a deployment answers with the version.
 
 ## Fix a stable release
