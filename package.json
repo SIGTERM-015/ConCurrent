@@ -6,9 +6,10 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
+    "setup:local": "node scripts/setup-local.mjs",
     "dev": "pnpm --filter @concurrent/worker dev",
     "typecheck": "pnpm -r typecheck",
-    "test": "node --test \"scripts/test/*.test.mjs\" && pnpm -r test",
-    "build": "pnpm --filter @concurrent/worker build"
+    "test": "node --test \"scripts/test/*.test.mjs\" \"e2e/test/*.test.mjs\" && pnpm -r test",
+    "build": "node scripts/build.mjs"
   }
 }
