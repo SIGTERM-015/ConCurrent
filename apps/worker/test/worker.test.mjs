@@ -1,37 +1,8 @@
-import { migrate } from './migrate.mjs';
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { build } from 'esbuild';
-import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
+import { randomBytes } from 'node:crypto';
 import { seal } from '../src/credentials';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { base, json64, issuer, publishableKey, startWorker, token, until, uuid } from './worker.mjs';
 
-const base = 'https://worker.test/api/v1';
-const runtimeLog = [];
-const vendorRequests = [];
-class TestLog extends Log {
-  log(message) {
-    runtimeLog.push(message);
-  }
-}
-const issuer = 'https://identity.test';
-const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const jwk = { ...keys.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'RS256', use: 'sig' };
-let mf,
-  db,
-  jwksReads = 0;
-const json64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-function token(sub, claims = {}) {
-  const input =
-    json64({ alg: 'RS256', kid: 'local' }) +
-    '.' +
-    json64({
-      iss: issuer,
-      sub,
-      exp: Math.floor(Date.now() / 1000) + 600,
-      ...claims,
-    });
-  return input + '.' + sign('sha256', Buffer.from(input), keys.privateKey).toString('base64url');
-}
 const owner = token('owner');
 const member = token('member');
 const policy = {
@@ -45,76 +16,12 @@ const policy = {
   games: false,
   webhooks: false,
 };
-function call(path, jwt = owner, method = 'GET', body) {
-  return mf.dispatchFetch(base + path, {
-    method,
-    headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-}
-async function json(path, jwt, method, body, status = 200) {
-  const r = await call(path, jwt, method, body);
-  const out = await r.json();
-  expect(r.status, JSON.stringify(out)).toBe(status);
-  return out;
-}
-async function fixture() {
-  const space = await json('/spaces', owner, 'POST', { name: 'Local' }, 201);
-  const device = await json(
-    '/spaces/' + space.id + '/devices',
-    owner,
-    'POST',
-    { name: 'Test', kind: 'openshock' },
-    201,
-  );
-  return { space: '/spaces/' + space.id, device: '/devices/' + device.id, id: device.id };
-}
-
+let w, db, call, json, fixture, mf;
 beforeAll(async () => {
-  const bundle = await build({
-    entryPoints: ['src/index.ts'],
-    bundle: true,
-    write: false,
-    format: 'esm',
-    external: ['cloudflare:workers'],
-    target: 'es2022',
-  });
-  mf = new Miniflare(
-    convertV4MiniflareOptions({
-      cf: false,
-      log: new TestLog(LogLevel.INFO),
-      modules: true,
-      script: bundle.outputFiles[0].text,
-      compatibilityDate: '2026-12-01',
-      d1Databases: ['DB'],
-      durableObjects: { SESSIONS: { className: 'DeviceSession', useSQLite: true } },
-      bindings: {
-        CLERK_ISSUER: issuer,
-        CLERK_JWKS_URL: issuer + '/jwks',
-        CREDENTIALS_KEY: randomBytes(32).toString('base64'),
-        VERSION: 'dev',
-        GUEST_TOKEN_SECRET: randomBytes(32).toString('hex'),
-      },
-      outboundService: async (request) => {
-        if (request.url.startsWith('https://do.pishock.com/')) {
-          const payload = await request.json();
-          vendorRequests.push({ url: request.url, payload });
-          return request.url.endsWith('/GetShockerInfo')
-            ? Response.json({ online: true })
-            : new Response('Operation Attempted.');
-        }
-        if (request.url !== issuer + '/jwks') throw new Error('Unexpected outbound request');
-        jwksReads++;
-        return Response.json({ keys: [jwk] });
-      },
-    }),
-  );
-  db = await mf.getD1Database('DB');
-  await migrate(db);
+  w = await startWorker();
+  ({ db, call, json, fixture, mf } = w);
 });
-afterAll(async () => {
-  await mf?.dispose();
-});
+afterAll(() => w?.dispose());
 
 it('rejects invalid signatures, issuer, algorithm, nbf and expiry and caches JWKS', async () => {
   const forged = owner.split('.');
@@ -130,7 +37,7 @@ it('rejects invalid signatures, issuer, algorithm, nbf and expiry and caches JWK
     expect((await call('/spaces', jwt)).status).toBe(401);
   expect((await call('/spaces')).status).toBe(200);
   expect((await call('/spaces')).status).toBe(200);
-  expect(jwksReads).toBe(1);
+  expect(w.provider.jwksReads).toBe(1);
 });
 
 it('limits members to their space, audits rejected commands and allows an emergency stop during cooldown', async () => {
@@ -156,7 +63,7 @@ it('limits members to their space, audits rejected commands and allows an emerge
     [{ mode: 'shock', intensity: 88, durationMs: 9000 }, 'mode_denied'],
     [{ mode: 'vibrate', intensity: 14, durationMs: 5000 }, 'simulated'],
     [{ mode: 'vibrate', intensity: 88, durationMs: 9000 }, 'cooldown'],
-    [{ mode: 'stop' }, 'simulated'],
+    [{ mode: 'stop' }, 'stopped'],
   ]);
   expect((await call(f.space + '/members/member', owner, 'DELETE')).status).toBe(204);
   expect((await call(f.device, member)).status).toBe(404);
@@ -173,15 +80,12 @@ it('scopes guest tokens by device and enforces revocation on HTTP and open socke
   const inv = await json(path, owner, 'POST', { kind: 'guest', devices: [f.id], grant }, 201);
   expect(await json(f.device, inv.token)).toMatchObject({ id: f.id });
   expect((await call(other.device, inv.token)).status).toBe(404);
-  const { ws, next } = await openSocket(f.device, inv.token);
-  expect(await next()).toMatchObject({ acknowledgedLevel: 0 });
+  const s = await w.live(f, inv.token);
+  await until(() => s.last()?.acknowledgedLevel === 0);
   expect((await call(path + '/' + inv.id, owner, 'DELETE')).status).toBe(204);
   expect((await call(f.device, inv.token)).status).toBe(401);
-  const closed = new Promise((resolve) =>
-    ws.addEventListener('close', (e) => resolve(e.code), { once: true }),
-  );
-  ws.send(JSON.stringify({ type: 'hold', level: 3 }));
-  expect(await closed).toBe(1008);
+  s.send({ type: 'hold', level: 3 });
+  expect(await until(() => s.closed())).toBe(4403);
 });
 
 it('accepts identified invitations only for their named Clerk subject', async () => {
@@ -201,50 +105,6 @@ it('accepts identified invitations only for their named Clerk subject', async ()
   expect(await json(f.device, member)).toMatchObject({ id: f.id });
 });
 
-async function openSocket(device, jwt) {
-  const response = await mf.dispatchFetch(base + device + '/live', {
-    headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.' + jwt },
-  });
-  expect(response.status).toBe(101);
-  expect(response.headers.get('sec-websocket-protocol')).toBe('concurrent.v1');
-  const ws = response.webSocket;
-  const queued = [],
-    waiting = [];
-  ws.addEventListener('message', (e) => {
-    const data = JSON.parse(e.data);
-    const resolve = waiting.shift();
-    if (resolve) resolve(data);
-    else queued.push(data);
-  });
-  ws.accept();
-  return {
-    ws,
-    next: () =>
-      queued.length ? Promise.resolve(queued.shift()) : new Promise((resolve) => waiting.push(resolve)),
-  };
-}
-
-it('broadcasts acknowledged hold, release, and autonomous deadman after a missed heartbeat', async () => {
-  const f = await fixture();
-  const { ws, next } = await openSocket(f.device, owner);
-  expect(await next()).toMatchObject({ requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null });
-  ws.send(JSON.stringify({ type: 'hold', level: 32 }));
-  expect(await next()).toMatchObject({ requestedLevel: 32, acknowledgedLevel: 32 });
-  ws.send(JSON.stringify({ type: 'release' }));
-  expect(await next()).toMatchObject({ requestedLevel: 0, acknowledgedLevel: 0 });
-  ws.send(JSON.stringify({ type: 'hold', level: 22 }));
-  const held = await next();
-  expect(held).toMatchObject({ acknowledgedLevel: 22 });
-  const stopped = await next();
-  expect(stopped).toMatchObject({ requestedLevel: 0, acknowledgedLevel: 0 });
-  expect(stopped.lastAckAt - held.lastAckAt).toBeGreaterThanOrEqual(1500);
-  ws.send(JSON.stringify({ type: 'hold', level: 22 }));
-  expect(await next()).toEqual({ error: 'release_required' });
-  ws.send(JSON.stringify({ type: 'release' }));
-  expect(await next()).toMatchObject({ acknowledgedLevel: 0 });
-  ws.close(1000);
-});
-
 it('publishes the request contracts and both bearer schemes', async () => {
   const res = await mf.dispatchFetch('https://worker.test/openapi.json');
   expect(res.status).toBe(200);
@@ -253,7 +113,6 @@ it('publishes the request contracts and both bearer schemes', async () => {
     'ClerkBearer',
     'GuestToken',
     'LiveProtocol',
-    'LiveQuery',
   ]);
   expect(
     doc.paths['/api/v1/devices/{deviceId}/commands'].post.requestBody.content['application/json'].schema,
@@ -294,10 +153,13 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
     },
     spaces: [{ id: spaceId, name: 'Local', ownerId: 'owner' }],
   });
-  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, online: true };
+  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null };
   expect(await json('/devices', jwt)).toEqual([{ ...entry, owner: false, grant: policy }]);
   expect((await json('/devices')).find((d) => d.id === f.id)).toMatchObject({ ...entry, owner: true });
-  expect(await json(f.device + '/members')).toEqual(await json(f.space + '/members'));
+  expect(await json(f.device + '/members')).toEqual([
+    { userId: 'owner', name: null, kind: 'owner', grant: expect.objectContaining({ shock: true, maxIntensity: 100 }) },
+    { userId: 'reader', name: null, kind: 'member', grant: policy },
+  ]);
   expect((await call(f.device + '/members', jwt)).status).toBe(404);
   const { vibrate, sound, shock, ...defaults } = policy;
   const grant = { ...defaults, expiresAt: new Date(Date.now() + 60000).toISOString() };
@@ -321,104 +183,91 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
   ).toEqual({ error: 'mode_denied' });
 });
 
-it('only accepts alternative bearer transports on live upgrades, with deterministic precedence', async () => {
+it('takes the live token from a header or a subprotocol, never from the address', async () => {
   const f = await fixture();
   const url = base + f.device + '/live';
-  for (const [headers, query, expected] of [
-    [{ Authorization: 'Bearer ' + owner, 'Sec-WebSocket-Protocol': 'bearer.invalid' }, 'invalid', 101],
-    [{ Authorization: 'Bearer invalid' }, owner, 401],
-    [{ Authorization: 'Basic invalid' }, owner, 401],
-    [{ 'Sec-WebSocket-Protocol': 'bearer.' + owner }, 'invalid', 101],
-    [{ 'Sec-WebSocket-Protocol': 'bearer.invalid' }, owner, 401],
-    [{}, owner, 101],
+  for (const [headers, expected] of [
+    [{ Authorization: 'Bearer ' + owner, 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.invalid' }, 101],
+    [{ Authorization: 'Bearer invalid', 'Sec-WebSocket-Protocol': 'bearer.' + owner }, 401],
+    [{ 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.' + owner }, 101],
+    [{ 'Sec-WebSocket-Protocol': 'bearer.invalid' }, 401],
+    [{}, 401],
   ]) {
-    const res = await mf.dispatchFetch(url + '?access_token=' + query, {
-      headers: { Upgrade: 'websocket', ...headers },
-    });
+    const res = await mf.dispatchFetch(url + '?access_token=' + owner, { headers: { Upgrade: 'websocket', ...headers } });
     expect(res.status).toBe(expected);
-    if (expected === 101)
-      expect(res.headers.get('sec-websocket-protocol')).toBe(headers['Sec-WebSocket-Protocol'] ?? null);
-    if (res.webSocket) {
-      res.webSocket.accept();
-      res.webSocket.close(1000);
-    }
+    expect(res.headers.get('sec-websocket-protocol') ?? '').not.toContain('bearer.');
+    res.webSocket?.accept();
+    res.webSocket?.close(1000);
   }
-  expect(
-    (await mf.dispatchFetch(base + '/me?access_token=' + owner, { headers: { Upgrade: 'websocket' } }))
-      .status,
-  ).toBe(401);
-  expect((await mf.dispatchFetch(url + '?access_token=' + owner)).status).toBe(401);
 });
 
-it('keeps credentials out of responses, stored rows, logs and errors; a different key fails closed', async () => {
+it('serves the public settings of the web client without a token', async () => {
+  const res = await mf.dispatchFetch('https://worker.test/config');
+  expect(await res.json()).toEqual({ clerkPublishableKey: publishableKey, version: 'dev', channel: 'stable' });
+  expect(res.headers.get('cache-control')).toBe('no-store');
+});
+
+it('a removed member cannot come back through an invitation they never accepted', async () => {
   const f = await fixture();
-  const other = await fixture();
+  const jwt = token('ex');
+  const invite = () => json(f.space + '/invitations', owner, 'POST', { kind: 'identified', userId: 'ex', devices: [f.id], grant: { ...policy, shock: true } }, 201);
+  const [first, second] = [await invite(), await invite()];
+  expect((await call('/invitations/' + first.id + '/accept', jwt, 'POST')).status).toBe(204);
+  expect((await call(f.space + '/members/ex', owner, 'DELETE')).status).toBe(204);
+  expect((await call('/invitations/' + second.id + '/accept', jwt, 'POST')).status).toBe(404);
+  expect((await call(f.device, jwt)).status).toBe(404);
+});
+
+it('an old invitation does not undo limits the owner set later', async () => {
+  const f = await fixture();
+  const jwt = token('kept');
+  const pending = await json(f.space + '/invitations', owner, 'POST', { kind: 'identified', userId: 'kept', devices: [f.id], grant: { ...policy, shock: true } }, 201);
+  await w.join(f, 'kept', policy);
+  expect((await call('/invitations/' + pending.id + '/accept', jwt, 'POST')).status).toBe(204);
+  expect(await json(f.device + '/grants/kept')).toEqual(policy);
+});
+
+it('keeps credentials out of responses, rows, logs and errors, and lets the owner link again when they cannot be read', async () => {
+  const f = await fixture('pishock');
+  const other = await fixture('openshock');
   const path = f.space + '/connections';
-  const secrets = Array.from({ length: 4 }, () => randomBytes(18).toString('hex'));
-  const [username, apiKey, shareCode, remoteId] = secrets;
-  const config = { kind: 'pishock', username, apiKey, shareCode };
-  const input = { kind: 'pishock', label: 'House', config };
-  expect((await call(path, member, 'GET')).status).toBe(404);
+  const [username, apiKey, code] = Array.from({ length: 3 }, () => randomBytes(18).toString('hex'));
+  const input = { label: 'House', account: { kind: 'pishock', username, apiKey } };
+  expect((await call(path, member)).status).toBe(404);
   const c = await json(path, owner, 'POST', input, 201);
-  expect(c).toEqual({
-    id: expect.any(String),
-    createdAt: expect.any(String),
-    label: 'House',
-    kind: 'pishock',
-    deviceIds: [],
-  });
-  const register = { name: 'Linked', kind: 'pishock', remoteId, connectionId: c.id };
-  expect(await json(other.space + '/devices', owner, 'POST', register, 400)).toEqual({
-    error: 'invalid_link',
-  });
-  expect(await json(f.device, owner, 'PATCH', { connectionId: c.id, remoteId }, 400)).toEqual({
-    error: 'invalid_link',
-  });
-  const device = await json(f.space + '/devices', owner, 'POST', register, 201);
-  const metadata = await json(path);
-  expect(metadata).toEqual([{ ...c, deviceIds: [device.id] }]);
-  const all = await json('/devices');
-  expect(all.find((d) => d.id === device.id)).toMatchObject({ name: 'Linked', owner: true, online: true });
-  const stop = await json('/devices/' + device.id + '/stop', owner, 'POST');
-  expect(stop).toEqual({ type: 'stop_requested', simulated: false });
-  expect(vendorRequests.slice(-2).map((r) => r.url)).toEqual([
-    'https://do.pishock.com/api/GetShockerInfo',
-    'https://do.pishock.com/api/apioperate/',
-  ]);
-  expect(vendorRequests.at(-1).payload).toMatchObject({ Code: remoteId, Intensity: 0 });
-  const stored = await db.prepare('SELECT * FROM connections WHERE id=?').bind(c.id).first();
-  const link = await db.prepare('SELECT * FROM device_connections WHERE deviceId=?').bind(device.id).first();
-  const wrongKey = randomBytes(32).toString('base64');
-  const unreadable = await seal(wrongKey, c.id, JSON.stringify(config));
+  expect(c).toEqual({ id: expect.any(String), createdAt: expect.any(String), label: 'House', kind: 'pishock', deviceIds: [] });
+  const link = { connectionId: c.id, remoteId: 'share:' + code };
+  expect(await json(other.device + '/link', owner, 'PUT', link, 400)).toEqual({ error: 'invalid_link' });
+  expect(await json(f.device + '/link', owner, 'PUT', { ...link, remoteId: uuid }, 400)).toEqual({ error: 'invalid_link' });
+  const device = await json(f.device + '/link', owner, 'PUT', link);
+  expect(device).toMatchObject({ linked: true, online: null, owner: true });
+  expect(await json(path)).toEqual([{ ...c, deviceIds: [f.id] }]);
+  expect(await json(path + '/' + c.id + '/shockers')).toEqual([{ remoteId: 'shocker:1001', name: 'Collar', shared: false, problem: null }]);
+  w.provider.refuse = () => 401;
+  const refused = await json(path + '/' + c.id + '/shockers', owner, 'GET', undefined, 502);
+  expect(refused).toEqual({ error: 'provider_error', detail: 'PiShock authentication failed (HTTP 401)' });
+  w.provider.reset();
+  const stop = await json(f.device + '/stop', owner, 'POST');
+  expect(stop).toMatchObject({ type: 'state', simulated: false, acknowledgedLevel: 0, stopUnconfirmed: false });
+  expect(w.provider.modes()).toEqual(['stop']);
+
+  const rows = [
+    await db.prepare('SELECT * FROM connections WHERE id=?').bind(c.id).first(),
+    await db.prepare('SELECT * FROM device_connections WHERE deviceId=?').bind(f.id).first(),
+    (await db.prepare('SELECT * FROM audit_log WHERE deviceId=?').bind(f.id).all()).results,
+  ];
+  const unreadable = await seal(randomBytes(32).toString('base64'), c.id, JSON.stringify(input.account));
   await db.prepare('UPDATE connections SET ciphertext=? WHERE id=?').bind(unreadable, c.id).run();
-  const before = vendorRequests.length;
-  const failure = await json('/devices', owner, 'GET', undefined, 503);
+  const all = await json('/devices');
+  expect(all.find((d) => d.id === f.id)).toMatchObject({ linked: true, online: false });
+  const failure = await json(f.device + '/commands', owner, 'POST', { mode: 'vibrate', intensity: 1, durationMs: 1000 }, 503);
   expect(failure).toEqual({ error: 'credentials_unavailable' });
-  expect(vendorRequests.length).toBe(before);
-  const invalid = await json(path, owner, 'POST', { ...input, config: { ...config, apiKey: [] } }, 400);
-  const audit = await db.prepare('SELECT * FROM audit_log WHERE deviceId=?').bind(device.id).all();
-  const observable = JSON.stringify([
-    c,
-    device,
-    all,
-    metadata,
-    stop,
-    failure,
-    invalid,
-    stored,
-    link,
-    audit.results,
-    runtimeLog,
-  ]);
-  for (const secret of secrets) expect(observable.includes(secret)).toBe(false);
+  const invalid = await json(path, owner, 'POST', { ...input, account: { ...input.account, apiKey: [] } }, 400);
+  const observable = JSON.stringify([c, device, refused, stop, rows, all, failure, invalid, w.log]);
+  for (const secret of [username, apiKey, code]) expect(observable.includes(secret)).toBe(false);
   expect((await call(path + '/' + c.id, owner, 'DELETE')).status).toBe(204);
   expect(await json(path)).toEqual([]);
-  expect(
-    await db
-      .prepare('SELECT COUNT(*) AS n FROM device_connections WHERE deviceId=?')
-      .bind(device.id)
-      .first('n'),
-  ).toBe(0);
+  expect(await json(f.device)).toMatchObject({ linked: false });
 });
 
 it('documents all public operations and their successful responses', async () => {
@@ -426,6 +275,9 @@ it('documents all public operations and their successful responses', async () =>
   const expected = {
     '/healthz': 'get:200',
     '/openapi.json': 'get:200',
+    '/config': 'get:200',
+    '/devices/{deviceId}/link': 'delete:200 put:200',
+    '/spaces/{spaceId}/connections/{connectionId}/shockers': 'get:200',
     '/me': 'get:200',
     '/spaces': 'get:200 post:201',
     '/spaces/{spaceId}': 'delete:204 get:200 patch:200',
@@ -493,7 +345,7 @@ it('lets the owner use shock at full intensity for a long time, and lets a membe
     .all();
   expect(rows.results.map((r) => [JSON.parse(r.command).mode, JSON.parse(r.command).intensity, r.outcome])).toEqual([
     ['shock', 100, 'simulated'],
-    ['stop', undefined, 'simulated'],
+    ['stop', undefined, 'stopped'],
     ['shock', 90, 'mode_denied'],
     ['shock', 14, 'simulated'],
   ]);

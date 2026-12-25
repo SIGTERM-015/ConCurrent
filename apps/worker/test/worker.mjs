@@ -1,0 +1,189 @@
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { build } from 'esbuild';
+import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
+import { expect } from 'vitest';
+import { migrate } from './migrate.mjs';
+
+const host = 'identity.test';
+export const issuer = 'https://' + host;
+export const publishableKey = 'pk_test_' + Buffer.from(host + '$').toString('base64');
+export const origin = 'https://worker.test';
+export const base = origin + '/api/v1';
+export const uuid = '11111111-2222-4333-8444-555555555555';
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const jwk = { ...keys.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'RS256', use: 'sig' };
+export const json64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+export function token(sub, claims = {}) {
+  const input =
+    json64({ alg: 'RS256', kid: 'local' }) +
+    '.' +
+    json64({ iss: issuer, sub, exp: Math.floor(Date.now() / 1000) + 600, ...claims });
+  return input + '.' + sign('sha256', Buffer.from(input), keys.privateKey).toString('base64url');
+}
+
+const openShockType = { Stop: 'stop', Shock: 'shock', Vibrate: 'vibrate', Sound: 'sound' };
+
+/** The built Worker in the real runtime, with a scripted provider behind it. */
+export async function startWorker() {
+  const log = [];
+  const provider = {
+    /** Every request that reached a provider: { at, mode, intensity, ms } for output, { at, mode: 'stop' } for stops. */
+    calls: [],
+    delay: 0,
+    /** Return a status code to refuse a call. */
+    refuse: () => undefined,
+    jwksReads: 0,
+    reset() {
+      Object.assign(provider, { calls: [], delay: 0, refuse: () => undefined });
+    },
+    modes: () => provider.calls.map((c) => c.mode),
+  };
+  async function outbound(request) {
+    const url = new URL(request.url);
+    if (request.url === issuer + '/.well-known/jwks.json') {
+      provider.jwksReads++;
+      return Response.json({ keys: [jwk] });
+    }
+    let call;
+    if (url.host === 'api.pishock.com' && request.method === 'POST') {
+      const body = await request.json();
+      const stop = body.Operation === 1 && body.Intensity === 0;
+      call = stop ? { mode: 'stop' } : { mode: ['shock', 'vibrate', 'sound'][body.Operation], intensity: body.Intensity, ms: body.Duration };
+    } else if (url.host === 'api.openshock.app' && url.pathname === '/2/shockers/control') {
+      const [shock] = (await request.json()).shocks;
+      const mode = openShockType[shock.type];
+      call = mode === 'stop' ? { mode } : { mode, intensity: shock.intensity, ms: shock.duration };
+    } else if (url.host === 'api.pishock.com' && url.pathname === '/Shockers') {
+      const status = provider.refuse({ mode: 'list' });
+      return status
+        ? new Response(null, { status })
+        : Response.json([{ ShockerId: 1001, Name: 'Collar', IsV3: true }]);
+    } else if (url.host === 'api.pishock.com' && url.pathname === '/Share/GetShared') return Response.json([]);
+    else if (url.pathname === '/1/shockers/' + uuid) return Response.json({ data: { device: uuid } });
+    else if (url.pathname.endsWith('/lcg')) return Response.json({});
+    else throw new Error('Unexpected outbound request ' + request.url);
+    const status = provider.refuse(call, provider.calls);
+    provider.calls.push({ at: Date.now(), ...call, ...(status && { refused: status }) });
+    if (provider.delay) await sleep(provider.delay);
+    return status ? new Response(null, { status }) : url.host === 'api.pishock.com' ? new Response(null, { status: 204 }) : Response.json({});
+  }
+  class TestLog extends Log {
+    log(message) {
+      log.push(message);
+    }
+  }
+  const bundle = await build({
+    entryPoints: ['src/index.ts'],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    external: ['cloudflare:workers'],
+    target: 'es2022',
+  });
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      cf: false,
+      log: new TestLog(LogLevel.INFO),
+      modules: true,
+      script: bundle.outputFiles[0].text,
+      compatibilityDate: '2026-12-01',
+      d1Databases: ['DB'],
+      durableObjects: { SESSIONS: { className: 'DeviceSession', useSQLite: true } },
+      bindings: {
+        CLERK_PUBLISHABLE_KEY: publishableKey,
+        CREDENTIALS_KEY: randomBytes(32).toString('base64'),
+        VERSION: 'dev',
+        GUEST_TOKEN_SECRET: randomBytes(32).toString('hex'),
+      },
+      outboundService: outbound,
+    }),
+  );
+  const db = await mf.getD1Database('DB');
+  await migrate(db);
+
+  const owner = token('owner');
+  const call = (path, jwt = owner, method = 'GET', body) =>
+    mf.dispatchFetch(base + path, {
+      method,
+      headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  async function json(path, jwt, method, body, status = 200) {
+    const response = await call(path, jwt, method, body);
+    const out = response.status === 204 ? null : await response.json();
+    expect(response.status, JSON.stringify(out)).toBe(status);
+    return out;
+  }
+  async function fixture(kind = 'openshock') {
+    const space = await json('/spaces', owner, 'POST', { name: 'Local' }, 201);
+    const device = await json('/spaces/' + space.id + '/devices', owner, 'POST', { name: 'Test', kind }, 201);
+    return { space: '/spaces/' + space.id, device: '/devices/' + device.id, id: device.id };
+  }
+  /** A device linked to a provider account. */
+  async function linked(kind = 'pishock') {
+    const f = await fixture(kind);
+    const account = kind === 'pishock' ? { kind, username: 'ada', apiKey: 'key' } : { kind, apiToken: 'token' };
+    const connection = await json(f.space + '/connections', owner, 'POST', { label: 'House', account }, 201);
+    const remoteId = kind === 'pishock' ? 'shocker:1001' : uuid;
+    await json(f.device + '/link', owner, 'PUT', { connectionId: connection.id, remoteId });
+    provider.reset();
+    return { ...f, connection: f.space + '/connections/' + connection.id };
+  }
+  async function join(f, userId, grant) {
+    await json(f.space + '/members', owner, 'POST', { userId }, 201);
+    await json(f.device + '/grants/' + userId, owner, 'PUT', grant);
+    return token(userId);
+  }
+  /** A live socket that keeps every frame. `hold` sends heartbeats until `lift` or `freeze`. */
+  async function live(f, jwt = owner) {
+    const response = await mf.dispatchFetch(base + f.device + '/live', {
+      headers: { Upgrade: 'websocket', 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.' + jwt },
+    });
+    expect(response.status).toBe(101);
+    expect(response.headers.get('sec-websocket-protocol')).toBe('concurrent.v1');
+    const ws = response.webSocket;
+    const frames = [];
+    let closed;
+    let beat;
+    ws.addEventListener('message', (e) => frames.push(JSON.parse(e.data)));
+    ws.addEventListener('close', (e) => (closed = e.code));
+    ws.accept();
+    const send = (message) => ws.send(JSON.stringify(message));
+    return {
+      ws,
+      frames,
+      send,
+      last: () => frames.filter((f) => f.type === 'state').at(-1),
+      errors: () => frames.filter((f) => f.type === 'error').map((f) => f.error),
+      closed: () => closed,
+      hold(level, mode = 'vibrate', every = 200) {
+        clearInterval(beat);
+        send({ type: 'hold', level, mode });
+        beat = setInterval(() => send({ type: 'hold', level, mode }), every);
+      },
+      freeze: () => clearInterval(beat),
+      lift() {
+        clearInterval(beat);
+        send({ type: 'release' });
+      },
+      close(code) {
+        clearInterval(beat);
+        ws.close(code);
+      },
+    };
+  }
+  return { mf, db, log, provider, owner, call, json, fixture, linked, join, live, dispose: () => mf.dispose() };
+}
+
+/** Resolves once `check` returns something truthy. */
+export async function until(check, ms = 5000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const value = check();
+    if (value) return value;
+    await sleep(10);
+  }
+  throw new Error('Timed out waiting for ' + check);
+}

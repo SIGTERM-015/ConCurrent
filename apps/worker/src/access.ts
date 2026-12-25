@@ -1,11 +1,14 @@
 import { GrantSchema, InvitationSchema, type Device, type Grant, type Space } from '@concurrent/core';
 import type { Actor, AuthEnv } from './auth';
+import type { DeviceSession } from './session';
 
 export type Env = AuthEnv & {
   CREDENTIALS_KEY: string;
+  PISHOCK_BASE_URL?: string;
+  OPENSHOCK_BASE_URL?: string;
   VERSION: string;
   DB: D1Database;
-  SESSIONS: DurableObjectNamespace;
+  SESSIONS: DurableObjectNamespace<DeviceSession>;
   ASSETS?: Fetcher;
 };
 export type AppEnv = { Bindings: Env; Variables: { actor: Actor } };
@@ -58,6 +61,8 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
     ? { kind: space.kind, spaceId: space.id, owner: false, grant: GrantSchema.parse(JSON.parse(policy)) }
     : null;
 }
+export const sessionOf = (env: Env, device: string) => env.SESSIONS.get(env.SESSIONS.idFromName(device));
+
 export function canView<T extends Pick<Access, 'grant'>>(a: T | null): a is T {
   return !!a?.grant.view && (!a.grant.expiresAt || Date.parse(a.grant.expiresAt) > Date.now());
 }
