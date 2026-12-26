@@ -25,7 +25,7 @@ export function httpError(status: number, provider: string, texts: StatusTexts =
 
 /** One provider account over HTTP: its address, headers and error texts. */
 export class ProviderHttp {
-  readonly #fetch: FetchLike;
+  readonly fetch: FetchLike;
   readonly #base: string;
 
   constructor(
@@ -36,12 +36,12 @@ export class ProviderHttp {
     deps: DriverDependencies,
   ) {
     this.#base = (deps.baseUrl ?? defaultBase).replace(/\/+$/, '');
-    this.#fetch = deps.fetch ?? ((input, init) => fetch(input, init));
+    this.fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   }
 
   async #request(method: string, path: string, body?: unknown): Promise<Response | { ok: false; error: string }> {
     try {
-      const response = await this.#fetch(this.#base + path, {
+      const response = await this.fetch(this.#base + path, {
         method,
         headers: {
           Accept: 'application/json',

@@ -83,9 +83,12 @@ export type PulseTiming = {
   pulseMs: number;
   /** Time between the start of one pulse and the start of the next. */
   renewMs: number;
+  /** Time each request takes from the provider's budget. A new level waits for it, a stop never does. */
+  changeMs: number;
 };
 export interface DeviceDriver {
   readonly kind: DriverKind;
+  /** Can change between commands, when the driver finds a faster way to the provider or loses it. */
   readonly timing: PulseTiming;
   send(command: DriverCommand): Promise<DriverResult>;
   stop(): Promise<DriverResult>;

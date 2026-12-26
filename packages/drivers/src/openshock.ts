@@ -15,9 +15,9 @@ import { ProviderHttp } from './http.ts';
 export const OPENSHOCK_BASE_URL = 'https://api.openshock.app';
 /**
  * The API accepts 300 to 65535 ms and 120 requests per minute per user, with stops counted in.
- * One pulse every 1.2 s uses 50 of them.
+ * One pulse every 1.2 s uses 50 of them. Changing level all the time uses 100.
  */
-export const OPENSHOCK_TIMING: PulseTiming = { minMs: 300, pulseMs: 1200, renewMs: 1200 };
+export const OPENSHOCK_TIMING: PulseTiming = { minMs: 300, pulseMs: 1200, renewMs: 1200, changeMs: 600 };
 const MAX_MS = 65_535;
 
 type OpenShockAccount = Extract<Account, { kind: 'openshock' }>;

@@ -48,6 +48,7 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 One-shot commands and live holds are both delivered as chains of short pulses:
 
 - **PiShock:** 1000 ms pulses (`minMs: 16`, `renewMs: 1000`) to `POST /Shockers/OperateById/{id}` or `POST /Shockers/OperateByShare/{code}`. PiShock's HTTP API has no documented stop operation; output ends when pulses stop being renewed.
+- **PiShock broker:** after the first command the same pulses go to `wss://broker.pishock.com/v2` when it is available. It is faster and has a stop command.
 - **OpenShock:** 1200 ms pulses (`minMs: 300`, `renewMs: 1200`) to `POST /2/shockers/control`, staying within OpenShock's 120 requests/minute per-user limit.
 
 `POST /devices/{deviceId}/stop` is allowed for anyone with `view`, even during a cooldown or outside a schedule. It overtakes queued work and stops output for every actor on the device. On success it returns `200` with a `StateFrame` (`stopUnconfirmed: false`). On a linked device, if the provider refuses or times out after retries, it returns `502` with `{ "error": "stop_failed", "detail": "..." }` and sets `stopUnconfirmed: true` on the session's state frames until a later stop succeeds.
@@ -63,7 +64,7 @@ Query-string tokens are not accepted.
 
 Client messages (`LiveMessage`):
 
-- `{"type":"hold","level":20,"mode":"vibrate"}` — start or renew a hold (`mode`: `vibrate`, `sound`, or `shock`, default `vibrate`).
+- `{"type":"hold","level":20,"mode":"vibrate"}` — start or renew a hold, or change its level (`mode`: `vibrate`, `sound`, or `shock`, default `vibrate`). Send at most 10 a second. Level `0` during a hold is a rest: the device goes quiet and the hold continues with the next level.
 - `{"type":"release"}` — end the caller's hold.
 - `{"type":"stop"}` — emergency stop for everyone on the device.
 - `{"type":"auth","token":"<new-token>"}` — refresh the socket's bearer token before it expires.

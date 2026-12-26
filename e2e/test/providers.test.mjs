@@ -365,3 +365,34 @@ describe('e2e fake providers — OpenShock API', () => {
 		assert.equal(afterReset.requests.length, 0);
 	});
 });
+
+describe('e2e fake providers — PiShock broker', () => {
+	const fake = createProvidersServer();
+	let url;
+	before(async () => {
+		url = (await fake.listen(0)).url.replace('http', 'ws') + '/v2';
+	});
+	after(() => fake.close());
+
+	const ask = (query, message) =>
+		new Promise((resolve, reject) => {
+			const socket = new WebSocket(`${url}?${new URLSearchParams(query)}`);
+			socket.onopen = () => socket.send(JSON.stringify(message));
+			socket.onmessage = ({ data }) => (socket.close(), resolve(JSON.parse(data)));
+			socket.onerror = reject;
+		});
+	const credentials = { Username: DEFAULT_PISHOCK.username, ApiKey: DEFAULT_PISHOCK.apiKey };
+	const publish = (Target, id) => ({
+		Operation: 'PUBLISH',
+		PublishCommands: [{ Target, Body: { id, m: 'v', i: 20, d: 1000, r: true, l: { u: DEFAULT_PISHOCK.userId } } }],
+	});
+
+	test('publishes to the channel of a hub or a share, and refuses the rest', async () => {
+		assert.equal((await ask(credentials, { Operation: 'PING' })).Message, 'PONG');
+		assert.equal((await ask({ ...credentials, ApiKey: 'wrong' }, { Operation: 'PING' })).IsError, true);
+		assert.equal((await ask(credentials, publish('c5001-ops', 101))).IsError, false);
+		assert.equal((await ask(credentials, publish('c5002-sops-SHARE-CODE-1', 202))).IsError, false);
+		assert.equal((await ask(credentials, publish('c5002-ops', 101))).IsError, true);
+		assert.deepEqual(fake.commands.map((c) => c.target), ['shocker:101', 'share:SHARE-CODE-1', 'c5002-ops']);
+	});
+});
