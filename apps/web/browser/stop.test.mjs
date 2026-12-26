@@ -89,3 +89,15 @@ it('asks before unlinking, and again when the device did not confirm its stop', 
   await page.locator('.strip', { hasText: 'Simulador.' }).waitFor();
   expect(w.hits('DELETE', /link$/).map((r) => r.url.split('?')[1])).toEqual([undefined, 'force=true']);
 });
+
+for (const [width, height] of [[390, 844], [390, 664], [360, 640], [320, 568]])
+  it(`keeps the whole control above the navigation, also with the simulator strip (${width}x${height})`, async () => {
+    w.seed({ linked: false });
+    const page = await open({ ...PHONE, viewport: { width, height } });
+    await page.locator('.strip', { hasText: 'Simulador.' }).waitFor();
+    const [hold, nav, print] = await Promise.all(['.hold', '.nav', '.touch'].map((s) => page.locator(s).boundingBox()));
+    await shot(page, `simulador-${width}x${height}`);
+    expect(hold.y + hold.height).toBeLessThanOrEqual(nav.y);
+    expect(print.height).toBeGreaterThan(130);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
