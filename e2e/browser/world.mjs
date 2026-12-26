@@ -151,6 +151,7 @@ export async function fingers(page) {
 	const send = (type) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...down].map(([id, p]) => ({ id, ...p })) });
 	return {
 		async down(id, locator) {
+			await locator.waitFor();
 			const box = await locator.boundingBox();
 			down.set(id, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
 			await send('touchStart');

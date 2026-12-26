@@ -20,9 +20,11 @@ for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]])
   it(`Parar works on the first touch over a sheet and inside a game, in its usual place (${size})`, async () => {
     w.seed();
     const page = await open(options, { path: '/#/juegos' });
+    await page.locator('.top .stop').waitFor();
     const header = await page.locator('.top .stop').boundingBox();
     await page.getByRole('button', { name: /^Ruleta rusa/ }).click();
     const inside = page.locator('dialog .stop');
+    await inside.waitFor();
     const box = await inside.boundingBox();
     expect(Math.abs(box.x - header.x)).toBeLessThan(2);
     expect(Math.abs(box.y - header.y)).toBeLessThan(2);

@@ -80,6 +80,7 @@ export async function fingers(page) {
   };
 }
 export async function centre(locator) {
+  await locator.waitFor();
   const box = await locator.boundingBox();
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
