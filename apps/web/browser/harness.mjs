@@ -42,11 +42,12 @@ const CLERK_JS = `window.Clerk = {
   async signOut() { sessionStorage.setItem('out', '1'); location.reload() },
 };`;
 
-export async function open(options = PHONE, { user = 'ada', path = '/', block = 'block' } = {}) {
+export async function open(options = PHONE, { user = 'ada', path = '/', block = 'block', init } = {}) {
   const context = await browser.newContext({ locale: 'es-ES', timezoneId: 'Europe/Madrid', serviceWorkers: block, ...options });
   contexts.push(context);
   await context.exposeFunction('__token', () => w.token(user));
   await context.addInitScript((id) => (window.__user = sessionStorage.getItem('out') ? null : id), user);
+  if (init) await context.addInitScript(init);
   await context.route(`https://${CLERK_HOST}/**`, (route) =>
     route.fulfill({
       contentType: 'text/javascript',

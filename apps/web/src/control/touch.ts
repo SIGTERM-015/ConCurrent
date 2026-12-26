@@ -1,7 +1,7 @@
 // The ways of touching the print, besides the plain drag. Pure: no DOM and no timers.
 import { clampLevel } from './gesture';
 
-export const TOUCHES = ['arrastre', 'anillos', 'toque', 'azar', 'ritmo'] as const;
+export const TOUCHES = ['arrastre', 'anillos', 'toque', 'azar', 'ritmo', 'corazon'] as const;
 export type Touch = (typeof TOUCHES)[number];
 
 /** Share of the cap in each ring, from the centre out. */

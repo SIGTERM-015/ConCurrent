@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Device, Mode } from '../api/client';
 import { clamp, levelForTravel, levelWord, ownerLevelForTravel } from '../control/gesture';
 import { PLAYING, type ControlSession, type ControlState, type Grip } from '../control/session';
+import { band, canUseBand, grows, heartPlayer, MAX_LIMIT, MIN_LIMIT, RULES, type BandState, type Rule } from '../control/heart';
 import { draw, heightAt, levelForRing, MAX_TAP_MS, MIN_TAP_MS, player, RHYTHMS, ringLevels, TOUCHES, type Rhythm, type Touch } from '../control/touch';
 import { useHold } from '../control/useHold';
-import { clockTime, modeLabel, pad, rhythmLabel, secondsText, touchLabel } from '../ui/format';
+import { clockTime, modeLabel, pad, rhythmLabel, ruleLabel, secondsText, touchLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { Juntos, troubleOf } from './Juntos';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
@@ -43,14 +44,16 @@ function statusLine(state: ControlState, device: Device) {
   return 'En reposo';
 }
 
-function captionOf(state: ControlState, device: Device, online: boolean | null, how: How): [string, string] {
+function captionOf(state: ControlState, device: Device, online: boolean | null, how: How, heart: BandState): [string, string] {
   const electro = state.mode === 'shock';
   if (state.link === 'ended') return ['Ya no tienes acceso', 'Pregunta a quien te invitó.'];
   if (state.link === 'lost') return ['Enlace interrumpido', 'Sigo intentándolo. Nada se enviará solo al volver.'];
   if (state.holding)
     return [
       state.atCap ? capName(device) : electro ? 'Descargando' : modeLabel[state.mode!],
-      how.touch === 'ritmo' ? 'Toca otra vez para parar.' : how.touch === 'toque' || how.touch === 'azar' ? '' : 'Suelta para parar.',
+      how.touch === 'corazon'
+        ? `${pulseText(heart)} Toca otra vez para parar.`
+        : how.touch === 'ritmo' ? 'Toca otra vez para parar.' : how.touch === 'toque' || how.touch === 'azar' ? '' : 'Suelta para parar.',
     ];
   if (device.grant.paused) return ['En pausa', `${device.ownerName ?? 'Quien te invitó'} lo ha pausado. Podrás seguir cuando lo reanude.`];
   if (state.notice) return ['No se envía nada', state.notice];
@@ -62,21 +65,35 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
   if (how.touch === 'toque') return ['Toca la huella', `${state.level} % durante ${secondsText(how.ms)}.`];
   if (how.touch === 'azar') return ['Toca y a ver', `Hasta ${secondsText(how.ms)}.`];
   if (how.touch === 'ritmo') return ['Toca para empezar', 'Sigue solo hasta que toques otra vez.'];
+  if (how.touch === 'corazon') {
+    if (heart.link === 'connecting') return ['Buscando tu pulsera', ''];
+    if (heart.link === 'off') return ['Conecta tu pulsera', heart.problem ?? 'Activa antes en ella compartir el pulso.'];
+    return ['Toca para empezar', `${pulseText(heart)} ${ruleText(how)}`];
+  }
   if (how.touch === 'anillos') return ['Mantén un anillo', 'Más fuera, más fuerte.'];
   return ['Mantén la huella', `Empieza en ${state.level} %. Desliza para cambiar.`];
 }
 
+const pulseText = ({ link, bpm }: BandState) => (link === 'on' ? (bpm === null ? 'Sin pulso todavía.' : `${bpm} pulsaciones.`) : 'Pulsera desconectada.');
+function ruleText({ rule, limit }: How) {
+  if (rule === 'late') return 'Un toque por latido.';
+  if (rule === 'sube') return 'Más pulso, más fuerte.';
+  return rule === 'pasa' ? `Salta al pasar de ${limit}.` : `Salta al bajar de ${limit}.`;
+}
+
 /** How the print answers a touch, and what each way needs to know. */
-type How = { touch: Touch; rhythm: Rhythm; low: number; high: number; ms: number; speed: number };
+type How = { touch: Touch; rhythm: Rhythm; low: number; high: number; ms: number; speed: number; rule: Rule; limit: number };
 const HOW_KEY = 'concurrent-toque';
+const touches = () => TOUCHES.filter((touch) => touch !== 'corazon' || canUseBand());
 
 function savedHow(cap: number): How {
-  const first: How = { touch: 'arrastre', rhythm: 'ola', low: 10, high: 40, ms: 1000, speed: 100 };
+  const first: How = { touch: 'arrastre', rhythm: 'ola', low: 10, high: 40, ms: 1000, speed: 100, rule: 'late', limit: 120 };
   try {
     const saved = JSON.parse(localStorage.getItem(HOW_KEY) ?? '{}') as Partial<How>;
-    for (const k of ['low', 'high', 'ms', 'speed'] as const) if (typeof saved[k] === 'number') first[k] = saved[k];
-    if (TOUCHES.includes(saved.touch!)) first.touch = saved.touch!;
+    for (const k of ['low', 'high', 'ms', 'speed', 'limit'] as const) if (typeof saved[k] === 'number') first[k] = saved[k];
+    if (touches().includes(saved.touch!)) first.touch = saved.touch!;
     if (RHYTHMS.includes(saved.rhythm!)) first.rhythm = saved.rhythm!;
+    if (RULES.includes(saved.rule!)) first.rule = saved.rule!;
   } catch {
     /* Private mode, or something else wrote there. */
   }
@@ -88,6 +105,8 @@ export function Control({ session, state, online, devices, others, onChoose, onL
   const { device } = session;
   const [how, setHow] = useState(() => savedHow(device.cap));
   const [choosing, setChoosing] = useState(false);
+  const [heart, setHeart] = useState(band.state);
+  useEffect(() => band.subscribe(() => setHeart(band.state)), []);
   const tune = (change: Partial<How>) => {
     const next = { ...how, ...change };
     setHow(next);
@@ -108,8 +127,9 @@ export function Control({ session, state, online, devices, others, onChoose, onL
   const word = levelWord(state.level, device.cap);
   const status = statusLine(state, device);
   /** At rest these ways have no single level to show. */
-  const ranged = !state.holding && !frozen && (how.touch === 'azar' || how.touch === 'ritmo');
-  const [caption, hint] = captionOf(state, device, online, how);
+  const ranged = !state.holding && !frozen && (how.touch === 'azar' || how.touch === 'ritmo' || how.touch === 'corazon');
+  const single = how.touch === 'corazon' && !grows(how.rule);
+  const [caption, hint] = captionOf(state, device, online, how, heart);
   const names = others.map((o) => o.device.name);
   const troubles = others.flatMap((o) => {
     const trouble = troubleOf(o, devices.find((d) => d.id === o.device.id)?.online ?? null, state.mode);
@@ -192,12 +212,12 @@ export function Control({ session, state, online, devices, others, onChoose, onL
         )}
         <div class="reading">
           <div class="number" aria-hidden="true">
-            {ranged ? `${how.low}–${how.high}` : pad(state.level)}
+            {!ranged ? pad(state.level) : single ? how.high : `${how.low}–${how.high}`}
             <small>%</small>
           </div>
           <div>
             <div class="word" aria-hidden="true">
-              {ranged ? (how.touch === 'azar' ? 'Al azar' : rhythmLabel[how.rhythm]) : word}
+              {!ranged ? word : how.touch === 'azar' ? 'Al azar' : how.touch === 'ritmo' ? rhythmLabel[how.rhythm] : ruleLabel[how.rule]}
             </div>
             <div class="read-state">{status}</div>
           </div>
@@ -239,7 +259,7 @@ export function Control({ session, state, online, devices, others, onChoose, onL
           session.modes.length > 0 && (
             <>
               <div class="touches" role="group" aria-label="Forma de tocar">
-                {TOUCHES.map((touch) => (
+                {touches().map((touch) => (
                   <button key={touch} aria-pressed={touch === how.touch} disabled={state.holding && touch !== how.touch} onClick={() => tune({ touch })}>
                     {touchLabel[touch]}
                   </button>
@@ -247,6 +267,20 @@ export function Control({ session, state, online, devices, others, onChoose, onL
               </div>
               <div class="extra">
                 {(how.touch === 'arrastre' || how.touch === 'toque') && <Stepper session={session} state={state} how={how} />}
+                {how.touch === 'corazon' &&
+                  (heart.link === 'on' || state.holding ? (
+                    <div class="rhythms rules" role="group" aria-label="Qué hace el pulso">
+                      {RULES.map((rule) => (
+                        <button key={rule} aria-pressed={rule === how.rule} onClick={() => tune({ rule })}>
+                          {ruleLabel[rule]}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <button class="plain" disabled={heart.link === 'connecting'} onClick={() => void band.choose()}>
+                      Conectar pulsera
+                    </button>
+                  ))}
                 {how.touch === 'ritmo' && (
                   <div class="rhythms" role="group" aria-label="Ritmo">
                     {RHYTHMS.map((rhythm) => (
@@ -299,6 +333,12 @@ function begin(session: ControlSession, how: { current: How }, grip: Grip, ring?
       return session.play(
         PLAYING,
         player(() => ({ rhythm: how.current.rhythm, speed: how.current.speed, range: [how.current.low, how.current.high] })),
+      );
+    case 'corazon':
+      if (band.state.link !== 'on') return false;
+      return session.play(
+        PLAYING,
+        heartPlayer(() => ({ rule: how.current.rule, limit: how.current.limit, range: [how.current.low, how.current.high], bpm: band.state.bpm })),
       );
   }
 }
@@ -422,17 +462,20 @@ function Print({ session, state, how, tune }: { session: ControlSession; state: 
 
 /** The numbers of a way to touch, standing at both sides of the print. They can move while it plays. */
 function Dials({ cap, how, tune }: { cap: number; how: How; tune: (change: Partial<How>) => void }) {
-  const { touch, low, high, ms, speed } = how;
+  const { touch, low, high, ms, speed, rule, limit } = how;
+  const heart = touch === 'corazon';
+  /** One level instead of two. */
+  const single = heart && !grows(rule);
   return (
     <>
-      {(touch === 'azar' || touch === 'ritmo') && (
-        <div class="dial left" style={{ '--from': low / cap, '--to': high / cap }}>
+      {(touch === 'azar' || touch === 'ritmo' || heart) && (
+        <div class="dial left" style={{ '--from': single ? 0 : low / cap, '--to': high / cap }}>
           <b>{high} %</b>
           <span>
-            <Slide label="Nivel más alto" text={`${high} %`} value={high} max={cap} onInput={(v) => tune({ high: v, low: Math.min(v, low) })} />
-            <Slide label="Nivel más bajo" text={`${low} %`} value={low} max={cap} onInput={(v) => tune({ low: v, high: Math.max(v, high) })} />
+            <Slide label={single ? 'Nivel' : 'Nivel más alto'} text={`${high} %`} value={high} max={cap} onInput={(v) => tune({ high: v, low: Math.min(v, low) })} />
+            {!single && <Slide label="Nivel más bajo" text={`${low} %`} value={low} max={cap} onInput={(v) => tune({ low: v, high: Math.max(v, high) })} />}
           </span>
-          <b>{low} %</b>
+          {single ? <small>Nivel</small> : <b>{low} %</b>}
         </div>
       )}
       {(touch === 'azar' || touch === 'toque') && (
@@ -451,6 +494,15 @@ function Dials({ cap, how, tune }: { cap: number; how: How; tune: (change: Parti
             <Slide label="Velocidad" text={`${speed} %`} value={speed} min={25} max={200} step={5} onInput={(v) => tune({ speed: v })} />
           </span>
           <small>Ritmo</small>
+        </div>
+      )}
+      {heart && (
+        <div class="dial right" style={{ '--from': 0, '--to': (limit - MIN_LIMIT) / (MAX_LIMIT - MIN_LIMIT) }}>
+          <b>{limit}</b>
+          <span>
+            <Slide label="Pulsaciones" text={`${limit} pulsaciones por minuto`} value={limit} min={MIN_LIMIT} max={MAX_LIMIT} onInput={(v) => tune({ limit: v })} />
+          </span>
+          <small>{single ? 'Pulso' : 'Máximo'}</small>
         </div>
       )}
     </>
