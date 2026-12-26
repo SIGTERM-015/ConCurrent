@@ -7,6 +7,7 @@ import {
   type Command,
   type ConnectionInput,
   type ConnectionView,
+  type DeviceKeyCreated,
   type DeviceLink,
   type DeviceMemberView,
   type DeviceView,
@@ -187,6 +188,10 @@ export class DemoClient implements ApiClient {
     if (clamped.mode === 'stop') return this.stop(deviceId);
     this.commandLog.push({ deviceId, command: clamped });
     return this.output(deviceId).run(clamped.mode, clamped.intensity, clamped.durationMs);
+  }
+  /** A key for the demo would open nothing. */
+  async createKey(): Promise<DeviceKeyCreated> {
+    throw new ApiError(403, 'mode_denied');
   }
   async stop(deviceId: string) {
     return this.output(deviceId).end();

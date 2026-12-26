@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="paper">#f6f0e2</color>
+    <color name="plate">#eee3cf</color>
+    <color name="ink">#421d37</color>
+    <color name="muted">#6a535c</color>
+    <color name="hair">#c9b9ae</color>
+    <color name="accent">#a84423</color>
+    <color name="peach">#f5ba88</color>
+    <color name="done_dot">#cfe3bf</color>
+</resources>

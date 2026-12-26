@@ -102,6 +102,33 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');
 	});
 
+	await t.test('gives an Android widget a key that sends its shot, stops, and does nothing else', async () => {
+		const phone = await world.person({ user: 'user_owner' });
+		await phone.goto(`${world.origin}/?widget=7&state=nonce-of-the-widget`);
+		await phone.getByRole('button', { name: 'Electro', exact: true }).tap();
+		await phone.getByRole('button', { name: 'Poner en el widget' }).tap();
+		const href = await phone.getByRole('link', { name: 'Volver a la pantalla de inicio' }).getAttribute('href');
+		const extra = (name) => decodeURIComponent(new RegExp(`;S\\.${name}=([^;]*);`).exec(href)[1]);
+		assert.equal(extra('server'), world.origin);
+		assert.equal(extra('name'), 'Collar');
+
+		const call = (method, path, body) =>
+			fetch(`${world.origin}/api/v1/devices/${extra('device')}${path}`, {
+				method,
+				headers: { authorization: `Bearer ${extra('key')}`, 'content-type': 'application/json' },
+				body: body && JSON.stringify(body),
+			});
+		const shot = { mode: 'shock', intensity: 20, durationMs: 1000 };
+		assert.equal((await call('POST', '/commands', { ...shot, intensity: 21 })).status, 403);
+		assert.equal((await call('GET', '')).status, 403);
+		assert.equal(world.sent().at(-1), 'stop');
+		assert.equal((await call('POST', '/commands', shot)).status, 200);
+		await until(() => world.sent().at(-1) === 'shock 20', 'the shot');
+		assert.equal((await call('POST', '/stop')).status, 200);
+		await staysStopped();
+		assert.equal((await (await call('GET', '/state')).json()).mode, null);
+	});
+
 	await t.test('a guest sees only what was allowed, up to the cap, until the link is taken back', async () => {
 		await tab(owner, 'Gente').tap();
 		await owner.getByRole('button', { name: '+ Invitar' }).tap();

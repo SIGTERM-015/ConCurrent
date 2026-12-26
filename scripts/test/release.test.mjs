@@ -124,6 +124,8 @@ test('PATHS watches everything that ships and ignores tests and docs', () => {
 	const shipped = [
 		'apps/web/src/App.tsx',
 		'apps/worker/src/app.ts',
+		'apps/android/app/src/main/java/app/concurrent/android/LauncherActivity.kt',
+		'apps/android/app/build.gradle.kts',
 		'packages/core/src/contracts.ts',
 		'packages/drivers/src/pishock.ts',
 		'packages/integrations/src/mcp.ts',
@@ -144,6 +146,9 @@ test('PATHS watches everything that ships and ignores tests and docs', () => {
 		'apps/worker/src/index.test.ts',
 		'apps/worker/test/worker.test.mjs',
 		'apps/web/browser/harness.mjs',
+		'apps/android/app/src/test/java/app/concurrent/android/DeviceApiClientTest.kt',
+		'apps/android/app/src/androidTest/java/app/concurrent/android/WidgetInstrumentedTest.kt',
+		'apps/android/README.md',
 		'packages/core/src/contracts.test.ts',
 		'packages/drivers/test/pishock.test.ts',
 		'packages/drivers/README.md',

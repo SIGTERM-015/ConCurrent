@@ -1,0 +1,81 @@
+# Android app and home-screen widget
+
+ConCurrent ships an Android app (`apps/android`, package `app.concurrent.android`) that wraps the web app in a Trusted Web Activity (TWA) with a Custom Tab fallback and provides a Jetpack Glance home-screen widget for one device.
+
+The app is tied to a single server host chosen at build time (`concurrentHost`, default `concurrent.sigterm.vodka`). Users never type a server address.
+
+## Install from GitHub Releases
+
+1. Download `concurrent-<version>.apk` and `SHA256SUMS` from the [GitHub Releases](https://github.com/SIGTERM-015/ConCurrent/releases) page.
+2. Verify the checksum:
+
+   ```sh
+   sha256sum -c --ignore-missing SHA256SUMS
+   ```
+
+3. Open the APK on your Android device (Android 8.0 / API 26 or newer) and allow installation from your browser or file manager.
+4. Launch **ConCurrent** and sign in (Google, Discord, email/password, or passkeys work natively inside the Trusted Web Activity). Verified guest links (`https://<host>/g/...`) open straight in the app.
+
+## Home-screen widget
+
+Add the widget from the Android launcher's widget picker (**ConCurrent**). You can add several widgets for the same or different devices, each with its own fixed shot.
+
+1. Dropping the widget on the home screen opens `https://<host>/?widget=<appWidgetId>&state=<nonce>` in the app's browser session (where you are already signed in).
+2. Pick the device and optional fixed one-shot (`mode`, `intensity`, `durationMs`). The page creates a revocable per-device key (`POST /api/v1/devices/:id/keys`) and returns via `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;...;end`.
+3. The app checks that `S.server` matches the built-in host and `S.state` matches the pending configuration nonce for `S.widget`, encrypts the key with an AES-256-GCM key in Android Keystore (excluded from cloud and device backups), and updates the widget.
+4. Long-press a widget to reconfigure it at any time.
+
+### What the widget does
+
+- Shows the device name, the last known state (`En reposo`, `En marcha · 20 %`, `Sin conexión`), and the timestamp of the last refresh (`Actualizado HH:mm`). Tapping the timestamp refreshes the state; Android also refreshes periodically via WorkManager (every 15 minutes, the platform minimum).
+- **Parar** sends `POST /api/v1/devices/:id/stop` directly from the widget, retries transient failures, and shows `Parado` or `No confirmado`.
+- If a fixed shot was configured, a second button labelled with the shot (for example `Electro 30 % · 1 s`, tinted `#a84423` for shock and `#421d37` otherwise) sends that exact one-shot on a single tap and shows `Enviado` or the refusal reason. A send is **never retried or queued**: one tap is at most one HTTP request, and a tap made offline fails immediately.
+- Tapping the rest of the widget opens ConCurrent.
+
+Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` for that exact shot. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
+
+## Build with your own server host
+
+Requires JDK 17 and an Android SDK with API 36 (`ANDROID_HOME`).
+
+```sh
+cd apps/android
+./gradlew assembleRelease \
+  -PconcurrentHost=concurrent.example.com \
+  -PconcurrentVersionName=0.1.0 \
+  -PconcurrentVersionCode=1 \
+  -PandroidKeystoreFile=/path/to/release.jks \
+  -PandroidKeystorePassword=... \
+  -PandroidKeyAlias=concurrent \
+  -PandroidKeyPassword=...
+```
+
+The signed APK is written to `apps/android/app/build/outputs/apk/release/app-release.apk`.
+
+## Signing and Digital Asset Links
+
+Create a release keystore once and store it safely (never commit it to git):
+
+```sh
+keytool -genkeypair -v -keystore concurrent-release.jks -storetype PKCS12 \
+  -keyalg RSA -keysize 2048 -validity 10000 -alias concurrent
+```
+
+Extract its SHA-256 certificate fingerprint:
+
+```sh
+keytool -list -v -keystore concurrent-release.jks -alias concurrent | grep SHA256:
+```
+
+Set `ANDROID_CERT_SHA256` on the Worker (comma-separated if you rotate keys) so the Worker serves `GET /.well-known/assetlinks.json` for `app.concurrent.android`. Without it, `/.well-known/assetlinks.json` returns `404` and Chrome displays a URL bar instead of full-screen TWA mode.
+
+### GitHub Release signing secrets
+
+The `release` workflow builds and attaches `concurrent-<version>.apk` (included in `SHA256SUMS` and the provenance attestation) when all four repository secrets are set:
+
+- `ANDROID_KEYSTORE_BASE64` — `base64 -w0 concurrent-release.jks`
+- `ANDROID_KEYSTORE_PASSWORD` — keystore password
+- `ANDROID_KEY_ALIAS` — key alias
+- `ANDROID_KEY_PASSWORD` — key password
+
+When any of the four secrets is missing, the workflow skips the APK with a notice and still publishes the Worker tarball.

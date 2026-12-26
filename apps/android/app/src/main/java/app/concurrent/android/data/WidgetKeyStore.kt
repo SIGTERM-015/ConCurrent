@@ -1,0 +1,348 @@
+package app.concurrent.android.data
+
+import android.content.Context
+import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import app.concurrent.android.BuildConfig
+import org.json.JSONObject
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.KeyStore
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+data class WidgetShot(
+    val mode: String,
+    val intensity: Int,
+    val durationMs: Int,
+) {
+    fun formatLabel(modeLabel: String): String {
+        val durationText = if (durationMs % 1000 == 0) {
+            "${durationMs / 1000} s"
+        } else {
+            val tenths = durationMs / 100
+            "${tenths / 10},${tenths % 10} s"
+        }
+        return "$modeLabel $intensity % · $durationText"
+    }
+
+    companion object {
+        val VALID_MODES = setOf("vibrate", "sound", "shock")
+
+        fun validated(mode: String?, intensity: Int?, durationMs: Int?): WidgetShot? {
+            if (mode == null || mode !in VALID_MODES) return null
+            val level = intensity ?: return null
+            val duration = durationMs ?: return null
+            if (level !in 1..100 || duration !in 300..15_000) return null
+            return WidgetShot(mode = mode, intensity = level, durationMs = duration)
+        }
+    }
+}
+
+data class WidgetKeyEntry(
+    val appWidgetId: Int,
+    val serverOrigin: String,
+    val deviceId: String,
+    val deviceName: String,
+    val secret: String,
+    val shot: WidgetShot?,
+)
+
+interface KeyCipher {
+    fun encrypt(plaintext: ByteArray): ByteArray
+    fun decrypt(ciphertext: ByteArray): ByteArray
+}
+
+/**
+ * Encrypts widget keys with an AES-256-GCM key held in Android Keystore.
+ * Stored files are excluded from cloud and device backups via manifest rules.
+ */
+class AndroidKeystoreCipher(
+    private val alias: String = KEY_ALIAS,
+) : KeyCipher {
+    private fun getOrCreateKey(): SecretKey {
+        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    override fun encrypt(plaintext: ByteArray): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val iv = cipher.iv
+        val body = cipher.doFinal(plaintext)
+        return ByteArray(1 + iv.size + body.size).apply {
+            this[0] = iv.size.toByte()
+            System.arraycopy(iv, 0, this, 1, iv.size)
+            System.arraycopy(body, 0, this, 1 + iv.size, body.size)
+        }
+    }
+
+    override fun decrypt(ciphertext: ByteArray): ByteArray {
+        require(ciphertext.size > 13) { "Ciphertext truncated" }
+        val ivLen = ciphertext[0].toInt() and 0xFF
+        require(ivLen in 12..16 && ciphertext.size > 1 + ivLen) { "Invalid IV" }
+        val iv = ciphertext.copyOfRange(1, 1 + ivLen)
+        val body = ciphertext.copyOfRange(1 + ivLen, ciphertext.size)
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        return cipher.doFinal(body)
+    }
+
+    companion object {
+        private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
+        private const val KEY_ALIAS = "concurrent_widget_keys_v1"
+        private const val TRANSFORMATION = "AES/GCM/NoPadding"
+    }
+}
+
+/**
+ * Encrypted store of per-widget keys (`appWidgetId -> WidgetKeyEntry`) and pending configuration
+ * nonces (`state`) used to validate intents returning from the web page.
+ * Secrets are never logged and never written to plaintext preferences.
+ */
+class WidgetKeyStore(
+    context: Context,
+    private val cipher: KeyCipher = AndroidKeystoreCipher(),
+) {
+    private val appContext = context.applicationContext
+    private val keysFile = File(appContext.noBackupFilesDir, "widget_keys.enc")
+    private val pendingPrefs = appContext.getSharedPreferences("concurrent_widget_pending", Context.MODE_PRIVATE)
+
+    @Synchronized
+    fun beginPendingConfig(appWidgetId: Int, nowMillis: Long = System.currentTimeMillis()): String {
+        val nonce = generateNonce()
+        pendingPrefs.edit()
+            .putString(pendingNonceKey(appWidgetId), nonce)
+            .putLong(pendingAtKey(appWidgetId), nowMillis)
+            .apply()
+        return nonce
+    }
+
+    @Synchronized
+    fun consumePendingConfig(
+        appWidgetId: Int,
+        state: String?,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (state.isNullOrBlank()) return false
+        val expected = pendingPrefs.getString(pendingNonceKey(appWidgetId), null) ?: return false
+        val createdAt = pendingPrefs.getLong(pendingAtKey(appWidgetId), 0L)
+        if (nowMillis - createdAt > PENDING_TTL_MS || !constantTimeEquals(expected, state)) {
+            return false
+        }
+        pendingPrefs.edit()
+            .remove(pendingNonceKey(appWidgetId))
+            .remove(pendingAtKey(appWidgetId))
+            .putString(answeredKey(appWidgetId), state)
+            .apply()
+        return true
+    }
+
+    /** Whether the page answered the configuration that was opened with this `state`. */
+    @Synchronized
+    fun wasAnswered(appWidgetId: Int, state: String?): Boolean =
+        state != null && pendingPrefs.getString(answeredKey(appWidgetId), null) == state
+
+    @Synchronized
+    fun clearPendingConfig(appWidgetId: Int) {
+        pendingPrefs.edit()
+            .remove(pendingNonceKey(appWidgetId))
+            .remove(pendingAtKey(appWidgetId))
+            .remove(answeredKey(appWidgetId))
+            .apply()
+    }
+
+    @Synchronized
+    fun saveForWidget(
+        appWidgetId: Int,
+        serverOrigin: String,
+        deviceId: String,
+        deviceName: String,
+        secret: String,
+        shot: WidgetShot?,
+    ): WidgetKeyEntry {
+        val map = readMapLocked().toMutableMap()
+        val entry = WidgetKeyEntry(
+            appWidgetId = appWidgetId,
+            serverOrigin = serverOrigin,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            secret = secret,
+            shot = shot,
+        )
+        map[appWidgetId] = entry
+        writeMapLocked(map)
+        return entry
+    }
+
+    @Synchronized
+    fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = readMapLocked()[appWidgetId]
+
+    @Synchronized
+    fun listEntries(): List<WidgetKeyEntry> = readMapLocked().values.toList()
+
+    @Synchronized
+    fun removeWidget(appWidgetId: Int) {
+        clearPendingConfig(appWidgetId)
+        val map = readMapLocked().toMutableMap()
+        if (map.remove(appWidgetId) != null) {
+            writeMapLocked(map)
+        }
+    }
+
+    @Synchronized
+    fun clearAll() {
+        keysFile.delete()
+        pendingPrefs.edit().clear().apply()
+    }
+
+    private fun readMapLocked(): Map<Int, WidgetKeyEntry> {
+        if (!keysFile.exists()) return emptyMap()
+        return try {
+            val encoded = keysFile.readText(StandardCharsets.UTF_8).trim()
+            if (encoded.isEmpty()) return emptyMap()
+            val plain = cipher.decrypt(Base64.decode(encoded, Base64.NO_WRAP))
+            val root = JSONObject(String(plain, StandardCharsets.UTF_8))
+            buildMap {
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val widgetId = key.toIntOrNull() ?: continue
+                    val obj = root.getJSONObject(key)
+                    val shotObj = obj.optJSONObject("shot")
+                    val shot = shotObj?.let {
+                        WidgetShot.validated(
+                            mode = it.optString("mode"),
+                            intensity = it.optInt("intensity", -1),
+                            durationMs = it.optInt("durationMs", -1),
+                        )
+                    }
+                    put(
+                        widgetId,
+                        WidgetKeyEntry(
+                            appWidgetId = widgetId,
+                            serverOrigin = obj.getString("serverOrigin"),
+                            deviceId = obj.getString("deviceId"),
+                            deviceName = obj.getString("deviceName"),
+                            secret = obj.getString("secret"),
+                            shot = shot,
+                        ),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun writeMapLocked(entries: Map<Int, WidgetKeyEntry>) {
+        val root = JSONObject()
+        for ((widgetId, entry) in entries) {
+            val obj = JSONObject()
+                .put("serverOrigin", entry.serverOrigin)
+                .put("deviceId", entry.deviceId)
+                .put("deviceName", entry.deviceName)
+                .put("secret", entry.secret)
+            entry.shot?.let { s ->
+                obj.put(
+                    "shot",
+                    JSONObject()
+                        .put("mode", s.mode)
+                        .put("intensity", s.intensity)
+                        .put("durationMs", s.durationMs),
+                )
+            }
+            root.put(widgetId.toString(), obj)
+        }
+        val encrypted = cipher.encrypt(root.toString().toByteArray(StandardCharsets.UTF_8))
+        val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
+        val tmp = File(keysFile.parentFile, "widget_keys.enc.tmp")
+        tmp.writeText(encoded, StandardCharsets.UTF_8)
+        if (!tmp.renameTo(keysFile)) {
+            keysFile.writeText(encoded, StandardCharsets.UTF_8)
+            tmp.delete()
+        }
+    }
+
+    companion object {
+        private const val PENDING_TTL_MS = 15 * 60 * 1000L
+        private val random = SecureRandom()
+
+        private fun pendingNonceKey(appWidgetId: Int) = "nonce_$appWidgetId"
+        private fun answeredKey(appWidgetId: Int) = "answered_$appWidgetId"
+        private fun pendingAtKey(appWidgetId: Int) = "at_$appWidgetId"
+
+        private fun generateNonce(): String {
+            val bytes = ByteArray(24)
+            random.nextBytes(bytes)
+            return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+        }
+
+        private fun constantTimeEquals(a: String, b: String): Boolean {
+            val ab = a.toByteArray(StandardCharsets.UTF_8)
+            val bb = b.toByteArray(StandardCharsets.UTF_8)
+            if (ab.size != bb.size) return false
+            var diff = 0
+            for (i in ab.indices) diff = diff or (ab[i].toInt() xor bb[i].toInt())
+            return diff == 0
+        }
+
+        /**
+         * Validates and normalizes the `server` extra from a widget return intent.
+         * Release builds accept only `https://<CONCURRENT_HOST>`. Debug builds additionally allow
+         * loopback HTTP hosts (`127.0.0.1`, `localhost`, `10.0.2.2`) for local/emulator tests.
+         */
+        fun validateServerOrigin(
+            rawServer: String?,
+            builtInHost: String = BuildConfig.CONCURRENT_HOST,
+            allowDebugOverrides: Boolean = BuildConfig.ALLOW_DEBUG_OVERRIDES,
+        ): String? {
+            if (rawServer.isNullOrBlank()) return null
+            val trimmed = rawServer.trim().trimEnd('/')
+            val uri = Uri.parse(trimmed)
+            val scheme = uri.scheme?.lowercase() ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            if (!uri.path.isNullOrEmpty() && uri.path != "/") return null
+            if (!uri.query.isNullOrEmpty() || !uri.fragment.isNullOrEmpty()) return null
+            if (!uri.userInfo.isNullOrEmpty()) return null
+
+            if (scheme == "https" && host == builtInHost.lowercase() && uri.port == -1) {
+                return "https://$host"
+            }
+            if (allowDebugOverrides &&
+                (scheme == "http" || scheme == "https") &&
+                host in setOf("127.0.0.1", "localhost", "10.0.2.2")
+            ) {
+                val portPart = if (uri.port != -1) ":${uri.port}" else ""
+                return "$scheme://$host$portPart"
+            }
+            return null
+        }
+
+        @Volatile
+        private var testCipherOverride: KeyCipher? = null
+
+        fun setTestCipherOverride(cipher: KeyCipher?) {
+            testCipherOverride = cipher
+        }
+
+        fun create(context: Context): WidgetKeyStore =
+            WidgetKeyStore(context, testCipherOverride ?: AndroidKeystoreCipher())
+    }
+}

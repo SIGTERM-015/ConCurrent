@@ -6,6 +6,7 @@ import { clerkIssuer, createVerifier } from './auth';
 import { guestInvitation, sessionOf, type AppEnv } from './access';
 import type { Client } from './session';
 import { body, reply } from './http';
+import { allowedForDeviceKey, commandMatchesShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
 import { resources } from './resources';
 import { openapi } from './openapi';
 import { channelOf } from './version';
@@ -33,6 +34,23 @@ export function createApp(fetcher: typeof fetch = fetch) {
     } satisfies ConfigView);
   });
   app.get('/openapi.json', (c) => c.json(openapi()));
+  app.get('/.well-known/assetlinks.json', (c) => {
+    const fingerprints = (c.env.ANDROID_CERT_SHA256 ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (fingerprints.length === 0) return c.json({ error: 'not_found' }, 404);
+    return c.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: 'app.concurrent.android',
+          sha256_cert_fingerprints: fingerprints,
+        },
+      },
+    ]);
+  });
   app.use('/api/v1/*', async (c, next) => {
     const protocols =
       c.req
@@ -50,18 +68,31 @@ export function createApp(fetcher: typeof fetch = fetch) {
         : live
           ? protocols.find((p) => p.startsWith('bearer.'))?.slice(7)
           : undefined;
-    const actor = token && (await verify(token, c.env));
+    const actor = token
+      ? token.startsWith(KEY_PREFIX)
+        ? await verifyDeviceKey(c.env.DB, token)
+        : await verify(token, c.env)
+      : null;
     if (!actor || (actor.kind === 'guest' && !(await guestInvitation(c.env.DB, actor))))
       return c.json({ error: 'unauthorized' }, 401);
+    if (actor.kind === 'device_key' && !allowedForDeviceKey(c.req.method, c.req.path, actor))
+      return c.json({ error: 'forbidden' }, 403);
     c.set('actor', actor);
     c.header('Cache-Control', 'no-store');
     return next();
   });
   const api = new Hono<AppEnv>();
   api.route('/', resources);
+  api.route('/', deviceKeys);
   const client = (c: Context<AppEnv>): Client => ({ device: c.req.param('deviceId')!, actor: c.get('actor'), socket: null });
+  api.get('/devices/:deviceId/state', async (c) =>
+    reply(c, await sessionOf(c.env, c.req.param('deviceId')).state(client(c))),
+  );
   api.post('/devices/:deviceId/commands', async (c) => {
     const command = await body(c, CommandSchema);
+    const actor = c.get('actor');
+    if (actor.kind === 'device_key' && !commandMatchesShot(actor.shot, command))
+      return c.json({ error: 'shot_mismatch' }, 403);
     return reply(c, await sessionOf(c.env, c.req.param('deviceId')).command(client(c), command));
   });
   api.post('/devices/:deviceId/stop', async (c) =>

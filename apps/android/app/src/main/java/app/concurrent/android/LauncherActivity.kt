@@ -1,0 +1,72 @@
+package app.concurrent.android
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import com.google.androidbrowserhelper.trusted.TwaLauncher
+
+/**
+ * Opens the built-in ConCurrent PWA in a Trusted Web Activity (so Clerk Google sign-in and
+ * passkeys work natively), falling back to a Custom Tab when no TWA-capable browser is available.
+ * Also handles verified guest links (`https://<concurrentHost>/g/...`).
+ */
+class LauncherActivity : AppCompatActivity() {
+    private var twaLauncher: TwaLauncher? = null
+    private var cameBack = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        // Made again under a browser that is already open: there is nothing to launch, only to leave.
+        if (savedInstanceState != null) cameBack = true else open(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        cameBack = false
+        open(intent)
+    }
+
+    override fun onRestart() {
+        super.onRestart()
+        cameBack = true
+    }
+
+    // Not in onRestart: a new intent for a stopped activity arrives between the two.
+    override fun onResume() {
+        super.onResume()
+        if (cameBack) finish()
+    }
+
+    private fun open(intent: Intent) {
+        twaLauncher?.destroy()
+        twaLauncher = BrowserLauncher.launch(this, resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST)) { finish() }
+    }
+
+    override fun onDestroy() {
+        twaLauncher?.destroy()
+        twaLauncher = null
+        super.onDestroy()
+    }
+
+    companion object {
+        fun resolveLaunchUri(intent: Intent?, builtInHost: String): Uri {
+            val data = intent?.data
+            if (data != null &&
+                data.scheme.equals("https", ignoreCase = true) &&
+                data.host.equals(builtInHost, ignoreCase = true) &&
+                (data.path ?: "").startsWith("/g/")
+            ) {
+                return data
+            }
+            return Uri.Builder()
+                .scheme("https")
+                .authority(builtInHost)
+                .path("/")
+                .build()
+        }
+    }
+}

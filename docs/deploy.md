@@ -44,7 +44,7 @@ cf d1 create --name concurrent
 
 Note the **database UUID** printed by `cf d1 create` (you can always find it again with `cf d1 list`).
 
-Apply every migration in `apps/worker/migrations/` (`0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`):
+Apply every migration in `apps/worker/migrations/` (`0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, `0004_keys.sql`):
 
 ```sh
 cd apps/worker
@@ -60,6 +60,10 @@ ConCurrent needs two cryptographic secrets and your Clerk publishable key:
 - `GUEST_TOKEN_SECRET` — at least 32 random bytes, used to sign guest invitation tokens and derive webhook signing secrets.
 - `CREDENTIALS_KEY` — standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials and device links in D1.
 - `CLERK_PUBLISHABLE_KEY` — the `pk_test_...` or `pk_live_...` key from Clerk.
+
+Optional text setting (set via `ANDROID_CERT_SHA256` when building/deploying):
+
+- `ANDROID_CERT_SHA256` — comma-separated SHA-256 certificate fingerprints for `app.concurrent.android`. When set, the Worker serves `GET /.well-known/assetlinks.json` for full-screen Trusted Web Activity verification and `/g/...` App Links. When unset, that path returns `404`. See [Android app and widget](android.md).
 
 Generate the two random secrets:
 

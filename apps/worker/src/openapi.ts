@@ -4,6 +4,9 @@ import {
   ConfigViewSchema,
   ConnectionInputSchema,
   ConnectionViewSchema,
+  DeviceKeyCreatedSchema,
+  DeviceKeyInputSchema,
+  DeviceKeyViewSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceViewSchema,
@@ -30,14 +33,15 @@ import { webhookRoutes } from './webhooks';
 
 function document() {
   const r = new OpenAPIRegistry();
-  for (const [name, description] of [
-    ['ClerkBearer', 'Clerk session JWT'],
-    ['GuestToken', 'Expiring invitation token'],
+  for (const [name, description, bearerFormat] of [
+    ['ClerkBearer', 'Clerk session JWT', 'JWT'],
+    ['GuestToken', 'Expiring invitation token', 'JWT'],
+    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, and optionally sending one fixed shot on one device', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {
       type: 'http',
       scheme: 'bearer',
-      bearerFormat: 'JWT',
+      bearerFormat,
       description,
     });
   r.registerComponent('securitySchemes', 'LiveProtocol', {
@@ -66,10 +70,15 @@ function document() {
     response?: z.ZodType,
     input?: z.ZodType,
     guest = false,
+    deviceKey = false,
   ) {
     const params = Object.fromEntries(
       [...path.matchAll(/\{(\w+)\}/g)].map((m) => [m[1]!, z.string().min(1)]),
     );
+    const security: Array<Record<string, string[]>> = [{ ClerkBearer: [] }];
+    if (guest) security.push({ GuestToken: [] });
+    if (path.endsWith('/live')) security.push({ LiveProtocol: [] });
+    if (deviceKey) security.push({ DeviceKey: [] });
     r.registerPath({
       method,
       path: '/api/v1' + path,
@@ -78,11 +87,7 @@ function document() {
         params: z.object(params),
         body: input ? { required: true, content: { 'application/json': { schema: input } } } : undefined,
       },
-      security: path.endsWith('/live')
-        ? [{ ClerkBearer: [] }, { GuestToken: [] }, { LiveProtocol: [] }]
-        : guest
-          ? [{ ClerkBearer: [] }, { GuestToken: [] }]
-          : [{ ClerkBearer: [] }],
+      security,
       responses: {
         [status]: {
           description: summary,
@@ -165,8 +170,12 @@ function document() {
   route('post', spaces + '/invitations', 'Issue an invitation', 201, inviteResult, invitation);
   route('delete', spaces + '/invitations/{invitationId}', 'Revoke invitation', 204);
   route('post', '/invitations/{invitationId}/accept', 'Accept identified invitation', 204);
-  route('post', devices + '/commands', 'Send a command to the device', 200, state, cmd, true);
-  route('post', devices + '/stop', 'Stop the device and everyone using it', 200, state, undefined, true);
+  route('get', devices + '/state', 'Read current device state', 200, state, undefined, true, true);
+  route('post', devices + '/commands', 'Send a command to the device', 200, state, cmd, true, true);
+  route('post', devices + '/stop', 'Stop the device and everyone using it', 200, state, undefined, true, true);
+  route('get', devices + '/keys', 'List per-device keys', 200, z.array(DeviceKeyViewSchema));
+  route('post', devices + '/keys', 'Create a per-device key, returns its secret once', 201, DeviceKeyCreatedSchema, DeviceKeyInputSchema);
+  route('delete', devices + '/keys/{keyId}', 'Revoke a per-device key', 204);
   route(
     'get',
     devices + '/live',

@@ -1,0 +1,205 @@
+package app.concurrent.android
+
+import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import app.concurrent.android.data.KeyCipher
+import app.concurrent.android.data.WidgetKeyStore
+import app.concurrent.android.data.WidgetShot
+import app.concurrent.android.widget.WidgetConfigureActivity
+import app.concurrent.android.widget.WidgetFormatting
+import app.concurrent.android.widget.WidgetReturnActivity
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.io.File
+
+private class TestXorCipher : KeyCipher {
+    override fun encrypt(plaintext: ByteArray): ByteArray = plaintext.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+    override fun decrypt(ciphertext: ByteArray): ByteArray = ciphertext.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WidgetConfigAndRoutingTest {
+    private lateinit var context: Context
+    private lateinit var store: WidgetKeyStore
+    private val validSecret = "ck_" + "a".repeat(43)
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        WidgetKeyStore.setTestCipherOverride(TestXorCipher())
+        store = WidgetKeyStore.create(context)
+        store.clearAll()
+    }
+
+    @After
+    fun tearDown() {
+        store.clearAll()
+        WidgetKeyStore.setTestCipherOverride(null)
+    }
+
+    @Test
+    fun launcherResolvesRootAndGuestLinksForBuiltInHostOnly() {
+        val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka")
+        assertEquals("https://concurrent.sigterm.vodka/", root.toString())
+
+        val guestIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/g/abc123"))
+        assertEquals(
+            "https://concurrent.sigterm.vodka/g/abc123",
+            LauncherActivity.resolveLaunchUri(guestIntent, "concurrent.sigterm.vodka").toString(),
+        )
+
+        val otherHost = Intent(Intent.ACTION_VIEW, Uri.parse("https://evil.example/g/abc123"))
+        assertEquals(
+            "https://concurrent.sigterm.vodka/",
+            LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka").toString(),
+        )
+
+        val nonGuestPath = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/other"))
+        assertEquals(
+            "https://concurrent.sigterm.vodka/",
+            LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka").toString(),
+        )
+    }
+
+    @Test
+    fun validateServerOriginAcceptsOnlyBuiltInHostInRelease() {
+        assertEquals(
+            "https://concurrent.sigterm.vodka",
+            WidgetKeyStore.validateServerOrigin("https://concurrent.sigterm.vodka/", "concurrent.sigterm.vodka", false),
+        )
+        assertNull(WidgetKeyStore.validateServerOrigin("http://concurrent.sigterm.vodka", "concurrent.sigterm.vodka", false))
+        assertNull(WidgetKeyStore.validateServerOrigin("https://other.example", "concurrent.sigterm.vodka", false))
+        assertNull(WidgetKeyStore.validateServerOrigin("http://127.0.0.1:8080", "concurrent.sigterm.vodka", false))
+        assertEquals(
+            "http://127.0.0.1:8080",
+            WidgetKeyStore.validateServerOrigin("http://127.0.0.1:8080", "concurrent.sigterm.vodka", true),
+        )
+    }
+
+    @Test
+    fun keyStoreEncryptsSecretsAndSupportsMultipleWidgetsWithDifferentShots() {
+        val shotA = WidgetShot(mode = "shock", intensity = 30, durationMs = 1000)
+        val shotB = WidgetShot(mode = "vibrate", intensity = 15, durationMs = 2500)
+        store.saveForWidget(11, "https://concurrent.sigterm.vodka", "dev-1", "Collar", validSecret, shotA)
+        store.saveForWidget(12, "https://concurrent.sigterm.vodka", "dev-1", "Collar", "ck_" + "b".repeat(43), shotB)
+        store.saveForWidget(13, "https://concurrent.sigterm.vodka", "dev-2", "Segundo", "ck_" + "c".repeat(43), null)
+
+        val file = File(context.noBackupFilesDir, "widget_keys.enc")
+        assertTrue(file.exists())
+        assertFalse(file.readText().contains(validSecret))
+
+        assertEquals(shotA, store.getForWidget(11)?.shot)
+        assertEquals(shotB, store.getForWidget(12)?.shot)
+        assertNull(store.getForWidget(13)?.shot)
+        assertEquals(3, store.listEntries().size)
+
+        store.removeWidget(12)
+        assertNull(store.getForWidget(12))
+        assertEquals(2, store.listEntries().size)
+    }
+
+    @Test
+    fun configureActivityAcceptsOnlyMatchingPendingNonceAndStoresKeyWithoutPrompt() {
+        // An unsolicited return intent without a pending configuration is ignored.
+        val unsolicited = Intent(Intent.ACTION_VIEW, Uri.parse("concurrent://widget")).apply {
+            putExtra("widget", "42")
+            putExtra("state", "forged-nonce")
+            putExtra("server", "https://concurrent.sigterm.vodka")
+            putExtra("device", "dev-42")
+            putExtra("name", "Collar")
+            putExtra("key", validSecret)
+        }
+        val unsolicitedController = Robolectric.buildActivity(WidgetReturnActivity::class.java, unsolicited).create()
+        assertTrue(unsolicitedController.get().isFinishing)
+        assertNull(store.getForWidget(42))
+
+        // Start a real configuration for widget 42, record its nonce, and deliver the matching return intent.
+        val nonce = store.beginPendingConfig(42)
+        val validReturn = Intent(Intent.ACTION_VIEW, Uri.parse("concurrent://widget")).apply {
+            putExtra("widget", "42")
+            putExtra("state", nonce)
+            putExtra("server", "https://concurrent.sigterm.vodka")
+            putExtra("device", "dev-42")
+            putExtra("name", "Collar")
+            putExtra("key", validSecret)
+            putExtra("mode", "shock")
+            putExtra("intensity", 30)
+            putExtra("durationMs", 1000)
+        }
+        assertFalse(store.wasAnswered(42, nonce))
+        val returned = Robolectric.buildActivity(WidgetReturnActivity::class.java, validReturn).create()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(returned.get().isFinishing)
+        assertTrue(store.wasAnswered(42, nonce))
+        val saved = store.getForWidget(42)
+        assertNotNull(saved)
+        assertEquals("dev-42", saved!!.deviceId)
+        assertEquals("Collar", saved.deviceName)
+        assertEquals(WidgetShot("shock", 30, 1000), saved.shot)
+
+        // Replaying the same nonce is ignored.
+        val replay = Intent(validReturn).apply { putExtra("name", "Replay") }
+        Robolectric.buildActivity(WidgetReturnActivity::class.java, replay).create()
+        assertEquals("Collar", store.getForWidget(42)?.deviceName)
+    }
+
+    /** The launcher keeps the widget only when this says OK. */
+    private fun resultAfterClosingBrowser(answered: Boolean): Int {
+        val ask = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 42)
+        val configure = Robolectric.buildActivity(WidgetConfigureActivity::class.java, ask).setup().pause().stop()
+        if (answered) {
+            val nonce = context.getSharedPreferences("concurrent_widget_pending", Context.MODE_PRIVATE).getString("nonce_42", null)
+            assertTrue(store.consumePendingConfig(42, nonce))
+        }
+        configure.restart().start().resume()
+        assertTrue(configure.get().isFinishing)
+        return shadowOf(configure.get()).resultCode
+    }
+
+    @Test
+    fun configureKeepsTheWidgetOnlyWhenThePageAnswered() {
+        assertEquals(Activity.RESULT_OK, resultAfterClosingBrowser(answered = true))
+        assertEquals(Activity.RESULT_CANCELED, resultAfterClosingBrowser(answered = false))
+    }
+
+    @Test
+    fun parseReturnIntentValidatesShotAndBuildsConfigUrl() {
+        val uri = WidgetConfigureActivity.buildConfigUri("concurrent.sigterm.vodka", 7, "nonce-xyz")
+        assertEquals("https://concurrent.sigterm.vodka/?widget=7&state=nonce-xyz", uri.toString())
+
+        val badShot = Intent(Intent.ACTION_VIEW, Uri.parse("concurrent://widget")).apply {
+            putExtra("widget", "7")
+            putExtra("state", "nonce-xyz")
+            putExtra("server", "https://concurrent.sigterm.vodka")
+            putExtra("device", "d")
+            putExtra("name", "N")
+            putExtra("key", validSecret)
+            putExtra("mode", "shock")
+            putExtra("intensity", 150) // out of 1..100
+            putExtra("durationMs", 1000)
+        }
+        assertNull(WidgetFormatting.parseReturnIntent(badShot))
+
+        val label = WidgetFormatting.shotLabel(context, WidgetShot("shock", 30, 1000))
+        assertEquals("Electro 30 % · 1 s", label)
+        val fractional = WidgetFormatting.shotLabel(context, WidgetShot("vibrate", 15, 1500))
+        assertEquals("Vibración 15 % · 1,5 s", fractional)
+    }
+}

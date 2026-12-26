@@ -7,6 +7,8 @@ import {
   ConfigViewSchema,
   ConnectionInputSchema,
   ConnectionViewSchema,
+  DeviceKeyCreatedSchema,
+  DeviceKeyInputSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceSchema,
@@ -252,6 +254,11 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         set(id, check.clamped.mode, check.clamped.intensity);
         ends.set(id, setTimeout(() => set(id, null, 0), check.clamped.durationMs));
         return ok(StateFrameSchema, frameOf(id));
+      }
+      case 'POST devices/:id/keys': {
+        const { name, shot = null } = read(DeviceKeyInputSchema);
+        const secret = 'ck_' + randomUUID().replaceAll('-', '').padEnd(43, 'x');
+        return ok(DeviceKeyCreatedSchema, { id: randomUUID(), deviceId: id, userId: actor.id, name, shot, createdAt: new Date().toISOString(), secret }, 201);
       }
       case 'POST devices/:id/stop':
         return stop(id) ? ok(StateFrameSchema, frameOf(id)) : fail(502, 'stop_failed', w.stopRefused);

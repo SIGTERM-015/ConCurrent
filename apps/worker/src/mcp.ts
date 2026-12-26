@@ -19,7 +19,8 @@ export function mcp(rest: Hono<AppEnv>) {
       if (init.body) headers.set('Content-Type', 'application/json');
       return rest.fetch(new Request(new URL('/api/v1' + path, c.req.url), { ...init, headers }), c.env);
     };
-    if (!authorization || (await call('/spaces')).status === 401)
+    const check = authorization ? await call('/spaces') : null;
+    if (!authorization || !check || check.status === 401 || check.status === 403)
       return c.json({ jsonrpc: '2.0', error: { code: -32001, message: 'Unauthorized' } }, 401, {
         'WWW-Authenticate': 'Bearer',
       });

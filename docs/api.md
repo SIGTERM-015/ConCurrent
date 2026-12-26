@@ -4,7 +4,7 @@
 
 ## Setup
 
-Apply every D1 migration in `apps/worker/migrations/` in filename order: `0001_spaces.sql`, `0002_connections.sql`, and `0003_webhooks.sql`.
+Apply every D1 migration in `apps/worker/migrations/` in filename order: `0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, and `0004_keys.sql`.
 
 Runtime settings:
 
@@ -12,6 +12,7 @@ Runtime settings:
 - `GUEST_TOKEN_SECRET` — secret of at least 32 random bytes used to sign guest JWTs and derive webhook secrets.
 - `CREDENTIALS_KEY` — standard base64 encoding of exactly 32 random bytes used for AES-256-GCM encryption of stored connections and device links. Keep it stable across deployments sharing a database; rows encrypted with another key cannot be read.
 - `PISHOCK_BASE_URL`, `OPENSHOCK_BASE_URL` — optional test overrides for provider API base URLs (empty in production, where defaults `https://api.pishock.com` and `https://api.openshock.app` are used).
+- `ANDROID_CERT_SHA256` — optional comma-separated SHA-256 signing certificate fingerprints for `app.concurrent.android`, served at `GET /.well-known/assetlinks.json` (returns `404` when unset).
 
 See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local development.
 
@@ -41,7 +42,17 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 - The Streamable HTTP MCP server listens at `POST /mcp` with the same bearer token as `/api/v1/*`.
 - Both route through `DeviceSession` and reach the **real linked device** (or the simulator if the device is unlinked), subject to the same grant checks and audit log.
 
-## Output and stop
+## Output, state, keys and stop
+
+`GET /devices/{deviceId}/state` returns the current `StateFrame` for one device over HTTP (accepted for members, guests with `view`, and per-device keys for that device).
+
+Per-device keys (`ck_...`) are managed by signed-in members with access to the device (never guests):
+
+- `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000 } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
+- `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
+- `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
+
+A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop`, and (only when created with a `shot`) `POST /devices/{deviceId}/commands` matching that exact shot (same mode, intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
 
 `POST /devices/{deviceId}/commands` accepts `{ mode: "vibrate" | "sound" | "shock", intensity: 0..100, durationMs }` and returns a `StateFrame`. The space owner is not clamped by a grant (only by device/provider limits). Members and guests are checked and clamped against their grant. Command durations are in milliseconds; grant `maxDuration` and `cooldown` are in seconds; weekly schedule days are UTC (`0` = Sunday, end time exclusive, windows may cross midnight).
 

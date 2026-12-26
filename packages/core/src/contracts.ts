@@ -94,6 +94,31 @@ export const ErrorBodySchema = z.object({ error: z.string(), detail: z.string().
 export const ErrorFrameSchema = ErrorBodySchema.extend({ type: z.literal('error') });
 export const LiveFrameSchema = z.discriminatedUnion('type', [StateFrameSchema, ErrorFrameSchema]);
 
+/** Optional fixed one-shot bound to a per-device key. */
+export const DeviceKeyShotSchema = z.strictObject({
+  mode: z.enum(['vibrate', 'sound', 'shock']),
+  intensity: z.int().min(1).max(100),
+  durationMs: z.int().min(300).max(15_000),
+});
+/** POST /api/v1/devices/:id/keys */
+export const DeviceKeyInputSchema = z.strictObject({
+  name: text.max(128),
+  shot: DeviceKeyShotSchema.nullable().optional(),
+});
+/** GET /api/v1/devices/:id/keys */
+export const DeviceKeyViewSchema = z.object({
+  id: z.string().min(1),
+  deviceId: z.string().min(1),
+  userId: z.string().min(1),
+  name: z.string(),
+  shot: DeviceKeyShotSchema.nullable(),
+  createdAt: z.iso.datetime(),
+});
+/** Returned once from POST /api/v1/devices/:id/keys. */
+export const DeviceKeyCreatedSchema = DeviceKeyViewSchema.extend({
+  secret: z.string().regex(/^ck_[A-Za-z0-9_-]{32,}$/),
+});
+
 export type ConfigView = z.infer<typeof ConfigViewSchema>;
 export type MeView = z.infer<typeof MeViewSchema>;
 export type DeviceView = z.infer<typeof DeviceViewSchema>;
@@ -106,3 +131,7 @@ export type ShockerOption = z.infer<typeof ShockerOptionSchema>;
 export type LiveMessage = z.infer<typeof LiveMessageSchema>;
 export type StateFrame = z.infer<typeof StateFrameSchema>;
 export type LiveFrame = z.infer<typeof LiveFrameSchema>;
+export type DeviceKeyShot = z.infer<typeof DeviceKeyShotSchema>;
+export type DeviceKeyInput = z.infer<typeof DeviceKeyInputSchema>;
+export type DeviceKeyView = z.infer<typeof DeviceKeyViewSchema>;
+export type DeviceKeyCreated = z.infer<typeof DeviceKeyCreatedSchema>;
