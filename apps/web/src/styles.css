@@ -14,6 +14,7 @@
   --nav-h: 62px;
   --top-h: 64px;
   --strip-h: 0px;
+  --notice-h: 0px;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -47,6 +48,7 @@ h1, h2, h3 { font-weight: normal; font-family: var(--serif); }
 .top-end { display: flex; align-items: center; gap: 4px; }
 .account { width: 44px; height: 44px; color: var(--muted); }
 :root:has(.strip) { --strip-h: 58px; }
+:root:has(.stop-failed) { --notice-h: 82px; }
 .strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 5vw; background: var(--peach); color: var(--ink); font-size: 14px; }
 .strip button { font: italic 19px var(--serif); text-decoration: underline; text-underline-offset: 4px; padding: 0 4px; }
 .square { height: 10px; width: 10px; background: var(--peach); border-radius: 2px; }
@@ -58,7 +60,7 @@ main:focus { outline: none; }
 main { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
 
 /* Control: on a phone everything fits between the header and the navigation, and the print takes what is left */
-.control { padding: 8px 5vw 10px; display: flex; flex-direction: column; max-width: 1450px; margin: auto; height: calc(100svh - var(--top-h) - var(--nav-h) - var(--strip-h) - env(safe-area-inset-bottom)); min-height: 380px; }
+.control { padding: 8px 5vw 10px; display: flex; flex-direction: column; max-width: 1450px; margin: auto; height: calc(100svh - var(--top-h) - var(--nav-h) - var(--strip-h) - var(--notice-h) - env(safe-area-inset-bottom)); min-height: 380px; }
 .meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .folio, .subtle-label { font-size: 11px; letter-spacing: 0.11em; text-transform: uppercase; font-weight: 650; }
 .folio { display: flex; align-items: center; gap: 8px; }

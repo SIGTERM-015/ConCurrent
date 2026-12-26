@@ -46,6 +46,8 @@ it('says that a stop was not confirmed, also over a sheet, until one is', async 
   await again.tap();
   await page.getByText('PiShock no responde.').waitFor();
   await shot(page, 'parada-sin-confirmar-phone');
+  const [hold, nav] = [await page.locator('.hold').boundingBox(), await page.locator('.nav').boundingBox()];
+  expect(hold.y + hold.height).toBeLessThanOrEqual(nav.y);
   await page.getByRole('button', { name: /^Estado del enlace/ }).tap();
   await page.locator('dialog .stop-failed').waitFor();
   await shot(page, 'parada-sin-confirmar-hoja-phone');
