@@ -104,7 +104,8 @@ it('ends a hold when its token expires, with a code the client can tell apart', 
   s.hold(20);
   expect(await until(() => s.closed())).toBe(4401);
   s.freeze();
-  expect(w.provider.modes().at(-1)).toBe('stop');
+  // A pulse answered after the expiry closes the socket first, and the stop follows.
+  await until(() => w.provider.modes().at(-1) === 'stop', 1500);
 });
 
 it('does not cut an owner one-shot when the token that started it expires', async () => {

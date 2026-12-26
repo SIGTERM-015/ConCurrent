@@ -1,4 +1,5 @@
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare, Response as WorkerResponse, WebSocketPair } from 'miniflare';
 import { expect } from 'vitest';
@@ -24,6 +25,10 @@ export function token(sub, claims = {}) {
 }
 
 const openShockType = { Stop: 'stop', Shock: 'shock', Vibrate: 'vibrate', Sound: 'sound' };
+
+// Nothing leaves a Worker before its writes are on disk. The tests measure milliseconds, so their files stay in
+// memory where that is possible, away from whatever else the disk is doing.
+if (existsSync('/dev/shm')) process.env.TMPDIR = '/dev/shm';
 
 /** The built Worker in the real runtime, with a scripted provider behind it. */
 export async function startWorker(extraBindings = {}) {
