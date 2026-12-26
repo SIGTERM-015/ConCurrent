@@ -2,9 +2,9 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError } from '../api/client';
 import { explain } from '../api/errors';
-import { Parar, Toast } from './shell';
+import { StopFailed, Toast } from './shell';
 
-/** A modal sheet on the native dialog. Everything behind it goes inert, so it carries its own Parar in the same place. */
+/** A modal sheet on the native dialog. Everything behind it goes inert, so it carries its own notices. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -31,9 +31,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
         </div>
         {children}
       </div>
-      <div class="sheet-stop">
-        <Parar />
-      </div>
+      <StopFailed />
       <Toast />
     </dialog>
   );

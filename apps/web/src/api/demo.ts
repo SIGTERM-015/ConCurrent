@@ -13,12 +13,13 @@ import {
   type DeviceView,
   type DriverKind,
   type Grant,
+  type InvitationView,
   type LiveMessage,
   type ShockerOption,
   type Space,
   type StateFrame,
 } from '@concurrent/core';
-import { ApiError, toDevice, type ApiClient, type LiveHandlers, type LiveLink } from './client';
+import { ApiError, toDevice, type ApiClient, type InvitationInput, type LiveHandlers, type LiveLink } from './client';
 
 const ME = 'tu';
 const OWNER_GRANT: Grant = {
@@ -94,6 +95,7 @@ export class DemoClient implements ApiClient {
       ],
     ],
   ]);
+  private links: InvitationView[] = [];
   private accounts: Array<ConnectionView & { spaceId: string }> = [];
   private readonly outputs = new Map<string, DemoOutput>();
 
@@ -157,10 +159,30 @@ export class DemoClient implements ApiClient {
     if (!person) throw new ApiError(404, 'member_not_found');
     return (person.grant = structuredClone(next));
   }
-  async inviteGuest(_deviceId: string, next: Grant & { expiresAt: string }) {
-    return { id: id(), url: `${location.origin}/?demo`, expiresAt: next.expiresAt };
+  async removeMember(_spaceId: string, userId: string) {
+    for (const [device, people] of this.people) this.people.set(device, people.filter((p) => p.userId !== userId));
   }
-  async revokeInvitation() {}
+  async invitations(deviceId: string) {
+    return structuredClone(this.links.filter((l) => l.devices.includes(deviceId)));
+  }
+  /** Its link opens nothing: there is nobody on the other side of a demo. */
+  async invite(deviceId: string, { kind, name = '', grant: next }: InvitationInput) {
+    const link: InvitationView = { id: id(), kind, name: name || null, grant: next, devices: [deviceId], token: 'demostracion' };
+    this.links.unshift(link);
+    return structuredClone(link);
+  }
+  async updateInvitation(_spaceId: string, invitationId: string, next: Grant) {
+    const link = this.links.find((l) => l.id === invitationId);
+    if (!link) throw new ApiError(404, 'invitation_not_found');
+    link.grant = structuredClone(next);
+    return structuredClone(link);
+  }
+  async revokeInvitation(_spaceId: string, invitationId: string) {
+    this.links = this.links.filter((l) => l.id !== invitationId);
+  }
+  async acceptInvitation(): Promise<string[]> {
+    throw new ApiError(404, 'invitation_not_found');
+  }
 
   async connections(spaceId: string) {
     return this.accounts.filter((c) => c.spaceId === spaceId).map(({ spaceId: _, ...view }) => structuredClone(view));

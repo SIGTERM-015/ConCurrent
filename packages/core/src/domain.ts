@@ -46,15 +46,18 @@ const invitationGrant = GrantSchema.extend({
   sound: z.boolean().default(false),
   shock: z.boolean().default(false),
 });
+/** `name` is what the owner calls the person. */
 export const InvitationSchema = z.discriminatedUnion('kind', [
+  /** A link for one person, who keeps the access in their own account. */
   z.strictObject({
-    kind: z.literal('identified'),
-    userId: id,
+    kind: z.literal('member'),
+    name: name.optional(),
     grant: invitationGrant,
     devices: z.array(id).min(1).max(50),
   }),
   z.strictObject({
     kind: z.literal('guest'),
+    name: name.optional(),
     grant: invitationGrant.required({ expiresAt: true }),
     devices: z.array(id).min(1).max(50),
   }),

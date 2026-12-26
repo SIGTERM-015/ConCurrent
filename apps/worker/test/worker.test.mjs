@@ -88,21 +88,66 @@ it('scopes guest tokens by device and enforces revocation on HTTP and open socke
   expect(await until(() => s.closed())).toBe(4403);
 });
 
-it('accepts identified invitations only for their named Clerk subject', async () => {
+it('gives a member link to the first person who accepts it, and to nobody else', async () => {
   const f = await fixture();
-  const inv = await json(
-    f.space + '/invitations',
-    owner,
-    'POST',
-    { kind: 'identified', userId: 'member', devices: [f.id], grant: policy },
-    201,
-  );
-  expect(inv.token).toBeUndefined();
+  await json(f.space + '/members/owner', owner, 'PATCH', { name: 'Ada' });
+  const inv = await json(f.device + '/invitations', owner, 'POST', { kind: 'member', name: 'Vera', grant: policy }, 201);
+  expect(inv).toEqual({ id: inv.id, kind: 'member', name: 'Vera', grant: policy, devices: [f.id], token: inv.id });
+  const preview = async () => (await mf.dispatchFetch(base + '/invitations/' + inv.id)).json();
+  expect(await preview()).toEqual({ ownerName: 'Ada', devices: ['Test'], grant: policy, used: false });
   const accept = '/invitations/' + inv.id + '/accept';
-  expect((await call(accept, owner, 'POST')).status).toBe(404);
-  expect((await call(accept, member, 'POST')).status).toBe(204);
-  expect((await call(accept, member, 'POST')).status).toBe(204);
-  expect(await json(f.device, member)).toMatchObject({ id: f.id });
+  expect(await json(accept, owner, 'POST', undefined, 409)).toEqual({ error: 'own_invitation' });
+  const results = await Promise.all(['vera', 'leo'].map(async (id) => [id, (await call(accept, token(id), 'POST')).status]));
+  expect(results.map(([, status]) => status).sort()).toEqual([200, 410]);
+  const [winner, loser] = results.sort((a, b) => a[1] - b[1]).map(([id]) => token(id));
+  expect(await json(accept, winner, 'POST')).toEqual({ deviceIds: [f.id] });
+  expect(await json(accept, loser, 'POST', undefined, 410)).toEqual({ error: 'invitation_used' });
+  expect(await json(f.device, winner)).toMatchObject({ id: f.id, grant: policy, owner: false });
+  expect((await call(f.device, loser)).status).toBe(404);
+  expect((await json(f.device + '/members')).find((m) => m.kind === 'member')).toMatchObject({ name: 'Vera' });
+  expect(await preview()).toMatchObject({ used: true });
+  expect(await json(f.device + '/invitations')).toEqual([]);
+});
+
+it('lets the same person open their link twice at once', async () => {
+  const f = await fixture();
+  const { id } = await json(f.device + '/invitations', owner, 'POST', { kind: 'member', grant: policy }, 201);
+  const both = await Promise.all([1, 2, 3].map(() => call('/invitations/' + id + '/accept', member, 'POST')));
+  expect(both.map((r) => r.status)).toEqual([200, 200, 200]);
+});
+
+it('shows the owner the links still in use, changes what they allow and takes them back', async () => {
+  const f = await fixture();
+  const path = f.device + '/invitations';
+  const expiresAt = new Date(Date.now() + 60000).toISOString();
+  const guest = await json(path, owner, 'POST', { kind: 'guest', name: 'Leo', grant: { ...policy, expiresAt } }, 201);
+  const fixed = await json(path, owner, 'POST', { kind: 'member', grant: policy }, 201);
+  await db.prepare('INSERT INTO invitations(id,spaceId,payload) VALUES (?,?,?)')
+    .bind('old-' + f.id, f.space.split('/').pop(), JSON.stringify({ kind: 'guest', devices: [f.id], grant: { ...policy, expiresAt: '2020-01-01T00:00:00Z' } })).run();
+  expect(await json(path)).toEqual([fixed, guest]);
+  expect((await call(path, guest.token)).status).toBe(404);
+  expect((await call(path, member)).status).toBe(404);
+
+  const grantOf = (inv) => f.space + '/invitations/' + inv.id + '/grant';
+  const wider = { ...policy, sound: true, expiresAt };
+  await json(grantOf(guest), owner, 'PUT', wider);
+  expect((await json(f.device, guest.token)).grant).toEqual(wider);
+  expect(await json(grantOf(guest), owner, 'PUT', policy, 400)).toEqual({ error: 'fixed_expiry' });
+  expect((await call(grantOf(guest), member, 'PUT', wider)).status).toBe(404);
+  expect((await call((await fixture()).space + '/invitations/' + guest.id + '/grant', owner, 'PUT', wider)).status).toBe(404);
+  await json(grantOf(fixed), owner, 'PUT', { ...policy, maxIntensity: 5 });
+
+  expect((await call(f.space + '/invitations/' + fixed.id, owner, 'DELETE')).status).toBe(204);
+  expect((await mf.dispatchFetch(base + '/invitations/' + fixed.id)).status).toBe(404);
+  expect((await call('/invitations/' + fixed.id + '/accept', member, 'POST')).status).toBe(404);
+  expect((await mf.dispatchFetch(base + '/invitations/' + guest.id)).status).toBe(404);
+  expect((await call('/invitations/' + guest.id + '/accept', member, 'POST')).status).toBe(404);
+  expect((await json(path)).map((i) => i.id)).toEqual([guest.id]);
+
+  const orphan = await json(path, owner, 'POST', { kind: 'member', grant: policy }, 201);
+  expect((await call(f.device, owner, 'DELETE')).status).toBe(204);
+  expect((await mf.dispatchFetch(base + '/invitations/' + orphan.id)).status).toBe(404);
+  expect((await call('/invitations/' + orphan.id + '/accept', member, 'POST')).status).toBe(404);
 });
 
 it('publishes the request contracts and both bearer schemes', async () => {
@@ -208,24 +253,25 @@ it('serves the public settings of the web client without a token', async () => {
   expect(res.headers.get('cache-control')).toBe('no-store');
 });
 
-it('a removed member cannot come back through an invitation they never accepted', async () => {
+it('a removed member cannot come back through the link they used', async () => {
   const f = await fixture();
   const jwt = token('ex');
-  const invite = () => json(f.space + '/invitations', owner, 'POST', { kind: 'identified', userId: 'ex', devices: [f.id], grant: { ...policy, shock: true } }, 201);
-  const [first, second] = [await invite(), await invite()];
-  expect((await call('/invitations/' + first.id + '/accept', jwt, 'POST')).status).toBe(204);
+  const { id } = await json(f.device + '/invitations', owner, 'POST', { kind: 'member', grant: { ...policy, shock: true } }, 201);
+  expect((await call('/invitations/' + id + '/accept', jwt, 'POST')).status).toBe(200);
   expect((await call(f.space + '/members/ex', owner, 'DELETE')).status).toBe(204);
-  expect((await call('/invitations/' + second.id + '/accept', jwt, 'POST')).status).toBe(404);
+  expect((await call('/invitations/' + id + '/accept', jwt, 'POST')).status).toBe(410);
   expect((await call(f.device, jwt)).status).toBe(404);
 });
 
-it('an old invitation does not undo limits the owner set later', async () => {
+it('a link does not undo limits the owner set for that person, and renews access that ended', async () => {
   const f = await fixture();
-  const jwt = token('kept');
-  const pending = await json(f.space + '/invitations', owner, 'POST', { kind: 'identified', userId: 'kept', devices: [f.id], grant: { ...policy, shock: true } }, 201);
-  await w.join(f, 'kept', policy);
-  expect((await call('/invitations/' + pending.id + '/accept', jwt, 'POST')).status).toBe(204);
+  const jwt = await w.join(f, 'kept', policy);
+  const link = async () => (await json(f.device + '/invitations', owner, 'POST', { kind: 'member', grant: { ...policy, shock: true } }, 201)).id;
+  expect((await call('/invitations/' + (await link()) + '/accept', jwt, 'POST')).status).toBe(200);
   expect(await json(f.device + '/grants/kept')).toEqual(policy);
+  await json(f.device + '/grants/kept', owner, 'PUT', { ...policy, expiresAt: '2020-01-01T01:00:00+01:00' });
+  expect((await call('/invitations/' + (await link()) + '/accept', jwt, 'POST')).status).toBe(200);
+  expect(await json(f.device + '/grants/kept')).toEqual({ ...policy, shock: true });
 });
 
 it('keeps credentials out of responses, rows, logs and errors, and lets the owner link again when they cannot be read', async () => {
@@ -286,7 +332,7 @@ it('documents all public operations and their successful responses', async () =>
     '/spaces/{spaceId}/devices': 'get:200 post:201',
     '/devices/{deviceId}': 'delete:204 get:200 patch:200',
     '/devices/{deviceId}/members': 'get:200',
-    '/devices/{deviceId}/invitations': 'post:201',
+    '/devices/{deviceId}/invitations': 'get:200 post:201',
     '/devices/{deviceId}/state': 'get:200',
     '/devices/{deviceId}/commands': 'post:200',
     '/devices/{deviceId}/stop': 'post:200',
@@ -299,7 +345,9 @@ it('documents all public operations and their successful responses', async () =>
     '/devices/{deviceId}/grants/{userId}': 'delete:204 get:200 put:200',
     '/spaces/{spaceId}/invitations': 'post:201',
     '/spaces/{spaceId}/invitations/{invitationId}': 'delete:204',
-    '/invitations/{invitationId}/accept': 'post:204',
+    '/spaces/{spaceId}/invitations/{invitationId}/grant': 'put:200',
+    '/invitations/{invitationId}': 'get:200',
+    '/invitations/{invitationId}/accept': 'post:200',
     '/spaces/{spaceId}/connections': 'get:200 post:201',
     '/spaces/{spaceId}/connections/{connectionId}': 'delete:204',
     '/devices/{deviceId}/webhooks': 'get:200 post:201',

@@ -10,6 +10,9 @@ import {
   type DeviceMemberView,
   type DeviceView,
   type Grant,
+  type Invitation,
+  type InvitationPreview,
+  type InvitationView,
   type Member,
   type Space,
 } from '@concurrent/core';
@@ -144,13 +147,14 @@ async function stopFirst(c: Context<AppEnv>, devices: string[]) {
   if (stopped.includes(false) && c.req.query('force') !== 'true')
     throw new HTTPException(409, { message: 'stop_unconfirmed' });
 }
+const ownerNameOf = (db: D1Database, spaceId: string) =>
+  db
+    .prepare('SELECT m.name FROM spaces s JOIN members m ON m.spaceId=s.id AND m.userId=s.ownerId WHERE s.id=?')
+    .bind(spaceId)
+    .first<string>('name');
 type Visible = { device: Device; grant: Grant; owner: boolean };
 async function deviceView(c: Context<AppEnv>, { device, grant, owner }: Visible): Promise<DeviceView> {
-  const ownerName = await c.env.DB.prepare(
-    'SELECT m.name FROM spaces s JOIN members m ON m.spaceId=s.id AND m.userId=s.ownerId WHERE s.id=?',
-  )
-    .bind(device.spaceId)
-    .first<string>('name');
+  const ownerName = await ownerNameOf(c.env.DB, device.spaceId);
   const { id, name, spaceId, kind } = device;
   const view = { id, name, spaceId, kind, grant, owner, ownerName };
   try {
@@ -269,14 +273,7 @@ resources.delete(memberPath, async (c) => {
   const space = await spaceFor(c, true);
   if (space.ownerId === c.req.param('userId')) throw new HTTPException(409, { message: 'owner_membership' });
   const userId = c.req.param('userId');
-  const [removed] = await c.env.DB.batch([
-    c.env.DB.prepare('DELETE FROM members WHERE spaceId=? AND userId=?').bind(space.id, userId),
-    // An invitation they never accepted would let them back in.
-    c.env.DB.prepare(
-      "UPDATE invitations SET revoked=1 WHERE spaceId=? AND accepted=0 AND json_extract(payload,'$.userId')=?",
-    ).bind(space.id, userId),
-  ]);
-  changed(removed!);
+  changed(await c.env.DB.prepare('DELETE FROM members WHERE spaceId=? AND userId=?').bind(space.id, userId).run());
   return c.body(null, 204);
 });
 resources.get('/devices/:deviceId/grants', async (c) => {
@@ -321,46 +318,76 @@ resources.delete(grantPath, async (c) => {
   return c.body(null, 204);
 });
 
-async function invite(c: Context<AppEnv>, spaceId: string, deviceId?: string) {
-  const data = deviceId ? await body(c, DeviceInvitationInput) : await body(c, InvitationSchema);
-  const invitation = { ...data, devices: data.devices ?? [deviceId!] };
-  if (deviceId && (invitation.devices.length !== 1 || invitation.devices[0] !== deviceId))
-    throw new HTTPException(400, { message: 'invalid_devices' });
-  const id = crypto.randomUUID();
-  const exp = invitation.grant.expiresAt
-    ? Math.floor(Date.parse(invitation.grant.expiresAt) / 1000)
-    : undefined;
-  if (exp !== undefined && exp * 1000 <= Date.now()) throw new HTTPException(400, { message: 'expired' });
-  const devices = [...new Set(invitation.devices)];
+type StoredInvitation = { spaceId: string; payload: string; accepted: number; acceptedBy: string | null };
+const ended = ({ expiresAt }: Grant) => expiresAt !== undefined && Date.parse(expiresAt) <= Date.now();
+
+/** The same claims always sign to the same token, so a link can be shown again without storing it. */
+async function invitationView(c: Context<AppEnv>, id: string, space: string, invitation: Invitation): Promise<InvitationView> {
+  const { kind, name = null, grant, devices } = invitation;
   const token =
     invitation.kind === 'guest'
       ? await signGuest(
-          { iss: 'concurrent:guest', sub: id, space: spaceId, devices, grant: invitation.grant, exp: exp! },
+          { iss: 'concurrent:guest', sub: id, space, devices, grant: invitation.grant, exp: Math.floor(Date.parse(invitation.grant.expiresAt) / 1000) },
           c.env.GUEST_TOKEN_SECRET,
         )
-      : undefined;
+      : id;
+  return { id, kind, name, grant, devices, token };
+}
+async function invite(c: Context<AppEnv>, spaceId: string, deviceId?: string) {
+  const data = deviceId ? await body(c, DeviceInvitationInput) : await body(c, InvitationSchema);
+  const invitation = { ...data, devices: [...new Set(data.devices ?? [deviceId!])] };
+  const { devices } = invitation;
+  if (deviceId && (devices.length !== 1 || devices[0] !== deviceId))
+    throw new HTTPException(400, { message: 'invalid_devices' });
+  if (ended(invitation.grant)) throw new HTTPException(400, { message: 'expired' });
+  const id = crypto.randomUUID();
   const result = await c.env.DB.prepare(
     `INSERT INTO invitations(id,spaceId,payload) SELECT ?,?,? WHERE
     (SELECT COUNT(*) FROM devices WHERE spaceId=? AND id IN (SELECT value FROM json_each(?)))=?`,
   )
-    .bind(
-      id,
-      spaceId,
-      JSON.stringify({ ...invitation, devices }),
-      spaceId,
-      JSON.stringify(devices),
-      devices.length,
-    )
+    .bind(id, spaceId, JSON.stringify(invitation), spaceId, JSON.stringify(devices), devices.length)
     .run();
   if (!result.meta.changes) throw new HTTPException(400, { message: 'invalid_devices' });
-  c.header('Cache-Control', 'no-store');
-  return c.json({ id, token }, 201);
+  return c.json(await invitationView(c, id, spaceId, invitation), 201);
 }
 resources.post('/spaces/:spaceId/invitations', async (c) => invite(c, (await spaceFor(c, true)).id));
 resources.post('/devices/:deviceId/invitations', async (c) =>
   invite(c, (await findDevice(c, true)).spaceId, c.req.param('deviceId')),
 );
-resources.delete('/spaces/:spaceId/invitations/:invitationId', async (c) => {
+resources.get('/devices/:deviceId/invitations', async (c) => {
+  const { spaceId } = await findDevice(c, true);
+  const rows = await c.env.DB.prepare(
+    `SELECT id,payload FROM invitations WHERE spaceId=? AND revoked=0 AND accepted=0
+    AND EXISTS (SELECT 1 FROM json_each(payload,'$.devices') WHERE value=?) ORDER BY rowid DESC`,
+  )
+    .bind(spaceId, c.req.param('deviceId'))
+    .all<{ id: string; payload: string }>();
+  const open = rows.results
+    .map(({ id, payload }) => ({ id, invitation: InvitationSchema.parse(JSON.parse(payload)) }))
+    .filter(({ invitation }) => !ended(invitation.grant));
+  return c.json(await Promise.all(open.map(({ id, invitation }) => invitationView(c, id, spaceId, invitation))));
+});
+const invitationPath = '/spaces/:spaceId/invitations/:invitationId';
+resources.put(invitationPath + '/grant', async (c) => {
+  const space = await spaceFor(c, true);
+  const grant = await body(c, GrantSchema);
+  const id = c.req.param('invitationId')!;
+  const stored = await storedInvitation(c.env.DB, id);
+  if (!stored || stored.spaceId !== space.id || stored.accepted)
+    throw new HTTPException(404, { message: 'invitation_not_found' });
+  // The end of a guest's access is signed into the link they already have.
+  if (stored.invitation.kind === 'guest' && grant.expiresAt !== stored.invitation.grant.expiresAt)
+    throw new HTTPException(400, { message: 'fixed_expiry' });
+  if (ended(grant)) throw new HTTPException(400, { message: 'expired' });
+  const invitation = InvitationSchema.parse({ ...stored.invitation, grant });
+  changed(
+    await c.env.DB.prepare('UPDATE invitations SET payload=? WHERE id=? AND revoked=0 AND accepted=0')
+      .bind(JSON.stringify(invitation), id)
+      .run(),
+  );
+  return c.json(await invitationView(c, id, space.id, invitation));
+});
+resources.delete(invitationPath, async (c) => {
   const space = await spaceFor(c, true);
   changed(
     await c.env.DB.prepare('UPDATE invitations SET revoked=1 WHERE spaceId=? AND id=?')
@@ -369,38 +396,85 @@ resources.delete('/spaces/:spaceId/invitations/:invitationId', async (c) => {
   );
   return c.body(null, 204);
 });
+
+/** An invitation that was not revoked, has not ended and still opens some device, or null. */
+async function storedInvitation(db: D1Database, id: string) {
+  const row = await db
+    .prepare(
+      `SELECT spaceId,payload,accepted,acceptedBy FROM invitations i WHERE id=? AND revoked=0
+      AND EXISTS (SELECT 1 FROM devices WHERE spaceId=i.spaceId AND id IN (SELECT value FROM json_each(i.payload,'$.devices')))`,
+    )
+    .bind(id)
+    .first<StoredInvitation>();
+  if (!row) return null;
+  const { payload, ...rest } = row;
+  const invitation = InvitationSchema.parse(JSON.parse(payload));
+  return ended(invitation.grant) ? null : { ...rest, invitation };
+}
+/** Whoever has the link may read this, signed in or not. The id cannot be guessed. */
+export async function previewInvitation(c: Context<AppEnv>) {
+  const db = c.env.DB;
+  const stored = await storedInvitation(db, c.req.param('invitationId')!);
+  if (stored?.invitation.kind !== 'member') throw new HTTPException(404, { message: 'invitation_not_found' });
+  const { spaceId, accepted, invitation } = stored;
+  const [devices, ownerName] = await Promise.all([
+    db
+      .prepare('SELECT name FROM devices WHERE spaceId=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id')
+      .bind(spaceId, JSON.stringify(invitation.devices))
+      .all<{ name: string }>(),
+    ownerNameOf(db, spaceId),
+  ]);
+  c.header('Cache-Control', 'no-store');
+  return c.json({
+    ownerName,
+    devices: devices.results.map((d) => d.name),
+    grant: invitation.grant,
+    used: accepted === 1,
+  } satisfies InvitationPreview);
+}
 resources.post('/invitations/:invitationId/accept', async (c) => {
   const userId = memberId(c);
   const db = c.env.DB;
   const id = c.req.param('invitationId');
-  const row = await db
-    .prepare('SELECT spaceId,payload,accepted FROM invitations WHERE id=? AND revoked=0')
-    .bind(id)
-    .first<{ spaceId: string; payload: string; accepted: number }>();
-  if (!row) throw new HTTPException(404, { message: 'invitation_not_found' });
-  const inv = InvitationSchema.parse(JSON.parse(row.payload));
-  if (inv.kind !== 'identified' || inv.userId !== userId)
-    throw new HTTPException(404, { message: 'invitation_not_found' });
-  if (inv.grant.expiresAt && Date.parse(inv.grant.expiresAt) <= Date.now())
-    throw new HTTPException(410, { message: 'expired' });
-  if (row.accepted) return c.body(null, 204);
-  const open = 'SELECT spaceId FROM invitations WHERE id=? AND revoked=0 AND accepted=0';
-  const results = await db.batch([
+  const stored = await storedInvitation(db, id);
+  if (stored?.invitation.kind !== 'member') throw new HTTPException(404, { message: 'invitation_not_found' });
+  const { spaceId, invitation } = stored;
+  const space = await db.prepare('SELECT ownerId FROM spaces WHERE id=?').bind(spaceId).first<string>('ownerId');
+  if (space === userId) throw new HTTPException(409, { message: 'own_invitation' });
+  const deviceIds = invitation.devices;
+  if (stored.accepted) {
+    // The person who took it can open their link again, unless the owner removed them since.
+    const member =
+      stored.acceptedBy === userId &&
+      (await db.prepare('SELECT 1 FROM members WHERE spaceId=? AND userId=?').bind(spaceId, userId).first());
+    if (!member) throw new HTTPException(410, { message: 'invitation_used' });
+    return c.json({ deviceIds });
+  }
+  const mine = 'SELECT spaceId FROM invitations WHERE id=? AND acceptedBy=?';
+  const [, taken] = await db.batch([
     db.prepare('INSERT OR IGNORE INTO users(id) VALUES (?)').bind(userId),
     db
-      .prepare('INSERT OR IGNORE INTO members(spaceId,userId) SELECT spaceId,? FROM (' + open + ')')
+      .prepare('UPDATE invitations SET accepted=1,acceptedBy=? WHERE id=? AND revoked=0 AND accepted=0')
       .bind(userId, id),
+    db
+      .prepare(`INSERT OR IGNORE INTO members(spaceId,userId,name) SELECT spaceId,?,? FROM (${mine})`)
+      .bind(userId, invitation.name ?? null, id, userId),
+    // A link never changes limits the owner set for this person, but it does renew the ones that ended.
     db
       .prepare(
         `INSERT INTO grants(spaceId,deviceId,userId,policy) SELECT d.spaceId,d.id,?,? FROM devices d
-      WHERE d.spaceId IN (${open}) AND d.id IN (SELECT value FROM json_each(?))
-      ON CONFLICT(deviceId,userId) DO NOTHING`,
+      WHERE d.spaceId IN (${mine}) AND d.id IN (SELECT value FROM json_each(?))
+      ON CONFLICT(deviceId,userId) DO UPDATE SET policy=excluded.policy
+      WHERE julianday(json_extract(grants.policy,'$.expiresAt')) <= julianday('now')`,
       )
-      .bind(userId, JSON.stringify(inv.grant), id, JSON.stringify(inv.devices)),
-    db.prepare('UPDATE invitations SET accepted=1 WHERE id=? AND revoked=0').bind(id),
+      .bind(userId, JSON.stringify(invitation.grant), id, userId, JSON.stringify(deviceIds)),
   ]);
-  changed(results[3]!);
-  return c.body(null, 204);
+  if (!taken!.meta.changes) {
+    // Lost a race. Against their own second request that is no loss.
+    const winner = await db.prepare('SELECT acceptedBy FROM invitations WHERE id=? AND revoked=0').bind(id).first<string>('acceptedBy');
+    if (winner !== userId) throw new HTTPException(410, { message: 'invitation_used' });
+  }
+  return c.json({ deviceIds });
 });
 
 const connections = '/spaces/:spaceId/connections';

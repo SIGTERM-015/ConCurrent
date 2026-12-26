@@ -1,9 +1,11 @@
-import { GrantSchema, type DeviceMemberView, type Grant } from '@concurrent/core';
+import { GrantSchema, type DeviceMemberView, type Grant, type InvitationView } from '@concurrent/core';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { allowedModes, type ApiClient, type Device, type Invitation } from '../api/client';
+import { allowedModes, linkOf, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
 import { dayNames, modeLabel, untilTime } from '../ui/format';
 import { printURL } from '../ui/ink';
+import { Icon } from '../ui/icons';
 import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { toLocal, toUtc, type Window } from '../ui/zone';
@@ -33,16 +35,24 @@ export function summary(m: Pick<DeviceMemberView, 'kind' | 'grant'>): string {
   return `${list.charAt(0).toUpperCase()}${list.slice(1)}, hasta ${m.grant.maxIntensity} %`;
 }
 
+const linkSummary = ({ kind, grant }: InvitationView) =>
+  `${summary({ kind: 'member', grant })} · ${kind === 'member' ? 'Sin usar' : `Hasta ${untilTime(grant.expiresAt!)}`}`;
+
+type Open = { sheet: 'invite' } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView };
+
 export function Gente({ api, device, onChange }: { api: ApiClient; device: Device; onChange: () => void }) {
   const { toast } = useShell();
   const [people, setPeople] = useState<DeviceMemberView[] | null>(null);
+  const [links, setLinks] = useState<InvitationView[]>([]);
   const [error, setError] = useState('');
-  const [open, setOpen] = useState<DeviceMemberView | 'invite' | null>(null);
+  const [open, setOpen] = useState<Open | null>(null);
 
   const load = async () => {
     setError('');
     try {
-      setPeople(await api.members(device.id));
+      const [members, invitations] = await Promise.all([api.members(device.id), api.invitations(device.id)]);
+      setPeople(members);
+      setLinks(invitations);
     } catch (e) {
       setPeople(null);
       setError(explain(e));
@@ -67,7 +77,7 @@ export function Gente({ api, device, onChange }: { api: ApiClient; device: Devic
       <p class="intro">Quién puede tocar, y hasta dónde.</p>
       <div class="between section-head">
         <h2 class="section-title">Con acceso</h2>
-        <button class="plain" onClick={() => setOpen('invite')}>
+        <button class="plain" onClick={() => setOpen({ sheet: 'invite' })}>
           + Invitar
         </button>
       </div>
@@ -85,7 +95,7 @@ export function Gente({ api, device, onChange }: { api: ApiClient; device: Devic
           <p class="sub pad">Cargando…</p>
         ) : (
           people.map((m, i) => (
-            <button class="row" key={m.userId} onClick={() => setOpen(m)}>
+            <button class="row" key={m.userId} onClick={() => setOpen({ sheet: 'person', person: m })}>
               <img class={'mini' + (i % 2 ? ' alt' : '')} src={printURL()} alt="" />
               <span class="text">
                 <strong>{nameOf(m)}</strong>
@@ -98,31 +108,69 @@ export function Gente({ api, device, onChange }: { api: ApiClient; device: Devic
           ))
         )}
       </div>
-      <p class="sub pad">Quien entra con un enlace de invitado no sale en esta lista.</p>
-      {open === 'invite' ? (
-        <InviteSheet api={api} device={device} onClose={() => setOpen(null)} />
-      ) : open?.kind === 'owner' ? (
-        <OwnerSheet
-          name={open.name}
+      {people?.length === 1 && links.length === 0 && (
+        <p class="sub pad">Solo tú, de momento. Invita a alguien con un enlace: no necesita tener aparato.</p>
+      )}
+      {people && links.length > 0 && (
+        <>
+          <h2 class="section-title">Enlaces enviados</h2>
+          <div class="rows">
+            {links.map((link) => (
+              <button class="row" key={link.id} onClick={() => setOpen({ sheet: 'link', link, fresh: false })}>
+                <span class="token">
+                  <Icon name="Conexiones" />
+                </span>
+                <span class="text">
+                  <strong>{link.name ?? 'Sin nombre'}</strong>
+                  <small>{linkSummary(link)}</small>
+                </span>
+                <span class="arrow" aria-hidden="true">
+                  ↗
+                </span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {open?.sheet === 'invite' && (
+        <InviteSheet
+          api={api}
+          device={device}
+          owner={people?.find((m) => m.kind === 'owner')}
           onClose={() => setOpen(null)}
-          onSave={async (name) => {
-            await api.renameMember(device.spaceId, open.userId, name);
-            saved('Guardado');
-            onChange();
+          onMade={(link) => {
+            setOpen({ sheet: 'link', link, fresh: true });
+            void load();
+            if (!device.ownerName) onChange();
           }}
         />
-      ) : (
-        open && (
-          <MemberSheet
-            member={open}
+      )}
+      {open?.sheet === 'link' && (
+        <LinkSheet key={open.link.id} api={api} device={device} link={open.link} fresh={open.fresh} onClose={() => setOpen(null)} onSaved={saved} />
+      )}
+      {open?.sheet === 'person' &&
+        (open.person.kind === 'owner' ? (
+          <OwnerSheet
+            name={open.person.name}
             onClose={() => setOpen(null)}
-            onSave={async (grant) => {
-              await api.updateGrant(device.id, open.userId, grant);
-              saved('Permiso guardado');
+            onSave={async (name) => {
+              await api.renameMember(device.spaceId, open.person.userId, name);
+              saved('Guardado');
+              onChange();
             }}
           />
-        )
-      )}
+        ) : (
+          <MemberSheet
+            member={open.person}
+            onClose={() => setOpen(null)}
+            onSave={async (grant) => {
+              await api.updateGrant(device.id, open.person.userId, grant);
+              saved('Permiso guardado');
+            }}
+            onRemove={() => api.removeMember(device.spaceId, open.person.userId)}
+            onRemoved={() => saved('Acceso quitado')}
+          />
+        ))}
     </section>
   );
 }
@@ -177,10 +225,14 @@ function MemberSheet({
   member,
   onClose,
   onSave,
+  onRemove,
+  onRemoved,
 }: {
   member: DeviceMemberView;
   onClose: () => void;
   onSave: (g: Grant) => Promise<void>;
+  onRemove: () => Promise<void>;
+  onRemoved: () => void;
 }) {
   const [draft, setDraft] = useState<Grant>(member.grant ?? NO_ACCESS);
   const { busy, error, setError, run } = useSaving();
@@ -188,24 +240,26 @@ function MemberSheet({
   const submit = () => {
     const grant = GrantSchema.safeParse(draft);
     if (grant.success) void run(() => onSave(grant.data));
-    else setError('Revisa los horarios: el inicio y el fin no pueden ser iguales.');
+    else setError(BAD_SCHEDULE);
   };
+  const [removing, setRemoving] = useState(false);
+  if (removing)
+    return (
+      <ConfirmSheet
+        title={`Quitar a ${nameOf(member)}`}
+        text="Pierde el acceso a todos tus aparatos y se corta lo que esté enviando."
+        action="Quitar"
+        run={onRemove}
+        onDone={onRemoved}
+        onClose={() => setRemoving(false)}
+      />
+    );
   return (
     <Sheet title={nameOf(member)} onClose={onClose}>
       <p class="says">{summary({ kind: member.kind, grant: draft })}.</p>
       {!member.grant && <p>Todavía no tiene permiso para este aparato. No lo tendrá hasta que guardes.</p>}
       <GrantFields grant={draft} onChange={setDraft} webhook={member.kind === 'webhook'}>
-        <label class="formrow">
-          <span>Caduca</span>
-          <input
-            type="datetime-local"
-            value={draft.expiresAt ? toInput(draft.expiresAt) : ''}
-            onInput={(e) => {
-              const at = new Date(e.currentTarget.value);
-              setDraft({ ...draft, expiresAt: Number.isNaN(at.getTime()) ? undefined : at.toISOString() });
-            }}
-          />
-        </label>
+        <Expiry grant={draft} onChange={setDraft} />
       </GrantFields>
       {error && (
         <p class="error" role="alert">
@@ -216,11 +270,31 @@ function MemberSheet({
         <button class="action" onClick={submit} disabled={busy || !changed}>
           {busy ? 'Guardando…' : 'Guardar'}
         </button>
-        <button class="plain" onClick={onClose}>
-          Cancelar
-        </button>
+        {member.kind === 'member' && (
+          <button class="plain" onClick={() => setRemoving(true)}>
+            Quitar acceso
+          </button>
+        )}
       </div>
     </Sheet>
+  );
+}
+
+const BAD_SCHEDULE = 'Revisa los horarios: el inicio y el fin no pueden ser iguales.';
+
+function Expiry({ grant, onChange }: { grant: Grant; onChange: (g: Grant) => void }) {
+  return (
+    <label class="formrow">
+      <span>Caduca</span>
+      <input
+        type="datetime-local"
+        value={grant.expiresAt ? toInput(grant.expiresAt) : ''}
+        onInput={(e) => {
+          const at = new Date(e.currentTarget.value);
+          onChange({ ...grant, expiresAt: Number.isNaN(at.getTime()) ? undefined : at.toISOString() });
+        }}
+      />
+    </label>
   );
 }
 
@@ -238,7 +312,7 @@ function GrantFields({
   grant: Grant;
   onChange: (g: Grant) => void;
   webhook?: boolean;
-  children?: preact.ComponentChildren;
+  children?: ComponentChildren;
 }) {
   const check = (key: 'view' | 'vibrate' | 'sound' | 'shock' | 'games' | 'webhooks', label: string) => (
     <label class="formrow">
@@ -321,70 +395,105 @@ function GrantFields({
   );
 }
 
-function InviteSheet({ api, device, onClose }: { api: ApiClient; device: Device; onClose: () => void }) {
+/** An access that stays in the person's own account, or one that lasts a while and needs no account. */
+const KINDS = {
+  member: { label: 'Acceso fijo', note: 'Entra con su cuenta, y se queda hasta que se lo quites. El enlace sirve para una sola persona.' },
+  guest: { label: 'Por un rato', note: 'Entra sin cuenta. Quien tenga el enlace puede usarlo hasta que caduque.' },
+} as const;
+
+function InviteSheet({
+  api,
+  device,
+  owner,
+  onClose,
+  onMade,
+}: {
+  api: ApiClient;
+  device: Device;
+  owner: DeviceMemberView | undefined;
+  onClose: () => void;
+  onMade: (link: InvitationView) => void;
+}) {
+  const [kind, setKind] = useState<keyof typeof KINDS>('member');
+  const [name, setName] = useState('');
+  const [myName, setMyName] = useState('');
   const [grant, setGrant] = useState<Grant>(NO_ACCESS);
   const [hours, setHours] = useState(4);
-  const [made, setMade] = useState<Invitation | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [revoking, setRevoking] = useState(false);
   const { busy, error, setError, run } = useSaving();
-  const { toast } = useShell();
 
-  if (made && revoking)
-    return (
-      <ConfirmSheet
-        title="Anular el enlace"
-        text="Quien lo tenga dejará de poder entrar, y se para lo que esté enviando."
-        action="Anular"
-        run={() => api.revokeInvitation(device.spaceId, made.id)}
-        onDone={() => {
-          toast('Enlace anulado');
-          onClose();
-        }}
-        onClose={() => setRevoking(false)}
-      />
-    );
-  if (made)
-    return (
-      <Sheet title="Enlace listo" onClose={onClose}>
-        <p>Funciona hasta {untilTime(made.expiresAt)}, sin cuenta. Quien lo tenga puede entrar: envíalo solo a esa persona.</p>
-        <p class="says">{summary({ kind: 'member', grant })}.</p>
-        <input class="ink-input" readOnly value={made.url} aria-label="Enlace de invitación" onFocus={(e) => e.currentTarget.select()} />
-        <p class="sub">Si quieres anularlo antes de tiempo, hazlo ahora: después no podrás desde aquí.</p>
-        <div class="actions">
-          <button class="action" onClick={() => navigator.clipboard.writeText(made.url).then(() => setCopied(true), () => toast('Copia el enlace a mano'))}>
-            {copied ? 'Copiado' : 'Copiar enlace'}
-          </button>
-          <button class="plain" onClick={() => setRevoking(true)}>
-            Anular
-          </button>
-        </div>
-      </Sheet>
-    );
+  const submit = () => {
+    const checked = GrantSchema.safeParse(grant);
+    if (!checked.success) return setError(BAD_SCHEDULE);
+    const expiresAt = new Date(Date.now() + hours * 3_600_000).toISOString();
+    void run(async () => {
+      if (owner && myName.trim()) await api.renameMember(device.spaceId, owner.userId, myName.trim());
+      onMade(
+        await api.invite(
+          device.id,
+          kind === 'member'
+            ? { kind, name: name.trim(), grant: checked.data }
+            : { kind, name: name.trim() || undefined, grant: { ...checked.data, expiresAt } },
+        ),
+      );
+    });
+  };
   return (
     <Sheet title="Invitar" onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          const expiresAt = new Date(Date.now() + hours * 3_600_000).toISOString();
-          const checked = GrantSchema.required({ expiresAt: true }).safeParse({ ...grant, expiresAt });
-          if (!checked.success) return setError('Revisa los horarios: el inicio y el fin no pueden ser iguales.');
-          void run(async () => setMade(await api.inviteGuest(device.id, checked.data)));
-        }}
-      >
-        <p class="says">{summary({ kind: 'member', grant })}.</p>
-        <GrantFields grant={grant} onChange={setGrant} />
-        <label class="formrow">
-          <span>Dura</span>
-          <select value={hours} onChange={(e) => setHours(Number(e.currentTarget.value))}>
-            <option value={1}>1 hora</option>
-            <option value={4}>4 horas</option>
-            <option value={12}>12 horas</option>
-            <option value={24}>1 día</option>
-            <option value={72}>3 días</option>
-          </select>
+      <form onSubmit={(e) => (e.preventDefault(), submit())}>
+        <div class="modes" role="group" aria-label="Tipo de acceso">
+          {(['member', 'guest'] as const).map((k) => (
+            <button
+              type="button"
+              key={k}
+              aria-pressed={kind === k}
+              class={'mode-pill' + (kind === k ? ' active' : '')}
+              onClick={() => {
+                setKind(k);
+                // Each kind ends in its own way.
+                setGrant({ ...grant, expiresAt: undefined });
+              }}
+            >
+              {KINDS[k].label}
+            </button>
+          ))}
+        </div>
+        <p>{KINDS[kind].note}</p>
+        <label class="ink-field">
+          <span>¿A quién invitas?</span>
+          <input
+            class="ink-input"
+            required={kind === 'member'}
+            pattern=".*\S.*"
+            maxLength={40}
+            autoComplete="off"
+            placeholder={kind === 'member' ? 'Su nombre' : 'Opcional'}
+            value={name}
+            onInput={(e) => setName(e.currentTarget.value)}
+          />
         </label>
-        <p class="sub">Todo va dentro del enlace. Para cambiarlo, crea otro.</p>
+        {owner && !owner.name && (
+          <label class="ink-field">
+            <span>¿Y tú, cómo te llamas?</span>
+            <input class="ink-input" maxLength={40} autoComplete="off" placeholder="Opcional" value={myName} onInput={(e) => setMyName(e.currentTarget.value)} />
+            <small>Lo verá en la invitación y en el mando.</small>
+          </label>
+        )}
+        <p class="says">{summary({ kind: 'member', grant })}.</p>
+        <GrantFields grant={grant} onChange={setGrant}>
+          {kind === 'member' && <Expiry grant={grant} onChange={setGrant} />}
+        </GrantFields>
+        {kind === 'guest' && (
+          <label class="formrow">
+            <span>Dura</span>
+            <select value={hours} onChange={(e) => setHours(Number(e.currentTarget.value))}>
+              <option value={1}>1 hora</option>
+              <option value={4}>4 horas</option>
+              <option value={12}>12 horas</option>
+              <option value={24}>1 día</option>
+              <option value={72}>3 días</option>
+            </select>
+          </label>
+        )}
         {error && (
           <p class="error" role="alert">
             {error}
@@ -394,6 +503,98 @@ function InviteSheet({ api, device, onClose }: { api: ApiClient; device: Device;
           {busy ? 'Creando…' : 'Crear enlace'}
         </button>
       </form>
+    </Sheet>
+  );
+}
+
+/** A link that was sent: send it again, change what it allows or take it back. */
+function LinkSheet({
+  api,
+  device,
+  link,
+  fresh,
+  onClose,
+  onSaved,
+}: {
+  api: ApiClient;
+  device: Device;
+  link: InvitationView;
+  fresh: boolean;
+  onClose: () => void;
+  onSaved: (text: string) => void;
+}) {
+  const [grant, setGrant] = useState(link.grant);
+  const [copied, setCopied] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const { busy, error, setError, run } = useSaving();
+  const { toast } = useShell();
+  const url = linkOf(link);
+  const changed = JSON.stringify(grant) !== JSON.stringify(link.grant);
+
+  if (revoking)
+    return (
+      <ConfirmSheet
+        title="Anular el enlace"
+        text={link.kind === 'guest' ? 'Deja de funcionar y se corta lo que esté enviando.' : 'Nadie podrá entrar con él.'}
+        action="Anular"
+        run={() => api.revokeInvitation(device.spaceId, link.id)}
+        onDone={() => onSaved('Enlace anulado')}
+        onClose={() => setRevoking(false)}
+      />
+    );
+  return (
+    <Sheet title={fresh ? 'Enlace listo' : (link.name ?? 'Enlace')} onClose={onClose}>
+      <p>
+        {link.kind === 'member'
+          ? `Envíaselo a ${link.name ?? 'esa persona'}. Al abrirlo entra con su cuenta, y saldrá en «Con acceso».`
+          : `Funciona hasta ${untilTime(link.grant.expiresAt!)}, sin cuenta.`}
+      </p>
+      <p class="says">{summary({ kind: 'member', grant })}.</p>
+      <input class="ink-input" readOnly value={url} aria-label="Enlace de invitación" onFocus={(e) => e.currentTarget.select()} />
+      <div class="actions">
+        {'share' in navigator && (
+          // Closing the share menu without choosing is not a failure.
+          <button class="action" onClick={() => navigator.share({ url }).catch(() => {})}>
+            Enviar
+          </button>
+        )}
+        <button
+          class={'share' in navigator ? 'plain' : 'action'}
+          onClick={() => navigator.clipboard.writeText(url).then(() => setCopied(true), () => toast('Copia el enlace a mano'))}
+        >
+          {copied ? 'Copiado' : 'Copiar enlace'}
+        </button>
+        <button class="plain" onClick={() => setRevoking(true)}>
+          Anular
+        </button>
+      </div>
+      <details class="spaced">
+        <summary>Cambiar lo que permite</summary>
+        <GrantFields grant={grant} onChange={setGrant}>
+          {link.kind === 'member' && <Expiry grant={grant} onChange={setGrant} />}
+        </GrantFields>
+        <div class="actions">
+          <button
+            class="action"
+            disabled={busy || !changed}
+            onClick={() => {
+              const checked = GrantSchema.safeParse(grant);
+              if (!checked.success) return setError(BAD_SCHEDULE);
+              void run(async () => {
+                await api.updateInvitation(device.spaceId, link.id, checked.data);
+                onSaved('Permiso guardado');
+              });
+            }}
+          >
+            {busy ? 'Guardando…' : 'Guardar'}
+          </button>
+        </div>
+      </details>
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
     </Sheet>
   );
 }

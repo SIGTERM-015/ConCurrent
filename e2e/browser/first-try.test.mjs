@@ -9,7 +9,6 @@ after(() => world?.close());
 
 const linked = (page) => page.getByRole('button', { name: 'Estado del enlace: Enlazado' }).waitFor();
 const print = (page) => page.getByRole('button', { name: /^Huella\./ });
-const parar = (page) => page.getByRole('button', { name: 'Parar', exact: true });
 const tab = (page, name) => page.locator('.nav button', { hasText: name });
 const shocker = DEFAULT_PISHOCK.owned[0];
 
@@ -18,7 +17,7 @@ async function staysStopped() {
 	const count = world.sent().length;
 	assert.equal(world.sent().at(-1), 'stop');
 	await sleep(1500);
-	// Parar sends a release and a stop, so a second stop may follow the first.
+	// A retried stop may follow the first.
 	assert.deepEqual(world.sent().slice(count).filter((c) => c !== 'stop'), []);
 }
 
@@ -28,6 +27,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	await t.test('signs in', async () => {
 		await owner.goto(world.origin);
 		await owner.getByRole('button', { name: 'Entrar' }).tap();
+		await owner.getByRole('button', { name: /^Tengo un aparato/ }).tap();
 		await owner.getByLabel('Nombre del aparato').waitFor();
 	});
 
@@ -64,31 +64,19 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await staysStopped();
 	});
 
-	await t.test('stops with a second finger on Parar while the first still holds', async () => {
-		await touch.down(1, print(owner));
-		await until(() => world.sent().at(-1) === 'vibrate 20', 'a pulse');
-		await touch.down(2, parar(owner));
-		await until(() => world.sent().at(-1) === 'stop', 'the stop');
-		await touch.up(2);
-		await staysStopped();
-		await touch.up(1);
-	});
-
 	await t.test('shocks in Electro, and a refused stop is retried and told', async () => {
 		await owner.getByRole('button', { name: 'Electro', exact: true }).tap();
 		await sleep(200);
 		assert.equal(world.sent().at(-1), 'stop');
 		await touch.down(1, print(owner));
 		await until(() => world.sent().at(-1) === 'shock 20', 'a shock');
-		await touch.up(1);
-		await until(() => world.sent().at(-1) === 'stop', 'the stop');
-		await sleep(300);
 		world.providers.configure('pishock', { status: 500 });
-		await parar(owner).tap();
-		await owner.getByRole('button', { name: 'Reintentar' }).waitFor();
+		await touch.up(1);
+		const again = owner.getByRole('button', { name: 'Parar otra vez' });
+		await again.waitFor();
 		world.providers.configure('pishock', { status: null });
-		await owner.getByRole('button', { name: 'Reintentar' }).tap();
-		await owner.getByRole('button', { name: 'Parado' }).waitFor();
+		await again.tap();
+		await again.waitFor({ state: 'detached' });
 		await staysStopped();
 	});
 
@@ -132,6 +120,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	await t.test('a guest sees only what was allowed, up to the cap, until the link is taken back', async () => {
 		await tab(owner, 'Gente').tap();
 		await owner.getByRole('button', { name: '+ Invitar' }).tap();
+		await owner.getByRole('button', { name: 'Por un rato' }).tap();
 		await owner.getByLabel('Vibración').check();
 		await owner.getByLabel(/^Tope/).fill('10');
 		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
@@ -154,6 +143,36 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await guest.getByText('Esta invitación terminó').waitFor({ timeout: 15_000 });
 		await staysStopped();
 		await guestTouch.up(1);
+	});
+
+	await t.test('someone with no device accepts an invitation with a new account, uses it and loses it', async () => {
+		await owner.getByRole('button', { name: '+ Invitar' }).tap();
+		await owner.getByLabel('¿A quién invitas?').fill('Vera');
+		await owner.getByLabel('Vibración').check();
+		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
+		const link = await owner.getByLabel('Enlace de invitación').inputValue();
+		await owner.getByRole('button', { name: 'Cerrar' }).tap();
+
+		const vera = await world.person({ signsInAs: 'user_vera' });
+		await vera.goto(link);
+		await vera.getByText('Vibración, hasta 20 %').waitFor();
+		await vera.getByRole('button', { name: 'Entrar' }).tap();
+		await linked(vera);
+		const before = world.sent().length;
+		const veraTouch = await fingers(vera);
+		await veraTouch.down(1, print(vera));
+		await until(() => world.sent().length > before, 'a pulse of the member');
+		assert.equal(world.sent().at(-1), 'vibrate 20');
+
+		await tab(owner, 'Control').tap();
+		await tab(owner, 'Gente').tap();
+		await owner.getByRole('button', { name: /^Vera/ }).tap();
+		await owner.getByRole('button', { name: 'Quitar acceso' }).tap();
+		await owner.getByRole('button', { name: 'Quitar', exact: true }).tap();
+		await until(() => world.sent().at(-1) === 'stop', 'the stop');
+		await vera.getByText('¿Por dónde empiezas?').waitFor({ timeout: 15_000 });
+		await staysStopped();
+		await veraTouch.up(1);
 	});
 
 	assert.deepEqual(world.errors, []);

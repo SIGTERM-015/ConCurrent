@@ -12,7 +12,10 @@ import {
   DeviceViewSchema,
   ErrorBodySchema,
   GrantSchema,
+  InvitationAcceptedSchema,
+  InvitationPreviewSchema,
   InvitationSchema,
+  InvitationViewSchema,
   LiveFrameSchema,
   MemberSchema,
   MeViewSchema,
@@ -31,6 +34,8 @@ import {
   type DriverKind,
   type DriverMode,
   type Grant,
+  type InvitationPreview,
+  type InvitationView,
   type LiveFrame,
   type LiveMessage,
   type Member,
@@ -60,9 +65,11 @@ export function defaultMode(device: Pick<DeviceView, 'grant' | 'owner'>): Mode |
   return allowedModes(device).find((mode) => mode !== 'shock') ?? null;
 }
 
-export type Invitation = { id: string; url: string; expiresAt: string };
-/** Not in the shared contract yet: what POST /devices/:id/invitations answers for a guest. */
-const GuestInvitationSchema = z.object({ id: z.string().min(1), token: z.string().min(1) });
+export const linkOf = (invitation: Pick<InvitationView, 'token'>) => `${location.origin}/g/${invitation.token}`;
+/** Everything about a new invitation but the device, which the route names. */
+export type InvitationInput =
+  | { kind: 'member'; name: string; grant: Grant }
+  | { kind: 'guest'; name?: string; grant: Grant & { expiresAt: string } };
 
 /** Close codes of the live socket that mean something. Anything else is a dropped link. */
 export const CLOSE_EXPIRED = 4401;
@@ -88,8 +95,14 @@ export interface ApiClient {
   members(deviceId: string): Promise<DeviceMemberView[]>;
   renameMember(spaceId: string, userId: string, name: string): Promise<Member>;
   updateGrant(deviceId: string, userId: string, grant: Grant): Promise<Grant>;
-  inviteGuest(deviceId: string, grant: Grant & { expiresAt: string }): Promise<Invitation>;
+  removeMember(spaceId: string, userId: string): Promise<void>;
+  /** The links to this device that can still be used, newest first. */
+  invitations(deviceId: string): Promise<InvitationView[]>;
+  invite(deviceId: string, input: InvitationInput): Promise<InvitationView>;
+  updateInvitation(spaceId: string, invitationId: string, grant: Grant): Promise<InvitationView>;
   revokeInvitation(spaceId: string, invitationId: string): Promise<void>;
+  /** Take the invitation of a link into this account. Answers with the devices it opens. */
+  acceptInvitation(invitationId: string): Promise<string[]>;
   connections(spaceId: string): Promise<ConnectionView[]>;
   createConnection(spaceId: string, input: ConnectionInput): Promise<ConnectionView>;
   deleteConnection(spaceId: string, connectionId: string, force?: boolean): Promise<void>;
@@ -120,7 +133,7 @@ export type TokenSource = (fresh?: boolean) => Promise<string | null>;
 /** Called unbound: browsers reject `fetch` when it runs as a method of another object. */
 const browserFetch: Fetcher = (input, init) => fetch(input, init);
 const TIMEOUT_MS = 20_000;
-/** Clerk keeps retrying on a bad network. Whoever pressed Parar has to hear about it sooner. */
+/** Clerk keeps retrying on a bad network. Whoever retries a stop has to hear about it sooner. */
 const TOKEN_TIMEOUT_MS = 5000;
 /** Holds are dropped, never piled up, once this many bytes wait in a slow socket. The release goes behind them. */
 const MAX_BUFFERED = 256;
@@ -129,6 +142,13 @@ export async function loadConfig(fetcher: Fetcher = browserFetch): Promise<Confi
   const res = await fetcher('/config', { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new ApiError(res.status, 'config_unavailable');
   return ConfigViewSchema.parse(await res.json());
+}
+
+/** What a link offers, for someone who may not have an account yet. */
+export async function loadInvitation(id: string, fetcher: Fetcher = browserFetch): Promise<InvitationPreview> {
+  const res = await fetcher(`/api/v1/invitations/${enc(id)}`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'invitation_not_found' : 'unexpected_answer');
+  return InvitationPreviewSchema.parse(await res.json());
 }
 
 export class HttpClient implements ApiClient {
@@ -206,13 +226,26 @@ export class HttpClient implements ApiClient {
   updateGrant(deviceId: string, userId: string, grant: Grant) {
     return this.read(GrantSchema, 'PUT', `/devices/${enc(deviceId)}/grants/${enc(userId)}`, GrantSchema.parse(grant));
   }
-  async inviteGuest(deviceId: string, grant: Grant & { expiresAt: string }) {
-    const body = InvitationSchema.parse({ kind: 'guest', grant, devices: [deviceId] });
-    const { id, token } = await this.read(GuestInvitationSchema, 'POST', `/devices/${enc(deviceId)}/invitations`, body);
-    return { id, url: `${location.origin}/g/${token}`, expiresAt: grant.expiresAt };
+  async removeMember(spaceId: string, userId: string) {
+    await this.request('DELETE', `/spaces/${enc(spaceId)}/members/${enc(userId)}`);
+  }
+  invitations(deviceId: string) {
+    return this.read(z.array(InvitationViewSchema), 'GET', `/devices/${enc(deviceId)}/invitations`);
+  }
+  invite(deviceId: string, input: InvitationInput) {
+    const body = InvitationSchema.parse({ ...input, devices: [deviceId] });
+    return this.read(InvitationViewSchema, 'POST', `/devices/${enc(deviceId)}/invitations`, body);
+  }
+  updateInvitation(spaceId: string, id: string, grant: Grant) {
+    const path = `/spaces/${enc(spaceId)}/invitations/${enc(id)}/grant`;
+    return this.read(InvitationViewSchema, 'PUT', path, GrantSchema.parse(grant));
   }
   async revokeInvitation(spaceId: string, invitationId: string) {
     await this.request('DELETE', `/spaces/${enc(spaceId)}/invitations/${enc(invitationId)}`);
+  }
+
+  async acceptInvitation(id: string) {
+    return (await this.read(InvitationAcceptedSchema, 'POST', `/invitations/${enc(id)}/accept`)).deviceIds;
   }
 
   connections(spaceId: string) {

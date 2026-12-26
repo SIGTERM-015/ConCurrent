@@ -169,6 +169,8 @@ it('lets a stop-only key read state and stop only its own device, and refuses ev
     if (!template.startsWith('/api/v1/')) continue;
     const concrete = template.replace(/\{(\w+)\}/g, (_, name) => sampleValues[name] ?? 'x');
     for (const method of Object.keys(operations)) {
+      // Public, so no key is asked for.
+      if (!operations[method].security) continue;
       const upper = method.toUpperCase();
       const isAllowed =
         (upper === 'GET' && template === '/api/v1/devices/{deviceId}/state') ||

@@ -43,7 +43,7 @@ export type ControlState = {
   ackAt: number | null;
   mode: Mode | null;
   simulated: boolean;
-  /** How the last Parar went. */
+  /** How the last stop asked for on its own went. */
   stop: 'idle' | 'sending' | 'done' | 'failed';
   stopReason: string | null;
   /** The provider refused or did not answer the last stop, whoever sent it. */
@@ -192,7 +192,7 @@ export class ControlSession {
       this.target = clampLevel(this.device.start, this.device.cap);
       this.set({ notice: 'Se ha cortado el enlace y se ha parado. Vuelve a tocar para seguir.' });
       // The Worker ends the output by itself when the heartbeats stop. This gets there sooner if it can.
-      void this.api.stop(this.device.id).then((frame) => this.show(frame), () => {});
+      this.cut();
     }
     if (code === CLOSE_DENIED) return this.end();
     if (this._state.link === 'up' && Date.now() - this.upAt >= STEADY_MS) this.failures = 0;
@@ -292,7 +292,7 @@ export class ControlSession {
     clearTimeout(this.watchdog);
     this.set({ level: this.target });
     if (this.link?.send({ type: 'release' })) this.watch(RELEASED_MS);
-    else void this.api.stop(this.device.id).catch(() => {});
+    else this.cut();
   }
 
   private endHold() {
@@ -320,7 +320,23 @@ export class ControlSession {
     else this.nextHold = setTimeout(() => this.sendHold(), ms);
   }
 
-  // Parar
+  // Stop
+
+  /** End the output without the live link. Only a failure is worth a word, and not to someone who lost access. */
+  private cut() {
+    const turn = this.stops;
+    this.api.stop(this.device.id).then(
+      (frame) => this.show(frame),
+      (error) => {
+        const denied = error instanceof ApiError && [401, 403, 404].includes(error.status);
+        if (turn === this.stops && !denied) this.failStop(error);
+      },
+    );
+  }
+  private failStop(error: unknown) {
+    const refused = error instanceof ApiError && error.code === 'stop_failed';
+    this.set({ stop: 'failed', stopReason: !refused ? explain(error) : error.detail ? explainReason(error.detail) : null });
+  }
 
   /** Release, and a plain HTTP stop that needs no live link. Works in every state. */
   async stop() {
@@ -336,9 +352,7 @@ export class ControlSession {
       this.set({ stop: 'done', stopReason: null });
       this.stopShown = setTimeout(() => this.set({ stop: 'idle' }), STOPPED_SHOWN_MS);
     } catch (error) {
-      if (turn !== this.stops) return;
-      const refused = error instanceof ApiError && error.code === 'stop_failed';
-      this.set({ stop: 'failed', stopReason: !refused ? explain(error) : error.detail ? explainReason(error.detail) : null });
+      if (turn === this.stops) this.failStop(error);
     }
   }
 

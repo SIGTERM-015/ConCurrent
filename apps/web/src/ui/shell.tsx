@@ -1,10 +1,10 @@
-// What stays reachable everywhere, open sheets included: Parar and the short messages.
+// What shows up everywhere, open sheets included: a stop that failed and the short messages.
 import { createContext } from 'preact';
-import { useContext, useRef } from 'preact/hooks';
+import { useContext } from 'preact/hooks';
 import type { ControlState } from '../control/session';
 
 export type Shell = {
-  /** Null when there is no device to stop. */
+  /** Null when there is no device. */
   live: ControlState | null;
   stop: () => void;
   toast: (text: string) => void;
@@ -13,42 +13,27 @@ export type Shell = {
 export const ShellContext = createContext<Shell>({ live: null, stop: () => {}, toast: () => {}, message: '' });
 export const useShell = () => useContext(ShellContext);
 
-const LABEL = { idle: 'Parar', sending: 'Parando…', done: 'Parado', failed: 'Reintentar' } as const;
-/** The click that ends a touch comes right after it. */
-const SAME_TOUCH_MS = 700;
-
-export function Parar() {
+/** Lifting the finger is what stops. This only shows up when a stop failed, until one is confirmed. */
+export function StopFailed() {
   const { live, stop } = useShell();
-  const touchedAt = useRef(-Infinity);
-  if (!live) return null;
-  const failed = live.stop === 'failed' || (live.stopUnconfirmed && live.stop !== 'sending');
-  const state = failed ? 'failed' : live.stop;
+  if (!live || (live.stop === 'idle' && !live.stopUnconfirmed)) return null;
+  if (live.stop === 'done')
+    return (
+      <p class="stop-failed done" role="status">
+        <strong>Parado.</strong>
+      </p>
+    );
+  const sending = live.stop === 'sending';
   return (
-    <>
-      <button
-        class={`stop ${state}`}
-        // On the way down, and not on click: a second finger never gets a click.
-        onPointerDown={(e) => {
-          touchedAt.current = e.timeStamp;
-          stop();
-        }}
-        onClick={(e) => {
-          if (e.timeStamp - touchedAt.current > SAME_TOUCH_MS) stop();
-        }}
-      >
-        <span class="square" aria-hidden="true" />
-        {LABEL[state]}
+    <div class="stop-failed" role="alert">
+      <p>
+        <strong>No he podido confirmar la parada.</strong> Si sigue, apaga o quita el aparato.
+        {live.stopReason && <span> {live.stopReason}</span>}
+      </p>
+      <button onClick={stop} aria-disabled={sending}>
+        {sending ? 'Parando…' : 'Parar otra vez'}
       </button>
-      <span class="visually-hidden" role="status">
-        {state === 'done' && 'Parado'}
-      </span>
-      {failed && (
-        <p class="stop-failed" role="alert">
-          <strong>No he podido confirmar la parada.</strong> Si sigue, apaga o quita el aparato.
-          {live.stopReason && <span> {live.stopReason}</span>}
-        </p>
-      )}
-    </>
+    </div>
   );
 }
 

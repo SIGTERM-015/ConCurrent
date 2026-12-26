@@ -36,6 +36,25 @@ export const DeviceMemberViewSchema = z.object({
   grant: GrantSchema.nullable(),
 });
 
+/** An invitation that can still be used. The link is `/g/<token>`, and a guest's token is also their bearer token. */
+export const InvitationViewSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['member', 'guest']),
+  name: z.string().nullable(),
+  grant: GrantSchema,
+  devices: z.array(z.string()),
+  token: z.string().min(1),
+});
+/** GET /api/v1/invitations/:id. Public: what the person with the link sees before they sign in. */
+export const InvitationPreviewSchema = z.object({
+  ownerName: z.string().nullable(),
+  devices: z.array(z.string()).min(1),
+  grant: GrantSchema,
+  used: z.boolean(),
+});
+/** POST /api/v1/invitations/:id/accept */
+export const InvitationAcceptedSchema = z.object({ deviceIds: z.array(z.string()) });
+
 /** The provider account behind a connection. The shocker is chosen when a device is linked. */
 export const AccountSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('pishock'), username: text.max(256), apiKey: text.max(1024) }),
@@ -123,6 +142,8 @@ export type ConfigView = z.infer<typeof ConfigViewSchema>;
 export type MeView = z.infer<typeof MeViewSchema>;
 export type DeviceView = z.infer<typeof DeviceViewSchema>;
 export type DeviceMemberView = z.infer<typeof DeviceMemberViewSchema>;
+export type InvitationView = z.infer<typeof InvitationViewSchema>;
+export type InvitationPreview = z.infer<typeof InvitationPreviewSchema>;
 export type Account = z.infer<typeof AccountSchema>;
 export type ConnectionInput = z.infer<typeof ConnectionInputSchema>;
 export type ConnectionView = z.infer<typeof ConnectionViewSchema>;

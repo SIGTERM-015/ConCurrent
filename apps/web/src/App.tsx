@@ -1,3 +1,4 @@
+import type { InvitationPreview } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, type ApiClient, type Device } from './api/client';
@@ -6,15 +7,16 @@ import { explain } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { ControlSession, type ControlState } from './control/session';
+import { Bienvenida, PasteLinkSheet } from './screens/Bienvenida';
 import { Conexiones } from './screens/Conexiones';
 import { Control } from './screens/Control';
-import { Gente } from './screens/Gente';
+import { Gente, summary } from './screens/Gente';
 import { Juegos } from './screens/Juegos';
 import { draftStore, Setup, type Draft } from './screens/Setup';
 import { clockTime } from './ui/format';
 import { Brand, Icon } from './ui/icons';
 import { Sheet } from './ui/sheet';
-import { Parar, ShellContext, Toast } from './ui/shell';
+import { ShellContext, StopFailed, Toast } from './ui/shell';
 
 const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones'] as const;
 type Page = (typeof PAGES)[number];
@@ -30,7 +32,8 @@ const buzz = (p: Haptic) => navigator.vibrate?.(p);
 /** Everything about a device that changes what its control may do. */
 const accessKey = ({ online: _, ...rest }: Device) => JSON.stringify(rest);
 
-export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
+/** `joined` is the device of an invitation that was just accepted: the first thing to show. */
+export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?: string }) {
   const [asked, setAsked] = useState<Page>(() => pageInHash() ?? 'Control');
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -38,7 +41,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
   const [userId, setUserId] = useState<string | null>(null);
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [sheet, setSheet] = useState<'link' | 'account' | null>(null);
+  const [sheet, setSheet] = useState<'link' | 'account' | 'invited' | null>(null);
   const [message, setMessage] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -53,7 +56,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
       const [me, list] = await Promise.all([api.me(), api.devices()]);
       setLoadError(null);
       setUserId(me.actor.kind === 'member' ? me.actor.id : null);
-      if (me.actor.kind === 'member' && devices === null) setDraftState(draftStore.read(me.actor.id));
+      if (me.actor.kind === 'member' && devices === null && !joined) setDraftState(draftStore.read(me.actor.id));
       setDevices(list);
       setDeviceId((id) => [select, id].find((x) => list.some((d) => d.id === x)) ?? list[0]?.id ?? null);
       return true;
@@ -65,7 +68,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
   };
   const reload = useRef(load);
   reload.current = load;
-  useEffect(() => void load(), [api]);
+  useEffect(() => void load(joined), [api]);
 
   const setDraft = (next: Draft | null) => {
     setDraftState(next);
@@ -124,7 +127,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
   const pages = PAGES.filter((p) => (p === 'Gente' ? device?.owner : p === 'Conexiones' ? auth.kind !== 'guest' : true));
   const page = pages.includes(asked) ? asked : 'Control';
   const firstTime = auth.kind !== 'guest' && devices?.length === 0;
-  const setup = !loadError && (firstTime ? (draft ?? {}) : draft);
+  const setup = !loadError && draft;
   const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
 
   return (
@@ -151,9 +154,9 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
           <button class="account" aria-label="Tu cuenta" onClick={() => setSheet('account')}>
             <Icon name="cuenta" />
           </button>
-          <Parar />
         </div>
       </header>
+      <StopFailed />
       {api.kind === 'demo' ? (
         <p class="strip">
           <b>Demostración.</b> Nada de lo que toques llega a un aparato.
@@ -191,13 +194,15 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
             draft={setup}
             first={firstTime}
             onDraft={setDraft}
-            onLeave={devices.length ? () => setDraft(null) : undefined}
+            onLeave={() => setDraft(null)}
             onDone={async (id) => {
               // The steps stay up until the new device is really here. Repeating the last one is harmless.
               if (!(await load(id))) throw new TypeError('offline');
               go('Control');
             }}
           />
+        ) : firstTime ? (
+          <Bienvenida onSetup={() => setDraft({})} />
         ) : !device || !session || !live ? (
           <Entry title="Nada que tocar" text="Esta invitación ya no tiene ningún aparato." retry={() => void load()} />
         ) : page === 'Control' ? (
@@ -221,6 +226,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
             live={live}
             onLiveLink={() => setSheet('link')}
             onAdd={() => setDraft({})}
+            onInvited={() => setSheet('invited')}
             onLink={link}
             onChange={async () => void (await load())}
           />
@@ -258,6 +264,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
           </div>
         </Sheet>
       )}
+      {sheet === 'invited' && <PasteLinkSheet onClose={() => setSheet(null)} />}
       {sheet === 'account' && (
         <Sheet title={auth.kind === 'clerk' ? 'Tu cuenta' : auth.kind === 'guest' ? 'Tu invitación' : 'Demostración'} onClose={() => setSheet(null)}>
           <p>
@@ -286,7 +293,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
 }
 
 /** A page with nothing but a sentence, and maybe one way on. */
-export function Entry({ title, text, retry }: { title: ComponentChildren; text: string; retry?: () => void }) {
+export function Entry({ title, text, retry, home }: { title: ComponentChildren; text: string; retry?: () => void; home?: boolean }) {
   return (
     <section class="side entry">
       <div class="folio">La huella</div>
@@ -299,12 +306,19 @@ export function Entry({ title, text, retry }: { title: ComponentChildren; text: 
           </button>
         </div>
       )}
+      {home && (
+        <div class="actions">
+          <a class="action link" href="/">
+            Ir a ConCurrent
+          </a>
+        </div>
+      )}
     </section>
   );
 }
 
-/** Signed-out view: Clerk's sign-in, in the house colours. */
-export function SignIn({ auth }: { auth: Auth }) {
+/** Signed-out view: Clerk's sign-in, in the house colours. With an invitation, who sends it and what it allows. */
+export function SignIn({ auth, invitation }: { auth: Auth; invitation?: InvitationPreview }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // The form routes in the hash too, and would take one of our pages for a step of its own.
@@ -317,8 +331,26 @@ export function SignIn({ auth }: { auth: Auth }) {
         <Brand />
         ConCurrent
       </div>
-      <h1>Entra</h1>
-      <p class="intro">Un mando compartido. Soltar es parar.</p>
+      {invitation && !invitation.used ? (
+        <>
+          <h1>
+            {invitation.ownerName ?? 'Alguien'} te <i>invita</i>
+          </h1>
+          <p class="offer">
+            {new Intl.ListFormat('es').format(invitation.devices)}. {summary({ kind: 'member', grant: invitation.grant })}.
+          </p>
+          <p class="intro">Entra o crea tu cuenta y ya está. No necesitas tener ningún aparato.</p>
+        </>
+      ) : (
+        <>
+          <h1>Entra</h1>
+          <p class="intro">
+            {invitation
+              ? 'Este enlace ya se usó. Si fuiste tú, entra con la misma cuenta.'
+              : 'Para usar tu aparato, o el de quien te invite. No hace falta tener uno.'}
+          </p>
+        </>
+      )}
       <div ref={el} />
       <p class="sub">
         ¿Solo quieres mirar? <a href="/?demo">Abre la demostración</a>.

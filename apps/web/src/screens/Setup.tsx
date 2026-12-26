@@ -57,7 +57,7 @@ export function Setup({
   onDraft,
   onLeave,
   onDone,
-}: StepProps & { first: boolean; onLeave?: () => void; onDone: (deviceId: string) => Promise<void> }) {
+}: StepProps & { first: boolean; onLeave: () => void; onDone: (deviceId: string) => Promise<void> }) {
   const step = !draft.name ? 0 : !draft.kind ? 1 : !draft.connectionId ? 2 : 3;
   const back: Array<Draft | null> = [
     null,
@@ -81,20 +81,16 @@ export function Setup({
       ) : (
         <ShockerStep key={draft.connectionId} api={api} draft={draft} onDraft={onDraft} onDone={onDone} />
       )}
-      {(previous || onLeave) && (
-        <div class="setup-foot">
-          {previous && (
-            <button class="quiet" onClick={() => onDraft(previous)}>
-              Atrás
-            </button>
-          )}
-          {onLeave && (
-            <button class="quiet" onClick={onLeave}>
-              Dejarlo para luego
-            </button>
-          )}
-        </div>
-      )}
+      <div class="setup-foot">
+        {previous && (
+          <button class="quiet" onClick={() => onDraft(previous)}>
+            Atrás
+          </button>
+        )}
+        <button class="quiet" onClick={onLeave}>
+          Dejarlo para luego
+        </button>
+      </div>
     </section>
   );
 }

@@ -1,39 +1,28 @@
 import { expect, it } from 'vitest';
-import { PHONE, DESKTOP, w, open, shot, linked, until, last, centre, holding } from './harness.mjs';
+import { PHONE, DESKTOP, w, open, shot, linked, until, last, holding } from './harness.mjs';
 
-it('Parar works with a second finger while the first one holds', async () => {
+it('has no stop button while everything goes well', async () => {
   w.seed();
   const page = await open();
   await linked(page);
   const { touch } = await holding(page);
-  await touch.down(2, await centre(page.locator('.top .stop')));
-  await until(() => w.hits('POST', /stop$/).length === 1);
-  await page.waitForTimeout(900);
-  expect(last()).toBe('release');
-  await touch.up(2);
+  expect(await page.getByRole('button', { name: /parar/i }).count()).toBe(0);
   await touch.up(1);
-  await page.waitForTimeout(200);
-  expect(w.hits('POST', /stop$/)).toHaveLength(1);
+  await until(() => last() === 'release');
+  await page.waitForTimeout(300);
+  expect(await page.getByRole('button', { name: /parar/i }).count()).toBe(0);
 });
 
-for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]])
-  it(`Parar works on the first touch over a sheet and inside a game, in its usual place (${size})`, async () => {
-    w.seed();
-    const page = await open(options, { path: '/#/juegos' });
-    await page.locator('.top .stop').waitFor();
-    const header = await page.locator('.top .stop').boundingBox();
-    await page.getByRole('button', { name: /^Ruleta rusa/ }).click();
-    const inside = page.locator('dialog .stop');
-    await inside.waitFor();
-    const box = await inside.boundingBox();
-    expect(Math.abs(box.x - header.x)).toBeLessThan(2);
-    expect(Math.abs(box.y - header.y)).toBeLessThan(2);
-    await shot(page, `ruleta-con-parar-${size}`);
-    if (size === 'phone') await inside.tap();
-    else await inside.click();
-    await until(() => w.hits('POST', /stop$/).length === 1);
-    expect(await page.locator('dialog[open]').count()).toBe(1);
-  });
+it('offers to stop again when the link and the stop both failed', async () => {
+  w.seed();
+  const page = await open();
+  await linked(page);
+  await page.context().route('**/stop', (r) => r.abort());
+  const { touch } = await holding(page);
+  w.drop();
+  await page.getByText('No he podido confirmar la parada.').waitFor();
+  await touch.up(1);
+});
 
 it('closing a game stops what it fired', async () => {
   w.seed();
@@ -47,19 +36,26 @@ it('closing a game stops what it fired', async () => {
   await until(() => w.hits('POST', /stop$/).length === 1);
 });
 
-it('says honestly when a stop was not confirmed, until one is', async () => {
-  w.seed();
+it('says that a stop was not confirmed, also over a sheet, until one is', async () => {
+  const { device } = w.seed();
   const page = await open();
   await linked(page);
   w.stopRefused = 'PiShock did not answer';
-  await page.locator('.top .stop').tap();
-  await page.getByText('No he podido confirmar la parada.').first().waitFor();
+  w.push({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 20, lastAckAt: Date.now(), stopUnconfirmed: true });
+  const again = page.getByRole('button', { name: 'Parar otra vez' });
+  await again.tap();
   await page.getByText('PiShock no responde.').waitFor();
   await shot(page, 'parada-sin-confirmar-phone');
+  const [hold, nav] = [await page.locator('.hold').boundingBox(), await page.locator('.nav').boundingBox()];
+  expect(hold.y + hold.height).toBeLessThanOrEqual(nav.y);
+  await page.getByRole('button', { name: /^Estado del enlace/ }).tap();
+  await page.locator('dialog .stop-failed').waitFor();
+  await shot(page, 'parada-sin-confirmar-hoja-phone');
   w.stopRefused = null;
-  await page.getByRole('button', { name: 'Reintentar' }).tap();
-  await page.getByRole('button', { name: 'Parado' }).waitFor();
-  expect(await page.locator('.stop-failed').count()).toBe(0);
+  await page.locator('dialog').getByRole('button', { name: 'Parar otra vez' }).tap();
+  await page.locator('dialog').getByText('Parado.').waitFor();
+  await page.locator('.stop-failed').first().waitFor({ state: 'detached' });
+  expect(w.hits('POST', /stop$/).map((r) => r.path.split('/')[4])).toEqual([device.id, device.id]);
 });
 
 it('labels a simulated device on every page and offers to link it', async () => {

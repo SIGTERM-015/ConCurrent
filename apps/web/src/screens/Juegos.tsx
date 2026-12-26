@@ -39,7 +39,7 @@ export function Juegos({ api, device }: { api: ApiClient; device: Device }) {
       <h1 id="juegos-title">Juegos</h1>
       <p class="intro">
         {device.owner
-          ? 'Rondas de verdad sobre tu aparato. Parar las corta siempre.'
+          ? 'Rondas de verdad sobre tu aparato. Cerrar el juego las corta.'
           : `Rondas de verdad, nunca por encima de ${device.cap} %.`}
       </p>
       {!allowed && (
@@ -177,7 +177,7 @@ function Ruleta({
               </b>{' '}
               durante <b>{durationSec} s</b> a {device.name}.
             </p>
-            <p class="sub">Puedes salir en cualquier momento o pulsar Parar arriba.</p>
+            <p class="sub">Si sales, se corta.</p>
           </div>
           <label class="formrow">
             <span>Modo</span>

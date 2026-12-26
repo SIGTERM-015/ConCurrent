@@ -4,7 +4,7 @@
 
 ## Setup
 
-Apply every D1 migration in `apps/worker/migrations/` in filename order: `0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, and `0004_keys.sql`.
+Apply every D1 migration in `apps/worker/migrations/` in filename order: `0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, `0004_keys.sql`, and `0005_invitation_links.sql`.
 
 Runtime settings:
 
@@ -23,8 +23,11 @@ REST paths below use the prefix `/api/v1`. Authenticate with `Authorization: Bea
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
 - `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `grant`, `owner`, `online`, `linked`, and `connectionId`. Simulators report `online: true`; linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true`/`false`), and shared OpenShock shockers report `null`.
 - `GET /devices/{deviceId}/members` lists space members with their `grant` and `owner` flag (`DeviceMemberView[]`). Owner only.
-- `POST /devices/{deviceId}/invitations` creates a single-device invitation (or use `POST /spaces/{spaceId}/invitations` for one or more devices). Only the owner can issue invitations. Omitted modes default to `false`. Guest grants require `expiresAt`.
-- Identified invitees accept with their Clerk user ID. Removing a member, changing a grant, or revoking a guest invitation stops any active output from that actor and closes their live WebSocket (`4403`).
+- `POST /devices/{deviceId}/invitations` creates a single-device invitation (or use `POST /spaces/{spaceId}/invitations` for one or more devices) and returns an `InvitationView`. The link to send is `/g/<token>`. Only the owner can issue invitations. Omitted modes default to `false`. `kind: "member"` is a link that one person accepts with their account and keeps. `kind: "guest"` needs no account and requires `expiresAt`.
+- `GET /devices/{deviceId}/invitations` lists the links that can still be used, `PUT /spaces/{spaceId}/invitations/{invitationId}/grant` changes what one allows, and `DELETE /spaces/{spaceId}/invitations/{invitationId}` revokes it. The expiry of a guest link cannot change, because it is signed into the token.
+- `GET /invitations/{invitationId}` is public. It returns the owner's name, the devices and the grant of a member link, so its page can say who invites before sign-in.
+- `POST /invitations/{invitationId}/accept` takes a member link into the signed-in account and returns `{ deviceIds }`. The first person to accept keeps it, and anyone else gets `410` with `invitation_used`. It never changes a grant the owner already set for that person, unless that grant has expired.
+- Removing a member, changing a grant, or revoking a guest invitation stops any active output from that actor and closes their live WebSocket (`4403`).
 
 ## Provider connections and linking
 

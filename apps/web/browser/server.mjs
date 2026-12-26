@@ -15,7 +15,10 @@ import {
   DeviceViewSchema,
   ErrorBodySchema,
   GrantSchema,
+  InvitationAcceptedSchema,
+  InvitationPreviewSchema,
   InvitationSchema,
+  InvitationViewSchema,
   LiveFrameSchema,
   LiveMessageSchema,
   MeViewSchema,
@@ -142,6 +145,19 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     return { id, name, spaceId, kind, owner, grant, ownerName, linked: isLinked(id), online: isLinked(id) ? online : null };
   };
 
+  const linkView = (id) => {
+    const { kind, name = null, grant, devices } = w.invitations.get(id);
+    // The real token of a guest carries the whole grant, which makes it this long.
+    const token = kind === 'guest' ? jwt(id, 3600, { guest: true, filler: 'x'.repeat(500) }) : id;
+    return { id, kind, name, grant, devices, token };
+  };
+  function previewOf(id) {
+    const invitation = w.invitations.get(id);
+    if (!invitation) return fail(404, 'invitation_not_found');
+    const devices = w.devices.filter((d) => invitation.devices.includes(d.id));
+    const ownerName = w.members.find((m) => m.userId === w.spaces.find((s) => s.id === devices[0].spaceId).ownerId)?.name ?? null;
+    return ok(InvitationPreviewSchema, { ownerName, devices: devices.map((d) => d.name), grant: invitation.grant, used: !!invitation.usedBy });
+  }
   const fail = (status, error, detail) => ({ status, schema: ErrorBodySchema, body: { error, ...(detail && { detail }) } });
   const ok = (schema, body, status = 200) => ({ status, schema, body });
   const none = { status: 204 };
@@ -215,11 +231,29 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       }
       case 'POST devices/:id/invitations': {
         const invitation = read(InvitationSchema);
-        const guest = 'guest-' + randomUUID();
-        w.invitations.set(guest, invitation);
-        // The real token carries the whole grant, which makes it this long.
-        return ok(z.any(), { id: guest, token: jwt(guest, 3600, { guest: true, filler: 'x'.repeat(500) }) }, 201);
+        const link = invitation.kind === 'guest' ? 'guest-' + randomUUID() : randomUUID();
+        w.invitations.set(link, invitation);
+        return ok(InvitationViewSchema, linkView(link), 201);
       }
+      case 'GET devices/:id/invitations':
+        return ok(z.array(InvitationViewSchema), [...w.invitations.keys()].filter((i) => !w.invitations.get(i).usedBy).map(linkView));
+      case 'PUT spaces/:id/invitations/:id/grant':
+        w.invitations.get(subId).grant = read(GrantSchema);
+        return ok(InvitationViewSchema, linkView(subId));
+      case 'POST invitations/:id/accept': {
+        const invitation = w.invitations.get(id);
+        if (!invitation) return fail(404, 'invitation_not_found');
+        const [deviceId] = invitation.devices;
+        const { spaceId } = w.devices.find((d) => d.id === deviceId);
+        if (w.spaces.find((s) => s.id === spaceId).ownerId === actor.id) return fail(409, 'own_invitation');
+        if (invitation.usedBy && invitation.usedBy !== actor.id) return fail(410, 'invitation_used');
+        if (!invitation.usedBy) w.members.push({ spaceId, userId: actor.id, name: invitation.name ?? null, grants: { [deviceId]: invitation.grant } });
+        invitation.usedBy = actor.id;
+        return ok(InvitationAcceptedSchema, { deviceIds: [deviceId] });
+      }
+      case 'DELETE spaces/:id/members/:id':
+        w.members = w.members.filter((m) => m.userId !== subId);
+        return none;
       case 'DELETE spaces/:id/invitations/:id':
         w.invitations.delete(subId);
         return none;
@@ -281,6 +315,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     };
     if (url.pathname === '/config')
       return json(ok(ConfigViewSchema, { clerkPublishableKey: 'pk_test_' + btoa(CLERK_HOST + '$'), version: '0.0.0-dev', channel: 'dev' }));
+    const preview = req.method === 'GET' && /^\/api\/v1\/invitations\/([^/]+)$/.exec(url.pathname)?.[1];
+    if (preview) return json(previewOf(preview));
     if (url.pathname.startsWith('/api/v1/')) {
       const actor = actorOf(req.headers.authorization?.replace(/^Bearer /, '') ?? '');
       return json(actor ? route(req.method, url.pathname.slice(7), url.searchParams, entry.body, actor) : fail(401, 'unauthorized'));

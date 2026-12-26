@@ -11,6 +11,9 @@ import {
   DeviceMemberViewSchema,
   DeviceViewSchema,
   ErrorBodySchema,
+  InvitationAcceptedSchema,
+  InvitationPreviewSchema,
+  InvitationViewSchema,
   MeViewSchema,
   ShockerOptionSchema,
   StateFrameSchema,
@@ -101,7 +104,7 @@ function document() {
   const devices = '/devices/{deviceId}';
   const members = spaces + '/members';
   const grants = devices + '/grants/{userId}';
-  const inviteResult = z.object({ id: z.string(), token: z.string().optional() });
+  const invitationView = r.register('InvitationView', InvitationViewSchema);
   route(
     'get',
     '/me',
@@ -126,9 +129,10 @@ function document() {
     devices + '/invitations',
     'Issue a single-device invitation',
     201,
-    inviteResult,
+    invitationView,
     DeviceInvitationInput,
   );
+  route('get', devices + '/invitations', 'List the invitations that can still be used', 200, z.array(invitationView));
   route('get', spaces + '/connections', 'List connection metadata', 200, z.array(ConnectionViewSchema));
   route(
     'post',
@@ -167,9 +171,10 @@ function document() {
   route('get', grants, 'Read grant', 200, grant);
   route('put', grants, 'Create or replace grant', 200, grant, grant);
   route('delete', grants, 'Delete grant', 204);
-  route('post', spaces + '/invitations', 'Issue an invitation', 201, inviteResult, invitation);
+  route('post', spaces + '/invitations', 'Issue an invitation', 201, invitationView, invitation);
   route('delete', spaces + '/invitations/{invitationId}', 'Revoke invitation', 204);
-  route('post', '/invitations/{invitationId}/accept', 'Accept identified invitation', 204);
+  route('put', spaces + '/invitations/{invitationId}/grant', 'Change what an invitation allows', 200, invitationView, grant);
+  route('post', '/invitations/{invitationId}/accept', 'Accept a member invitation', 200, InvitationAcceptedSchema);
   route('get', devices + '/state', 'Read current device state', 200, state, undefined, true, true);
   route('post', devices + '/commands', 'Send a command to the device', 200, state, cmd, true, true);
   route('post', devices + '/stop', 'Stop the device and everyone using it', 200, state, undefined, true, true);
@@ -212,6 +217,16 @@ function document() {
       responses: { 200: { description: summary, content: { 'application/json': { schema } } } },
     });
   }
+  r.registerPath({
+    method: 'get',
+    path: '/api/v1/invitations/{invitationId}',
+    summary: 'Read what a member invitation offers, without signing in',
+    request: { params: z.object({ invitationId: z.string().min(1) }) },
+    responses: {
+      200: { description: 'The invitation', content: { 'application/json': { schema: InvitationPreviewSchema } } },
+      default: error,
+    },
+  });
   webhookRoutes(route);
   return new OpenApiGeneratorV31(r.definitions).generateDocument({
     openapi: '3.1.0',

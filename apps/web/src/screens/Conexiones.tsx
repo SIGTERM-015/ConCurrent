@@ -17,6 +17,7 @@ export function Conexiones({
   live,
   onLiveLink,
   onAdd,
+  onInvited,
   onLink,
   onChange,
 }: {
@@ -26,6 +27,7 @@ export function Conexiones({
   live: ControlState;
   onLiveLink: () => void;
   onAdd: () => void;
+  onInvited: () => void;
   onLink: (device: Device) => void;
   onChange: () => Promise<void>;
 }) {
@@ -110,6 +112,13 @@ export function Conexiones({
             </span>
           </div>
         ))}
+      </div>
+
+      <div class="between section-head">
+        <h2 class="section-title">De otra persona</h2>
+        <button class="plain" onClick={onInvited}>
+          Tengo una invitación
+        </button>
       </div>
 
       <h2 class="section-title">Cuentas guardadas</h2>
