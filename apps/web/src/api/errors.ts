@@ -63,6 +63,9 @@ export function explainCode(code: string, detail?: string): string {
   return code === 'stop_failed' ? `${text} ${explainReason(detail)}` : text;
 }
 
+/** Nothing answered: no network, or no server at the other end. Trying again later can work by itself. */
+export const unreachable = (error: unknown) => !(error instanceof ApiError || error instanceof ZodError);
+
 export function explain(error: unknown): string {
   if (error instanceof ApiError) return explainCode(error.code, error.detail);
   if (error instanceof DOMException && error.name === 'AbortError') return CODES.cancelled!;

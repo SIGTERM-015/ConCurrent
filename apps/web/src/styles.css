@@ -153,6 +153,7 @@ p.device { margin: 0; }
 .electro .dial span::after { background: var(--accent); }
 .electro .dial input[type='range']::-webkit-slider-thumb { background: var(--accent); }
 .electro .dial input[type='range']::-moz-range-thumb { background: var(--accent); }
+.rings b::before { content: attr(data-level); }
 .rings, .rings i { position: absolute; inset: 0; pointer-events: none; }
 .rings i { border: 1px solid #421d3759; border-radius: 50%; }
 .rings i.on { border: 2px solid var(--accent); }
