@@ -3,6 +3,7 @@ package app.concurrent.android.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -17,13 +18,10 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
-import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
-import androidx.glance.appwidget.action.ActionCallback
-import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -61,6 +59,8 @@ import app.concurrent.android.data.DeviceStateSnapshot
 import app.concurrent.android.data.WidgetKeyEntry
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 private val PaperColor = Color(0xFFF6F0E2)
@@ -233,13 +233,10 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
     } else {
-        Intent(context, WidgetConfigureActivity::class.java).apply {
-            action = AppWidgetManager.ACTION_APPWIDGET_CONFIGURE
-            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, display.appWidgetId)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        WidgetTapActivity.configureIntent(context, display.appWidgetId)
     }
     val cardAction = actionStartActivity(cardIntent)
+    fun tapAction(tap: WidgetTap) = actionStartActivity(WidgetTapActivity.intent(context, display.appWidgetId, tap))
 
     Column(
         modifier = GlanceModifier
@@ -276,7 +273,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                         .background(ColorProvider(PlateColor))
                         .cornerRadius(12.dp)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clickable(actionRunCallback<RefreshWidgetAction>()),
+                        .clickable(tapAction(WidgetTap.REFRESH)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -332,7 +329,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                         .height(42.dp)
                         .background(ColorProvider(stopBg))
                         .cornerRadius(21.dp)
-                        .clickable(actionRunCallback<StopDeviceAction>()),
+                        .clickable(tapAction(WidgetTap.STOP)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -361,7 +358,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                             .height(42.dp)
                             .background(ColorProvider(sendBg))
                             .cornerRadius(21.dp)
-                            .clickable(actionRunCallback<SendShotAction>()),
+                            .clickable(tapAction(WidgetTap.SEND)),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -380,137 +377,103 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
     }
 }
 
-private suspend fun resolveEntryForGlance(context: Context, glanceId: GlanceId): WidgetKeyEntry? {
-    val store = WidgetKeyStore.create(context)
-    val manager = GlanceAppWidgetManager(context)
-    val appWidgetId = runCatching { manager.getAppWidgetId(glanceId) }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
-    if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return null
-    return store.getForWidget(appWidgetId)
+/** Says that a tap is on its way. A slow or failed redraw must neither hold the request back nor cancel it. */
+private suspend fun showBusy(context: Context, glanceId: GlanceId, key: Preferences.Key<Boolean>) {
+    runCatching {
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply { this[key] = true }
+        }
+        DeviceWidget().update(context, glanceId)
+    }.onFailure { Log.w("ConCurrent", "Widget redraw failed", it) }
 }
 
-class RefreshWidgetAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val entry = resolveEntryForGlance(context, glanceId) ?: return
-        DeviceWidget.refreshWidget(context, glanceId, entry)
+suspend fun executeStop(
+    context: Context,
+    glanceId: GlanceId,
+    entry: WidgetKeyEntry,
+    api: DeviceApiClient,
+    nowMillis: Long = System.currentTimeMillis(),
+): ApiResult<DeviceStateSnapshot> = coroutineScope {
+    val busy = launch { showBusy(context, glanceId, WidgetStateKeys.BUSY_STOP) }
+    val result = api.sendStop(entry)
+    val confirmed = result is ApiResult.Ok && !result.value.stopUnconfirmed
+    val statusLine = when (result) {
+        is ApiResult.Ok -> DeviceWidget.formatStatusLine(context, result.value)
+        is ApiResult.Refused -> when (result.statusCode) {
+            401, 403, 404 -> context.getString(R.string.state_revoked)
+            else -> context.getString(R.string.state_unconfirmed)
+        }
+        ApiResult.NetworkError -> context.getString(R.string.state_offline)
     }
+    val feedbackKind = if (confirmed) WidgetFeedbackKind.STOPPED else WidgetFeedbackKind.STOP_UNCONFIRMED
+    val feedbackText = if (confirmed) {
+        context.getString(R.string.state_stopped)
+    } else {
+        context.getString(R.string.state_unconfirmed)
+    }
+
+    busy.join()
+    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+        prefs.toMutablePreferences().apply {
+            this[WidgetStateKeys.BUSY_STOP] = false
+            this[WidgetStateKeys.CONFIGURED] = true
+            this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
+            this[WidgetStateKeys.STATUS_LINE] = statusLine
+            this[WidgetStateKeys.UPDATED_AT] = nowMillis
+            this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
+            this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
+        }
+    }
+    DeviceWidget().update(context, glanceId)
+    result
 }
 
-class StopDeviceAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val entry = resolveEntryForGlance(context, glanceId) ?: return
-        executeStop(context, glanceId, entry, DeviceApiClient.create())
-    }
-
-    companion object {
-        suspend fun executeStop(
-            context: Context,
-            glanceId: GlanceId,
-            entry: WidgetKeyEntry,
-            api: DeviceApiClient,
-            nowMillis: Long = System.currentTimeMillis(),
-        ): ApiResult<DeviceStateSnapshot> {
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                prefs.toMutablePreferences().apply {
-                    this[WidgetStateKeys.BUSY_STOP] = true
-                }
-            }
-            DeviceWidget().update(context, glanceId)
-
-            val result = api.sendStop(entry)
-            val confirmed = result is ApiResult.Ok && !result.value.stopUnconfirmed
-            val statusLine = when (result) {
-                is ApiResult.Ok -> DeviceWidget.formatStatusLine(context, result.value)
-                is ApiResult.Refused -> when (result.statusCode) {
-                    401, 403, 404 -> context.getString(R.string.state_revoked)
-                    else -> context.getString(R.string.state_unconfirmed)
-                }
-                ApiResult.NetworkError -> context.getString(R.string.state_offline)
-            }
-            val feedbackKind = if (confirmed) WidgetFeedbackKind.STOPPED else WidgetFeedbackKind.STOP_UNCONFIRMED
-            val feedbackText = if (confirmed) {
-                context.getString(R.string.state_stopped)
+suspend fun executeSend(
+    context: Context,
+    glanceId: GlanceId,
+    entry: WidgetKeyEntry,
+    shot: WidgetShot,
+    api: DeviceApiClient,
+    nowMillis: Long = System.currentTimeMillis(),
+): ApiResult<DeviceStateSnapshot> = coroutineScope {
+    val busy = launch { showBusy(context, glanceId, WidgetStateKeys.BUSY_SEND) }
+    val result = api.sendShot(entry, shot)
+    val (statusLine, feedbackKind, feedbackText) = when (result) {
+        is ApiResult.Ok -> Triple(
+            DeviceWidget.formatStatusLine(context, result.value),
+            WidgetFeedbackKind.SENT,
+            context.getString(R.string.state_sent),
+        )
+        is ApiResult.Refused -> Triple(
+            if (result.statusCode == 401) {
+                context.getString(R.string.state_revoked)
             } else {
-                context.getString(R.string.state_unconfirmed)
-            }
+                WidgetFormatting.formatRefusal(context, result.errorCode)
+            },
+            WidgetFeedbackKind.REFUSED,
+            WidgetFormatting.formatRefusal(context, result.errorCode),
+        )
+        ApiResult.NetworkError -> Triple(
+            context.getString(R.string.state_offline),
+            WidgetFeedbackKind.REFUSED,
+            context.getString(R.string.state_offline),
+        )
+    }
 
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                prefs.toMutablePreferences().apply {
-                    this[WidgetStateKeys.BUSY_STOP] = false
-                    this[WidgetStateKeys.CONFIGURED] = true
-                    this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
-                    this[WidgetStateKeys.STATUS_LINE] = statusLine
-                    this[WidgetStateKeys.UPDATED_AT] = nowMillis
-                    this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
-                    this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
-                }
-            }
-            DeviceWidget().update(context, glanceId)
-            return result
+    busy.join()
+    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+        prefs.toMutablePreferences().apply {
+            this[WidgetStateKeys.BUSY_SEND] = false
+            this[WidgetStateKeys.CONFIGURED] = true
+            this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
+            this[WidgetStateKeys.STATUS_LINE] = statusLine
+            this[WidgetStateKeys.UPDATED_AT] = nowMillis
+            this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
+            this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
         }
     }
-}
-
-class SendShotAction : ActionCallback {
-    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        val entry = resolveEntryForGlance(context, glanceId) ?: return
-        val shot = entry.shot ?: return
-        executeSend(context, glanceId, entry, shot, DeviceApiClient.create())
-    }
-
-    companion object {
-        suspend fun executeSend(
-            context: Context,
-            glanceId: GlanceId,
-            entry: WidgetKeyEntry,
-            shot: WidgetShot,
-            api: DeviceApiClient,
-            nowMillis: Long = System.currentTimeMillis(),
-        ): ApiResult<DeviceStateSnapshot> {
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                prefs.toMutablePreferences().apply {
-                    this[WidgetStateKeys.BUSY_SEND] = true
-                }
-            }
-            DeviceWidget().update(context, glanceId)
-
-            val result = api.sendShot(entry, shot)
-            val (statusLine, feedbackKind, feedbackText) = when (result) {
-                is ApiResult.Ok -> Triple(
-                    DeviceWidget.formatStatusLine(context, result.value),
-                    WidgetFeedbackKind.SENT,
-                    context.getString(R.string.state_sent),
-                )
-                is ApiResult.Refused -> Triple(
-                    if (result.statusCode == 401) {
-                        context.getString(R.string.state_revoked)
-                    } else {
-                        WidgetFormatting.formatRefusal(context, result.errorCode)
-                    },
-                    WidgetFeedbackKind.REFUSED,
-                    WidgetFormatting.formatRefusal(context, result.errorCode),
-                )
-                ApiResult.NetworkError -> Triple(
-                    context.getString(R.string.state_offline),
-                    WidgetFeedbackKind.REFUSED,
-                    context.getString(R.string.state_offline),
-                )
-            }
-
-            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-                prefs.toMutablePreferences().apply {
-                    this[WidgetStateKeys.BUSY_SEND] = false
-                    this[WidgetStateKeys.CONFIGURED] = true
-                    this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
-                    this[WidgetStateKeys.STATUS_LINE] = statusLine
-                    this[WidgetStateKeys.UPDATED_AT] = nowMillis
-                    this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
-                    this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
-                }
-            }
-            DeviceWidget().update(context, glanceId)
-            return result
-        }
-    }
+    DeviceWidget().update(context, glanceId)
+    result
 }
 
 class WidgetRefreshWorker(

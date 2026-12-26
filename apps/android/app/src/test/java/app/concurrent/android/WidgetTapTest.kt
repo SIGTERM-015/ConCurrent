@@ -1,0 +1,100 @@
+package app.concurrent.android
+
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
+import android.content.Context
+import android.os.Bundle
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import app.concurrent.android.data.KeyCipher
+import app.concurrent.android.data.WidgetKeyStore
+import app.concurrent.android.data.WidgetShot
+import app.concurrent.android.widget.DeviceWidgetReceiver
+import app.concurrent.android.widget.WidgetConfigureActivity
+import app.concurrent.android.widget.WidgetTap
+import app.concurrent.android.widget.WidgetTapActivity
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
+
+private object PlainCipher : KeyCipher {
+    override fun encrypt(plaintext: ByteArray) = plaintext
+    override fun decrypt(ciphertext: ByteArray) = ciphertext
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class WidgetTapTest {
+    private lateinit var context: Context
+    private lateinit var store: WidgetKeyStore
+    private val server = MockWebServer()
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        WidgetKeyStore.setTestCipherOverride(PlainCipher)
+        store = WidgetKeyStore.create(context)
+        store.clearAll()
+        server.start()
+        val info = AppWidgetProviderInfo().apply { provider = ComponentName(context, DeviceWidgetReceiver::class.java) }
+        shadowOf(AppWidgetManager.getInstance(context)).addBoundWidget(7, info)
+    }
+
+    @After
+    fun tearDown() {
+        store.clearAll()
+        WidgetKeyStore.setTestCipherOverride(null)
+        server.shutdown()
+    }
+
+    private fun configure() {
+        val origin = server.url("/").toString().trimEnd('/')
+        store.saveForWidget(7, origin, "dev-1", "Collar", "ck_" + "a".repeat(43), WidgetShot("vibrate", 20, 1000))
+        server.enqueue(MockResponse().setBody("""{"mode":null,"requestedLevel":0,"acknowledgedLevel":0}"""))
+    }
+
+    private fun tap(tap: WidgetTap) =
+        Robolectric.buildActivity(WidgetTapActivity::class.java, WidgetTapActivity.intent(context, 7, tap))
+
+    @Test
+    fun eachButtonSendsItsOneRequest() {
+        for ((tap, line) in listOf(
+            WidgetTap.SEND to "POST /api/v1/devices/dev-1/commands HTTP/1.1",
+            WidgetTap.STOP to "POST /api/v1/devices/dev-1/stop HTTP/1.1",
+            WidgetTap.REFRESH to "GET /api/v1/devices/dev-1/state HTTP/1.1",
+        )) {
+            configure()
+            tap(tap).create()
+            assertEquals(line, server.takeRequest(5, TimeUnit.SECONDS)?.requestLine)
+        }
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aRecreatedActivityIsNotAnotherTap() {
+        configure()
+        val activity = tap(WidgetTap.SEND).create(Bundle()).get()
+        assertTrue(activity.isFinishing)
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aWidgetWithoutItsKeyAsksToBeConfigured() {
+        val activity = tap(WidgetTap.SEND).create().get()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(activity.isFinishing)
+        assertEquals(WidgetConfigureActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+    }
+}

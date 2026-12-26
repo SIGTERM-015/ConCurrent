@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import app.concurrent.android.widget.WidgetRefreshWorker
 import com.google.androidbrowserhelper.trusted.TwaLauncher
 
 /**
@@ -20,7 +21,13 @@ class LauncherActivity : AppCompatActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         // Made again under a browser that is already open: there is nothing to launch, only to leave.
-        if (savedInstanceState != null) cameBack = true else open(intent)
+        if (savedInstanceState != null) {
+            cameBack = true
+            return
+        }
+        open(intent)
+        // Where the system does not wake the app by itself, this is what draws the widgets again after an update.
+        WidgetRefreshWorker.runNow(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
