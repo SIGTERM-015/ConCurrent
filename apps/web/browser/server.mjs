@@ -36,7 +36,7 @@ import { z } from 'zod';
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 export const CLERK_HOST = 'clerk.test';
-const OWNER_GRANT = { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: 86_400, cooldown: 0, games: true, webhooks: true };
+const OWNER_GRANT = { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: null, cooldown: 0, games: true, webhooks: true };
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const jwt = (sub, lifeSec) => {
   const iat = Date.now() / 1000;
@@ -72,7 +72,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     /** A person with a linked device, ready to use. */
     seed({ linked = true, kind = 'pishock', online = null } = {}) {
       const space = { id: randomUUID(), name: 'Mi espacio', ownerId: 'ada' };
-      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online };
+      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online, paused: false };
       w.spaces.push(space);
       w.devices.push(device);
       w.members.push({ spaceId: space.id, userId: 'ada', name: 'Ada', grants: {} });
@@ -106,6 +106,14 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
   };
   /** When each one-shot is over. */
   const ends = new Map();
+  /** Ends what is no longer allowed, and tells everyone to look again. */
+  const changedOn = (id) => {
+    for (const s of w.sockets) {
+      if (s.device !== id) continue;
+      if (s.holding && accessTo(s.actor, id)?.grant.paused) s.mustLift = true, s.lift(), send(s, { type: 'error', error: 'paused' });
+      send(s, { type: 'access' });
+    }
+  };
   function set(id, mode, level) {
     clearTimeout(ends.get(id));
     w.outputs.set(id, { mode, requestedLevel: level, acknowledgedLevel: level, lastAckAt: Date.now(), stopUnconfirmed: false });
@@ -123,7 +131,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
   function actorOf(token) {
     const [, code] = /^cg_([0-9A-Z-]{14})_[\w-]+$/.exec(token) ?? [];
     const open = w.invitations.get(code);
-    if (code) return open?.kind === 'guest' ? { kind: 'guest', id: code, expires: Number.MAX_SAFE_INTEGER, invitation: open } : null;
+    if (code) return open && open.kind !== 'member' ? { kind: 'guest', id: code, expires: Number.MAX_SAFE_INTEGER, invitation: open } : null;
     try {
       const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
       if (claims.exp * 1000 <= Date.now()) return null;
@@ -138,13 +146,13 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     if (!device) return null;
     const owner = w.spaces.find((s) => s.id === device.spaceId)?.ownerId === actor.id;
     const grant = owner ? OWNER_GRANT : actor.invitation ? (actor.invitation.devices.includes(id) ? actor.invitation.grant : null) : w.members.find((m) => m.userId === actor.id)?.grants[id];
-    return grant ? { device, owner, grant } : null;
+    return grant ? { device, owner, grant: device.paused && !owner ? { ...grant, paused: true } : grant } : null;
   }
   const viewOf = ({ device, owner, grant }) => {
     const space = w.spaces.find((s) => s.id === device.spaceId);
     const { id, name, spaceId, kind, online } = device;
     const ownerName = w.members.find((m) => m.spaceId === spaceId && m.userId === space.ownerId)?.name ?? null;
-    return { id, name, spaceId, kind, owner, grant, ownerName, linked: isLinked(id), online: isLinked(id) ? online : null };
+    return { id, name, spaceId, kind, owner, grant, ownerName, paused: device.paused, linked: isLinked(id), online: isLinked(id) ? online : null };
   };
 
   const linkView = (id) => {
@@ -153,7 +161,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
   };
   function previewOf(id) {
     const invitation = w.invitations.get(id);
-    if (!invitation) return fail(404, 'invitation_not_found');
+    if (!invitation || invitation.kind === 'key') return fail(404, 'invitation_not_found');
     const devices = w.devices.filter((d) => invitation.devices.includes(d.id));
     const ownerName = w.members.find((m) => m.userId === w.spaces.find((s) => s.id === devices[0].spaceId).ownerId)?.name ?? null;
     return ok(InvitationPreviewSchema, { kind: invitation.kind, ownerName, devices: devices.map((d) => d.name), grant: invitation.grant, used: !!invitation.usedBy });
@@ -195,10 +203,14 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(DeviceViewSchema, viewOf(access));
       case 'POST spaces/:id/devices': {
         const input = read(DeviceSchema.pick({ name: true, kind: true }));
-        const device = { id: randomUUID(), spaceId: id, online: null, ...input };
+        const device = { id: randomUUID(), spaceId: id, online: null, paused: false, ...input };
         w.devices.push(device);
         return ok(DeviceViewSchema, viewOf(accessTo(actor, device.id)), 201);
       }
+      case 'PATCH devices/:id':
+        Object.assign(access.device, body);
+        changedOn(id);
+        return ok(DeviceViewSchema, viewOf(access));
       case 'DELETE devices/:id':
         if (unconfirmed([id])) return fail(409, 'stop_unconfirmed');
         w.devices = w.devices.filter((d) => d.id !== id);
@@ -227,6 +239,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       case 'PUT devices/:id/grants/:id': {
         const grant = read(GrantSchema);
         w.members.find((m) => m.userId === subId).grants[id] = grant;
+        changedOn(id);
         return ok(GrantSchema, grant);
       }
       case 'POST devices/:id/invitations': {
@@ -344,6 +357,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         if (s.holding) set(device, null, 0);
         s.holding = false;
       };
+      s.lift = lift;
       ws.on('close', () => (lift(), w.sockets.delete(s)));
       ws.on('message', (data) => {
         const raw = JSON.parse(data.toString());

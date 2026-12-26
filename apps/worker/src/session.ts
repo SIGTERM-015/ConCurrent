@@ -3,6 +3,7 @@ import {
   checkCommand,
   HEARTBEAT_MS,
   LiveMessageSchema,
+  longestMs,
   type Command,
   type DeviceDriver,
   type DriverCommand,
@@ -175,8 +176,20 @@ export class DeviceSession extends DurableObject<Env> {
     return stopped.ok;
   }
 
-  /** Shows changed links and grants, and closes the sockets of people who lost access. */
+  /**
+   * After a link, a grant or a pause changed: ends an output that is no longer allowed without waiting for its next
+   * pulse, closes the sockets of people who lost access, and tells the rest to read the device again.
+   */
   async refresh(device: string) {
+    const out = this.output;
+    if (out) {
+      const permission = await this.permissionOf(out.client).catch(() => undefined);
+      const { mode, intensity } = out;
+      const check = permission && checkCommand(permission.grant, { mode, intensity, durationMs: 1 }, Date.now(), null, permission.owner);
+      const error = permission === null ? 'device_not_found' : check && !check.allowed ? check.reason : null;
+      if (error && this.output === out) await this.finish(out, { error });
+    }
+    for (const ws of this.ctx.getWebSockets()) this.push(ws, { type: 'access' });
     await this.broadcast(device);
   }
 
@@ -364,8 +377,8 @@ export class DeviceSession extends DurableObject<Env> {
 
   private endOf(out: Output, permission: Access) {
     if (permission.owner) return out.endsAt;
-    const { maxDuration, expiresAt } = permission.grant;
-    return Math.min(out.endsAt, out.startedAt + maxDuration * 1000, expiresAt ? Date.parse(expiresAt) : NEVER);
+    const { expiresAt } = permission.grant;
+    return Math.min(out.endsAt, out.startedAt + longestMs(permission.grant), expiresAt ? Date.parse(expiresAt) : NEVER);
   }
 
   /** Ends `out` from inside the chain: time is up, access ended, the finger went silent, or a pulse failed. */

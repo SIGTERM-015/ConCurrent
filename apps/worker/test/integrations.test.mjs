@@ -205,3 +205,25 @@ it('describes the webhook routes in OpenAPI', async () => {
     '/api/v1/devices/{deviceId}/webhooks/{webhookId}/secret',
   ]);
 });
+
+it('a key for a program works over MCP within its grant, opens nothing as a link, and ends when revoked', async () => {
+  const f = await fixture();
+  const grant = { ...closed, vibrate: true, maxIntensity: 30, maxDuration: 5 };
+  const { id } = await json(f.device + '/invitations', owner, 'POST', { kind: 'key', name: 'Asistente', grant }, 201);
+  const rpc = (name, args) =>
+    mf.dispatchFetch(origin + '/mcp', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer cg_' + id, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    });
+  const listed = await (await rpc('list_devices', {})).json();
+  expect(listed.result.structuredContent.devices).toMatchObject([{ id: f.deviceId }]);
+  const sent = await (await rpc('send_command', { deviceId: f.deviceId, mode: 'vibrate', intensity: 90, durationMs: 1000 })).json();
+  expect(sent.result.structuredContent).toMatchObject({ requestedLevel: 30 });
+  const refused = await (await rpc('send_command', { deviceId: f.deviceId, mode: 'shock', intensity: 5, durationMs: 1000 })).json();
+  expect(refused.result.isError).toBe(true);
+  expect((await mf.dispatchFetch(origin + '/api/v1/invitations/' + id)).status).toBe(404);
+  expect((await w.call('/invitations/' + id + '/accept', token('someone'), 'POST')).status).toBe(404);
+  expect((await w.call('/spaces/' + f.spaceId + '/invitations/' + id, owner, 'DELETE')).status).toBe(204);
+  expect((await rpc('list_devices', {})).status).toBe(401);
+});

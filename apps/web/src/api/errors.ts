@@ -14,6 +14,7 @@ const CODES: Record<string, string> = {
   cooldown: 'Hay que esperar un poco entre toque y toque.',
   mode_denied: 'No tienes permiso para este modo.',
   expired: 'Tu permiso ha caducado.',
+  paused: 'Está en pausa.',
   outside_schedule: 'Ahora mismo está fuera del horario acordado.',
   view_required: 'No tienes permiso para ver este aparato.',
   device_not_found: 'Este aparato ya no está disponible para ti.',

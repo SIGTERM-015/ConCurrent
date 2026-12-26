@@ -1,4 +1,4 @@
-import type { DeviceKeyCreated, DeviceKeyShot } from '@concurrent/core';
+import { longestMs, type DeviceKeyCreated, type DeviceKeyShot } from '@concurrent/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
@@ -26,7 +26,7 @@ export function returnIntent({ widget, state }: WidgetRequest, server: string, d
 
 const MIN_MS = 300;
 const MAX_MS = 15_000;
-const longest = ({ owner, grant }: Device) => (owner ? MAX_MS : Math.min(MAX_MS, Math.floor(grant.maxDuration * 10) * 100));
+const longest = ({ owner, grant }: Device) => (owner ? MAX_MS : Math.min(MAX_MS, Math.floor(longestMs(grant) / 100) * 100));
 const modesOf = (device: Device) => (longest(device) < MIN_MS ? [] : allowedModes(device));
 
 /** One page, opened by the Android app: what the button of this widget sends. */

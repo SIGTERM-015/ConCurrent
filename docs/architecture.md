@@ -10,13 +10,14 @@ The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBL
 | --- | --- |
 | `view` | Read device state and request an emergency stop |
 | `vibrate`, `sound`, `shock` | Granted output modes. Every mode starts off for an invited member or guest. The owner has all three on their own device |
-| `maxIntensity`, `maxDuration` | Maximum intensity (0 to 100) and total duration (seconds) |
+| `maxIntensity`, `maxDuration` | Maximum intensity (0 to 100) and total duration (seconds, or `null` for no limit; `0` lets nothing through) |
 | `cooldown` | Minimum seconds between the end of one output and the next command |
 | `schedule` | Weekly UTC time windows for output |
 | `games`, `webhooks` | `games` is checked by the web client's mini-games screen; `webhooks` is reserved in the grant schema |
 | `expiresAt` | End of access |
+| `paused` | Held back by the owner. Nothing can be sent, and the rest of the grant stays as it was |
 
-Invitation modes default to off. The Worker checks grants before every command and rechecks access while a hold is active. Removing a member, reducing a grant, or revoking a guest invitation stops any output that actor is running and closes their live WebSocket (`4403`). [Worker API](api.md)
+Invitation modes default to off. The Worker checks grants before every command and rechecks access while a hold is active. Removing a member, reducing a grant, or revoking an invitation stops any output that actor is running at once and, when no access is left, closes their live WebSocket (`4403`). The owner can also pause a device for everyone else (`PATCH /devices/:id` with `paused`), which reads as `grant.paused` for them and leaves every stored grant untouched. [Worker API](api.md)
 
 ## Device sessions and pulses
 
