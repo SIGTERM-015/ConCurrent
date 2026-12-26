@@ -27,7 +27,9 @@ export async function startWorld() {
 			return new Response(null, { status: 502 });
 		}
 		const body = request.method === 'GET' ? undefined : await request.text();
-		return fetch(provider.url + url.pathname + url.search, { method: request.method, headers: Object.fromEntries(request.headers), body });
+		// Fetch sets these two itself, and in Node 22 it refuses a request that brings its own length.
+		const { host: _host, 'content-length': _length, ...headers } = Object.fromEntries(request.headers);
+		return fetch(provider.url + url.pathname + url.search, { method: request.method, headers, body });
 	}
 
 	const config = JSON.parse(await readFile(new URL('worker.config.json', output), 'utf8'));
