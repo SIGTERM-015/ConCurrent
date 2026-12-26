@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ConCurrent</string>
+    <string name="widget_label">ConCurrent</string>
+    <string name="widget_description">Muestra el estado de un dispositivo, permite pararlo y enviar un pulso fijo desde la pantalla de inicio.</string>
+
+    <string name="state_idle">En reposo</string>
+    <string name="state_running">En marcha · %1$d %%</string>
+    <string name="state_offline">Sin conexión</string>
+    <string name="state_stopped">Parado</string>
+    <string name="state_unconfirmed">No confirmado</string>
+    <string name="state_sent">Enviado</string>
+    <string name="state_unconfigured">Toca para configurar</string>
+    <string name="state_revoked">Clave revocada o sin acceso</string>
+    <string name="state_updated_at">Actualizado %1$s</string>
+    <string name="state_never_updated">Sin actualizar</string>
+
+    <string name="mode_vibrate">Vibración</string>
+    <string name="mode_sound">Sonido</string>
+    <string name="mode_shock">Electro</string>
+
+    <string name="refused_mode_denied">Modo denegado</string>
+    <string name="refused_cooldown">En espera</string>
+    <string name="refused_outside_schedule">Fuera de horario</string>
+    <string name="refused_expired">Permiso caducado</string>
+    <string name="refused_busy">Dispositivo ocupado</string>
+    <string name="refused_shot_mismatch">Pulso no permitido</string>
+    <string name="refused_device_not_found">Sin acceso</string>
+    <string name="refused_unauthorized">Clave revocada</string>
+    <string name="refused_send_failed">Envío fallido</string>
+    <string name="refused_generic">Rechazado</string>
+
+    <string name="button_stop">Parar</string>
+    <string name="button_stopping">Parando…</string>
+    <string name="button_sending">Enviando…</string>
+
+    <string name="no_browser_error">No se encontró ningún navegador compatible para abrir ConCurrent.</string>
+    <string name="icon_fingerprint_desc">Marca de ConCurrent</string>
+</resources>

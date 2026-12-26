@@ -1,0 +1,146 @@
+import java.io.File
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val concurrentHost = providers.gradleProperty("concurrentHost")
+    .orElse("concurrent.sigterm.vodka")
+    .get()
+    .trim()
+    .removePrefix("https://")
+    .removePrefix("http://")
+    .trimEnd('/')
+
+require(concurrentHost.isNotEmpty() && !concurrentHost.contains('/')) {
+    "concurrentHost must be a bare host name, got '$concurrentHost'"
+}
+
+val appVersionName = providers.gradleProperty("concurrentVersionName")
+    .orElse("0.0.0-dev")
+    .get()
+val appVersionCode = providers.gradleProperty("concurrentVersionCode")
+    .map { it.toInt() }
+    .orElse(1)
+    .get()
+
+val keystoreFilePath = providers.gradleProperty("androidKeystoreFile")
+    .orElse(providers.environmentVariable("ANDROID_KEYSTORE_FILE"))
+    .orNull
+val keystorePassword = providers.gradleProperty("androidKeystorePassword")
+    .orElse(providers.environmentVariable("ANDROID_KEYSTORE_PASSWORD"))
+    .orNull
+val keyAliasProp = providers.gradleProperty("androidKeyAlias")
+    .orElse(providers.environmentVariable("ANDROID_KEY_ALIAS"))
+    .orNull
+val keyPasswordProp = providers.gradleProperty("androidKeyPassword")
+    .orElse(providers.environmentVariable("ANDROID_KEY_PASSWORD"))
+    .orNull
+
+val hasReleaseSigning = !keystoreFilePath.isNullOrBlank() &&
+    !keystorePassword.isNullOrBlank() &&
+    !keyAliasProp.isNullOrBlank() &&
+    !keyPasswordProp.isNullOrBlank()
+
+android {
+    namespace = "app.concurrent.android"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "app.concurrent.android"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = appVersionCode
+        versionName = appVersionName
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        buildConfigField("String", "CONCURRENT_HOST", "\"$concurrentHost\"")
+        buildConfigField("boolean", "ALLOW_DEBUG_OVERRIDES", "false")
+        manifestPlaceholders["concurrentHost"] = concurrentHost
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = File(keystoreFilePath!!)
+                storePassword = keystorePassword
+                keyAlias = keyAliasProp
+                keyPassword = keyPasswordProp
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            buildConfigField("boolean", "ALLOW_DEBUG_OVERRIDES", "true")
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = false
+        disable += setOf("GradleDependency", "NewerVersionAvailable")
+    }
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.browser)
+    implementation(libs.android.browser.helper)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.glance.appwidget)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.okhttp)
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core.ktx)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.glance.testing)
+    testImplementation(libs.androidx.glance.appwidget.testing)
+
+    androidTestImplementation(libs.androidx.test.core.ktx)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.androidx.uiautomator)
+    androidTestImplementation(libs.okhttp.mockwebserver)
+}

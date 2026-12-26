@@ -1,0 +1,191 @@
+package app.concurrent.android
+
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Environment
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import app.concurrent.android.data.WidgetKeyStore
+import app.concurrent.android.data.WidgetShot
+import app.concurrent.android.widget.DeviceWidgetReceiver
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+@RunWith(AndroidJUnit4::class)
+class WidgetInstrumentedTest {
+    private lateinit var context: Context
+    private lateinit var uiDevice: UiDevice
+    private lateinit var server: MockWebServer
+    private lateinit var store: WidgetKeyStore
+    private val secret = "ck_" + "e".repeat(43)
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        uiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        store = WidgetKeyStore.create(context)
+        store.clearAll()
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        store.clearAll()
+        server.shutdown()
+    }
+
+    private fun saveScreenshot(name: String) {
+        val dir = File(
+            context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.cacheDir,
+            "screenshots",
+        )
+        dir.mkdirs()
+        uiDevice.takeScreenshot(File(dir, "$name.png"))
+    }
+
+    @Test
+    fun launchActivityResolvesAndGuestLinkResolves() {
+        val pm = context.packageManager
+        val launchIntent = pm.getLaunchIntentForPackage(context.packageName)
+        assertNotNull("Launcher intent must resolve", launchIntent)
+        val resolved = pm.resolveActivity(launchIntent!!, 0)
+        assertNotNull(resolved)
+        assertEquals(LauncherActivity::class.java.name, resolved!!.activityInfo.name)
+
+        val guestIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://${BuildConfig.CONCURRENT_HOST}/g/test-token"),
+        ).setPackage(context.packageName)
+        val resolvedGuest = pm.resolveActivity(guestIntent, 0)
+        assertNotNull("Guest link must resolve to LauncherActivity", resolvedGuest)
+        assertEquals(LauncherActivity::class.java.name, resolvedGuest!!.activityInfo.name)
+
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(launchIntent)
+        uiDevice.waitForIdle(2_000)
+        saveScreenshot("launch")
+    }
+
+    @Test
+    fun enrollKeyThroughReturnIntentAndPressPararAndShotInRealWidgetHost() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val host = AppWidgetHost(context, 4242)
+        val appWidgetId = host.allocateAppWidgetId()
+        val appWidgetManager = AppWidgetManager.getInstance(context)
+        val provider = ComponentName(context, DeviceWidgetReceiver::class.java)
+
+        // Grant bind permission on the emulator via shell so we can render the real Glance widget host view.
+        instrumentation.uiAutomation.executeShellCommand(
+            "appwidget grantbind --package ${context.packageName} --user 0",
+        ).close()
+        val bound = appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, provider)
+        assertTrue("AppWidget should bind on emulator", bound)
+        host.startListening()
+
+        try {
+            val baseUrl = server.url("/").toString().trimEnd('/')
+            val nonce = store.beginPendingConfig(appWidgetId)
+
+            // 1) Initial refresh after return intent
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"type":"state","simulated":true,"mode":"vibrate","requestedLevel":20,"acknowledgedLevel":20,"lastAckAt":1000,"stopUnconfirmed":false}""",
+                ),
+            )
+            // 2) Parar button tap
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"type":"state","simulated":true,"mode":null,"requestedLevel":0,"acknowledgedLevel":0,"lastAckAt":2000,"stopUnconfirmed":false}""",
+                ),
+            )
+            // 3) Shot button tap
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"type":"state","simulated":true,"mode":"shock","requestedLevel":30,"acknowledgedLevel":30,"lastAckAt":3000,"stopUnconfirmed":false}""",
+                ),
+            )
+
+            val returnIntent = Intent(Intent.ACTION_VIEW, Uri.parse("concurrent://widget")).apply {
+                setPackage(context.packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra("widget", appWidgetId.toString())
+                putExtra("state", nonce)
+                putExtra("server", baseUrl)
+                putExtra("device", "dev-emu")
+                putExtra("name", "Collar")
+                putExtra("key", secret)
+                putExtra("mode", "shock")
+                putExtra("intensity", 30)
+                putExtra("durationMs", 1000)
+            }
+            context.startActivity(returnIntent)
+
+            val stateReq = server.takeRequest(10, TimeUnit.SECONDS)
+            assertNotNull("Initial GET /state should fire after enrollment", stateReq)
+            assertEquals("GET", stateReq!!.method)
+            assertEquals("/api/v1/devices/dev-emu/state", stateReq.path)
+            assertEquals("Bearer $secret", stateReq.getHeader("Authorization"))
+
+            val saved = store.getForWidget(appWidgetId)
+            assertNotNull(saved)
+            assertEquals(WidgetShot("shock", 30, 1000), saved!!.shot)
+
+            // Mount the real AppWidgetHostView inside the debug-only host activity and tap Parar + Electro.
+            val hostIntent = Intent(context, WidgetTestHostActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            }
+            context.startActivity(hostIntent)
+
+            val stopBtn = uiDevice.wait(Until.findObject(By.text("Parar")), 10_000)
+            assertNotNull("Widget should display Parar button", stopBtn)
+            saveScreenshot("widget")
+
+            stopBtn!!.click()
+            val stopReq = server.takeRequest(10, TimeUnit.SECONDS)
+            assertNotNull("Tapping Parar must send POST /stop", stopReq)
+            assertEquals("POST", stopReq!!.method)
+            assertEquals("/api/v1/devices/dev-emu/stop", stopReq.path)
+            assertEquals("Bearer $secret", stopReq.getHeader("Authorization"))
+
+            val shotBtn = uiDevice.wait(Until.findObject(By.text("Electro 30 % · 1 s")), 10_000)
+            assertNotNull("Widget should display configured shot button", shotBtn)
+            shotBtn!!.click()
+
+            val shotReq = server.takeRequest(10, TimeUnit.SECONDS)
+            assertNotNull("Tapping shot button must send POST /commands", shotReq)
+            assertEquals("POST", shotReq!!.method)
+            assertEquals("/api/v1/devices/dev-emu/commands", shotReq.path)
+            assertEquals("Bearer $secret", shotReq.getHeader("Authorization"))
+            val body = JSONObject(shotReq.body.readUtf8())
+            assertEquals("shock", body.getString("mode"))
+            assertEquals(30, body.getInt("intensity"))
+            assertEquals(1000, body.getInt("durationMs"))
+
+            uiDevice.wait(Until.hasObject(By.text("Enviado")), 5_000)
+            saveScreenshot("widget-sent")
+        } finally {
+            host.stopListening()
+            host.deleteAppWidgetId(appWidgetId)
+        }
+    }
+}
