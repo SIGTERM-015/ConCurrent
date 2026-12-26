@@ -86,8 +86,8 @@ it('scopes guest tokens by device and enforces revocation on HTTP and open socke
   await until(() => s.frames.length > 1);
   expect((await call(path + '/' + inv.id, owner, 'DELETE')).status).toBe(204);
   expect((await call(f.device, as(inv))).status).toBe(401);
-  expect(s.frames.at(-1)).toEqual({ type: 'access' });
   expect(await until(() => s.closed())).toBe(4403);
+  expect(s.frames.at(-1)).toEqual({ type: 'access' });
 });
 
 it('lets several people in with one public link that does not end, one at a time on the device', async () => {

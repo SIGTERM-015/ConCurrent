@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { sleep, startWorker, token, until } from './worker.mjs';
 
 // These run the built Worker in its real runtime, with real timers and a provider that can be slow or refuse.
@@ -8,6 +8,8 @@ beforeAll(async () => {
 });
 afterAll(() => w?.dispose());
 beforeEach(() => w.provider.reset());
+// The stop of a test must not arrive in the next one.
+afterEach(() => until(() => [undefined, 'stop'].includes(w.provider.modes().at(-1))));
 
 const grant = {
   view: true,
@@ -134,7 +136,7 @@ it('pauses everyone at once, keeps what they may do, and never the owner', async
   await until(() => s.errors().includes('paused'));
   expect(stops()[0].at - asked).toBeLessThan(500);
   s.lift();
-  expect(s.frames.some((frame) => frame.type === 'access')).toBe(true);
+  await until(() => s.frames.some((frame) => frame.type === 'access'));
   expect(s.closed()).toBeUndefined();
   const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
   expect(await w.json(f.device + '/commands', jwt, 'POST', shot, 403)).toEqual({ error: 'paused' });
@@ -178,8 +180,7 @@ it('lets a hold go on when the grant has no time limit, and not at all when it i
   const s = await w.live(f, jwt);
   s.hold(20);
   await until(() => outputs().length >= 4, 7000);
-  // The stop of the test before may still arrive first.
-  expect(w.provider.modes().slice(-4)).toEqual(Array(4).fill('vibrate'));
+  expect(stops()).toEqual([]);
   s.lift();
   await w.json(f.device + '/grants/free', w.owner, 'PUT', { ...grant, maxDuration: 0 });
   const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
