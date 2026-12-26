@@ -1,8 +1,9 @@
 import type { Account, DeviceDriver, DriverDependencies, DriverKind, PulseTiming } from '@concurrent/core';
 import { listOpenShockShockers, OPENSHOCK_TIMING, OpenShockDriver } from './openshock.ts';
-import { listPiShockShockers, PISHOCK_TIMING, PiShockDriver } from './pishock.ts';
+import { listPiShockShockers, PISHOCK_LIVE_TIMING, PiShockDriver } from './pishock.ts';
 
-export const timingFor = (kind: DriverKind): PulseTiming => (kind === 'pishock' ? PISHOCK_TIMING : OPENSHOCK_TIMING);
+/** The pace of a provider at its best. */
+export const timingFor = (kind: DriverKind): PulseTiming => (kind === 'pishock' ? PISHOCK_LIVE_TIMING : OPENSHOCK_TIMING);
 
 /** Throws when `remoteId` does not belong to that provider. */
 export const createDriver = (account: Account, remoteId: string, deps?: DriverDependencies): DeviceDriver =>

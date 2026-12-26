@@ -40,8 +40,9 @@ describe('OpenShock', () => {
     expect(server.requests).toHaveLength(0);
   });
 
-  it('leaves at least half of the 120 requests per minute for stops', () => {
+  it('leaves room for stops in the 120 requests per minute', () => {
     expect(60_000 / timingFor('openshock').renewMs).toBeLessThanOrEqual(60);
+    expect(60_000 / timingFor('openshock').changeMs).toBeLessThanOrEqual(100);
   });
 
   it.each([

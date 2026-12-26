@@ -10,15 +10,26 @@ import type {
   PulseTiming,
   ShockerOption,
 } from '@concurrent/core';
+import { Broker } from './broker.ts';
 import { ProviderHttp } from './http.ts';
 
 export const PISHOCK_BASE_URL = 'https://api.pishock.com';
+export const PISHOCK_BROKER_URL = 'https://broker.pishock.com/v2';
 /** The API accepts 16 to 15000 ms per command. */
-export const PISHOCK_TIMING: PulseTiming = { minMs: 16, pulseMs: 1000, renewMs: 1000 };
+export const PISHOCK_TIMING: PulseTiming = { minMs: 16, pulseMs: 1000, renewMs: 1000, changeMs: 500 };
+/** Through the broker a command replaces the one before it, so pulses overlap a little and leave no gaps. */
+export const PISHOCK_LIVE_TIMING: PulseTiming = { ...PISHOCK_TIMING, renewMs: 800, changeMs: 80 };
+/** A hub may ignore anything shorter that comes through the broker. */
+const BROKER_MIN_MS = 100;
+/** How often to try a broker that is down again, and to read the limits set in PiShock again. */
+const LOOK_MS = 30_000;
+/** A stop that the broker has not answered by now also goes over HTTP. */
+const STOP_ANSWER_MS = 250;
 const MAX_MS = 15_000;
 
 type PiShockAccount = Extract<Account, { kind: 'pishock' }>;
 const OPERATION: Record<DriverMode, 0 | 1 | 2> = { shock: 0, vibrate: 1, sound: 2 };
+const LETTER: Record<DriverMode, 's' | 'v' | 'b'> = { shock: 's', vibrate: 'v', sound: 'b' };
 const TEXTS = {
   405: 'share does not allow this mode',
   406: 'hub needs V3 firmware',
@@ -41,6 +52,23 @@ const Shared = z.array(
   }),
 );
 
+const limits = {
+  IsV3: z.boolean(),
+  Paused: z.boolean().default(false),
+  CanShock: z.boolean().default(true),
+  CanVibrate: z.boolean().default(true),
+  CanBeep: z.boolean().default(true),
+  MaxIntensity: z.int().default(100),
+  MaxDuration: z.int().default(MAX_MS),
+};
+const OwnedRoute = z.array(z.object({ ShockerId: z.int(), HubId: z.int(), ...limits }));
+const SharedRoute = z.array(
+  z.object({ ShareCode: z.string(), Id: z.int(), ClientId: z.int(), SharePaused: z.boolean(), Locked: z.boolean(), ...limits }),
+);
+const AccountInfo = z.object({ UserId: z.int() });
+/** Where the broker finds a shocker, and which commands it may carry there. */
+type Route = { target: string; id: number; log: object; allows(command: DriverCommand, durationMs: number): boolean };
+
 const http = (account: PiShockAccount, deps: DriverDependencies) =>
   new ProviderHttp(
     'PiShock',
@@ -53,15 +81,76 @@ const http = (account: PiShockAccount, deps: DriverDependencies) =>
 
 export class PiShockDriver implements DeviceDriver {
   readonly kind = 'pishock' as const;
-  readonly timing = PISHOCK_TIMING;
   readonly #http: ProviderHttp;
   readonly #path: string;
+  readonly #brokerUrl: string;
+  #live: { broker: Broker; route: Route } | null = null;
+  #opening: Promise<void> | null = null;
+  #nextLookAt = 0;
+  /** The last command asked for, stops included. */
+  #latest = 0;
 
-  constructor(account: PiShockAccount, remoteId: string, deps: DriverDependencies = {}) {
+  constructor(account: PiShockAccount, private readonly remoteId: string, deps: DriverDependencies = {}) {
     const [type, id] = remoteId.split(':');
     if (!id || (type !== 'shocker' && type !== 'share')) throw new Error('Invalid PiShock remote id');
     this.#http = http(account, deps);
     this.#path = `/Shockers/${type === 'share' ? 'OperateByShare' : 'OperateById'}/${encodeURIComponent(id)}`;
+    // Another address for the API moves the broker too, so that a test or a local server never reaches the real one.
+    const url = deps.baseUrl === undefined ? PISHOCK_BROKER_URL : `${deps.baseUrl.replace(/\/+$/, '')}/v2`;
+    this.#brokerUrl = `${url}?${new URLSearchParams({ Username: account.username, ApiKey: account.apiKey })}`;
+  }
+
+  get timing(): PulseTiming {
+    return this.#live?.broker.open ? PISHOCK_LIVE_TIMING : PISHOCK_TIMING;
+  }
+
+  /** Commands do not wait for this. They go over HTTP until the broker is ready. */
+  #prepare() {
+    if (this.#opening || Date.now() < this.#nextLookAt) return;
+    this.#nextLookAt = Date.now() + LOOK_MS;
+    this.#opening = (async () => {
+      const route = await this.#findRoute();
+      const current = this.#live?.broker.open ? this.#live.broker : null;
+      if (!route) current?.close();
+      const broker = route && (current ?? (await Broker.connect(this.#http.fetch, this.#brokerUrl)));
+      this.#live = broker && { broker, route };
+      this.#opening = null;
+    })();
+  }
+
+  async #findRoute(): Promise<Route | null> {
+    const [type, id = ''] = this.remoteId.split(':');
+    const [user, found] = await Promise.all([
+      this.#http.get('/Account', (json) => AccountInfo.parse(json).UserId),
+      type === 'share'
+        ? this.#http.get('/Share/GetShared', (json) => {
+            const share = SharedRoute.parse(json).find((s) => s.ShareCode === id);
+            return share && { ...share, target: `c${share.ClientId}-sops-${id}`, Paused: share.Paused || share.SharePaused || share.Locked };
+          })
+        : this.#http.get('/Shockers', (json) => {
+            const own = OwnedRoute.parse(json).find((s) => s.ShockerId === Number(id));
+            return own && { ...own, target: `c${own.HubId}-ops`, Id: own.ShockerId };
+          }),
+    ]);
+    if (!user.ok || !found.ok || !found.data) return null;
+    const shocker = found.data;
+    const can = { shock: shocker.CanShock, vibrate: shocker.CanVibrate, sound: shocker.CanBeep };
+    // The unit is not documented. No limit is under 16 ms, so a number that low means seconds.
+    const maxMs = shocker.MaxDuration < PISHOCK_TIMING.minMs ? shocker.MaxDuration * 1000 : shocker.MaxDuration;
+    return {
+      target: shocker.target,
+      id: shocker.Id,
+      log: { u: user.data, ty: type === 'share' ? 'sc' : 'api', w: false, h: false, o: 'ConCurrent' },
+      allows: ({ mode, intensity }, durationMs) =>
+        shocker.IsV3 && !shocker.Paused && can[mode] && intensity <= shocker.MaxIntensity && durationMs <= maxMs,
+    };
+  }
+
+  /** `r` makes the hub replace what it is doing. */
+  async #publish(m: 's' | 'v' | 'b' | 'e', i: number, d: number): Promise<boolean> {
+    if (!this.#live) return false;
+    const { broker, route } = this.#live;
+    return broker.publish(route.target, { id: route.id, m, i, d, r: true, l: route.log });
   }
 
   #operate(Operation: 0 | 1 | 2, Intensity: number, Duration: number): Promise<DriverResult> {
@@ -76,16 +165,37 @@ export class PiShockDriver implements DeviceDriver {
 
   async send(command: DriverCommand): Promise<DriverResult> {
     const duration = Math.min(Math.floor(command.durationMs), MAX_MS);
-    if (duration < this.timing.minMs) return { ok: false, error: `PiShock needs at least ${this.timing.minMs} ms` };
-    return this.#operate(OPERATION[command.mode], command.intensity, duration);
+    if (duration < PISHOCK_TIMING.minMs) return { ok: false, error: `PiShock needs at least ${PISHOCK_TIMING.minMs} ms` };
+    const turn = ++this.#latest;
+    // The broker does not report the limits set in PiShock. HTTP refuses such a command and says why.
+    const refused = this.#live !== null && !this.#live.route.allows(command, duration);
+    if (!refused && duration >= BROKER_MIN_MS && (await this.#publish(LETTER[command.mode], command.intensity, duration))) {
+      this.#prepare();
+      return { ok: true };
+    }
+    if (turn !== this.#latest) return { ok: false, error: 'PiShock was told to stop' };
+    const operated = this.#operate(OPERATION[command.mode], command.intensity, duration);
+    this.#prepare();
+    const result = await operated;
+    // The limits known here are old. The next connection reads them again.
+    if (refused && result.ok) this.#live?.broker.close();
+    return result;
   }
 
   /**
-   * The HTTP API has no stop. This is the closest request it accepts, and nobody documents that it cuts a
-   * running pulse. What bounds the output is that pulses are short and stop being renewed.
+   * The broker has a command that ends an output. The HTTP API has not: a vibration at 0 is the closest it accepts,
+   * and nobody documents that it cuts a running pulse. What bounds the output is that pulses are short.
    */
   async stop(): Promise<DriverResult> {
-    const result = await this.#operate(OPERATION.vibrate, 0, this.timing.minMs);
+    const turn = ++this.#latest;
+    const ended = this.#publish('e', 0, 0);
+    const late = new Promise<false>((resolve) => setTimeout(() => resolve(false), STOP_ANSWER_MS));
+    if (await Promise.race([ended, late])) return { ok: true };
+    const operated = this.#operate(OPERATION.vibrate, 0, PISHOCK_TIMING.minMs);
+    this.#prepare();
+    void this.#opening?.then(() => (turn === this.#latest ? this.#publish('e', 0, 0) : false));
+    const result = await operated;
+    if (!result.ok && (await ended)) return { ok: true };
     if (!result.ok && result.error.includes('HTTP 405'))
       return { ok: false, error: 'PiShock share must allow vibration, because stopping uses it (HTTP 405)' };
     return result;

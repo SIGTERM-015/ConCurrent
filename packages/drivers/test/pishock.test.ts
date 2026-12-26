@@ -13,7 +13,7 @@ describe('PiShock', () => {
     const server = createFakeServer(sent);
     const driver = createDriver(account, 'shocker:1001', server);
     expect(await driver.send({ mode: 'shock', intensity: 45, durationMs: 1000 })).toEqual({ ok: true });
-    expect(server.requests).toHaveLength(1);
+    expect(server.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
     expect(server.requests[0]).toMatchObject({
       method: 'POST',
       url: 'https://api.pishock.com/Shockers/OperateById/1001',
@@ -44,7 +44,7 @@ describe('PiShock', () => {
       ok: false,
       error: 'PiShock needs at least 16 ms',
     });
-    expect(server.requests).toHaveLength(1);
+    expect(server.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
   });
 
   it('stops with the shortest vibration at zero, never a shock', async () => {
