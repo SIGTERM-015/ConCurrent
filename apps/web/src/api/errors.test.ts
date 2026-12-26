@@ -10,6 +10,9 @@ describe('what went wrong, in Spanish', () => {
       'Al token de OpenShock le falta el permiso shockers.use.',
     );
     expect(explainReason('PiShock hub needs V3 firmware (HTTP 406)')).toBe('El hub necesita el firmware V3. Actualízalo en PiShock.');
+    expect(explainReason('PiShock share must allow vibration, because stopping uses it (HTTP 405)')).toBe(
+      'El código para compartir de PiShock tiene que permitir la vibración: hace falta para parar.',
+    );
     expect(explainReason('PiShock did not answer')).toBe('PiShock no responde.');
   });
   it('shows a reason it does not know as it came', () => {

@@ -48,7 +48,7 @@ export function toDevice(view: DeviceView): Device {
 }
 
 export function allowedModes({ grant, owner }: Pick<DeviceView, 'grant' | 'owner'>): Mode[] {
-  return (['vibrate', 'sound', 'shock'] as const).filter((mode) => owner || grant[mode]);
+  return (['vibrate', 'sound', 'shock'] as const).filter((mode) => owner || (grant[mode] && grant.maxIntensity > 0));
 }
 
 /** Electro is never a default: whoever wants it has to pick it. */

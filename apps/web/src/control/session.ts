@@ -175,7 +175,8 @@ export class ControlSession {
     const late = code === 'release_required' || code === 'heartbeat_lost';
     if (!this._state.holding && late) return;
     this.release();
-    this.set({ notice: explainCode(code, detail) });
+    // On the live link this only means that the device was linked to another shocker meanwhile.
+    this.set({ notice: code === 'cancelled' ? 'El aparato se ha vuelto a vincular. Toca de nuevo.' : explainCode(code, detail) });
     if (['mode_denied', 'expired', 'device_not_found', 'view_required'].includes(code)) this.onAccessChange();
   }
 

@@ -168,6 +168,20 @@ describe('when the Worker ends a hold', () => {
     expect(session.state.notice).toBe(null);
   });
 
+  it('needs a new touch after a server failure or a relink', () => {
+    for (const [error, notice] of [
+      ['state_unavailable', 'El servidor no ha podido comprobar el estado y ha parado. Vuelve a tocar.'],
+      ['cancelled', 'El aparato se ha vuelto a vincular. Toca de nuevo.'],
+    ] as const) {
+      const { session, sent, links } = setup();
+      session.press(1);
+      links[0]!.onFrame({ type: 'error', error });
+      expect(session.state).toMatchObject({ holding: false, notice });
+      vi.advanceTimersByTime(2000);
+      expect(levels(sent)).toEqual([20, 'release']);
+    }
+  });
+
   it('shows the reason of the provider', () => {
     const { session, links } = setup();
     session.press(1);

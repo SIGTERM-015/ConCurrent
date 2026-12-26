@@ -1,6 +1,6 @@
 import type { DeviceView, Grant, LiveFrame } from '@concurrent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, defaultMode, HttpClient, loadConfig, tokenLifeMs, toDevice } from './client';
+import { allowedModes, ApiError, defaultMode, HttpClient, loadConfig, tokenLifeMs, toDevice } from './client';
 import { explain } from './errors';
 
 const grant: Grant = {
@@ -123,6 +123,10 @@ describe('devices', () => {
   it('gives the owner the whole range and everyone else their cap', () => {
     expect(toDevice({ ...view, owner: true })).toMatchObject({ cap: 100, start: 20 });
     expect(toDevice({ ...view, grant: { ...grant, maxIntensity: 12 } })).toMatchObject({ cap: 12, start: 12 });
+  });
+  it('counts a cap of 0 as no permission, like the Worker', () => {
+    expect(allowedModes({ owner: false, grant: { ...grant, maxIntensity: 0 } })).toEqual([]);
+    expect(allowedModes({ owner: false, grant })).toEqual(['vibrate', 'shock']);
   });
   it('never picks Electro by itself', () => {
     expect(defaultMode({ owner: true, grant })).toBe('vibrate');
