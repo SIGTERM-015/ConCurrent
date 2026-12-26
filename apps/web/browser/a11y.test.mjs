@@ -1,0 +1,82 @@
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { expect, it } from 'vitest';
+import { DESKTOP, PHONE, w, open, linked, shot, until } from './harness.mjs';
+
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+/** What the WCAG 2.2 AA rules and axe's best practices find on the page as it is now, one line each. */
+async function problems(page, where) {
+  await page.evaluate(axe);
+  const found = await page.evaluate(() =>
+    window.axe.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] }).then(({ violations }) =>
+      violations.flatMap((v) => v.nodes.map((n) => `${v.id}: ${n.target.join(' ')} ${n.any[0]?.message ?? n.failureSummary}`)),
+    ),
+  );
+  return found.map((line) => `${where} · ${line}`);
+}
+const grant = { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 40, maxDuration: 5, cooldown: 0, games: true, webhooks: false };
+
+for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]])
+  it(`has no accessibility problem on any screen (${size})`, async () => {
+    const { space, device } = w.seed();
+    w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: grant } });
+    const page = await open(options);
+    await linked(page);
+    const found = await problems(page, 'Control');
+    const visit = async (where, act) => {
+      await act();
+      await page.waitForTimeout(150);
+      found.push(...(await problems(page, where)));
+    };
+    const close = () => page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await visit('Electro', () => button('Electro').click());
+    for (const touch of ['Anillos', 'Toque', 'Azar', 'Ritmo']) await visit(touch, () => button(touch).click());
+    await visit('Cuenta', () => button('Tu cuenta').click());
+    await close();
+    await visit('Gente', () => button('Gente').click());
+    await visit('Permisos', () => page.getByRole('button', { name: /Vera/ }).first().click());
+    await close();
+    await visit('Invitar', () => page.locator('.between .plain').last().click());
+    await close();
+    await visit('Juegos', () => button('Juegos').click());
+    await visit('Ruleta', () => page.getByRole('button', { name: /Ruleta rusa/ }).click());
+    await visit('Ruleta en juego', () => button('Empezar').click());
+    await close();
+    await visit('Adivina', () => page.getByRole('button', { name: /Adivina/ }).click());
+    await close();
+    await visit('Conexiones', () => button('Conexiones').click());
+    expect(await page.title()).toBe('Conexiones · ConCurrent');
+    await visit('Botón', () => page.goto(w.origin + '/?boton'));
+    const nobody = await open(options, { user: 'leo' });
+    await nobody.getByRole('heading', { level: 1 }).waitFor();
+    found.push(...(await problems(nobody, 'Bienvenida')));
+    const out = await open(options, { user: null });
+    await out.getByRole('heading', { name: 'Entra' }).waitFor();
+    found.push(...(await problems(out, 'Entrar')));
+    expect([...new Set(found)]).toEqual([]);
+  });
+
+it('fits the narrowest screen, which is also a page zoomed to 400 %', async () => {
+  w.seed();
+  const page = await open({ viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+  await linked(page);
+  for (const name of ['Control', 'Gente', 'Juegos', 'Conexiones']) {
+    await page.getByRole('button', { name, exact: true }).click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBeLessThanOrEqual(0);
+  }
+});
+
+it('comes back by itself when the network does', async () => {
+  w.seed();
+  const page = await open(PHONE, { block: 'allow' });
+  await linked(page);
+  await page.evaluate(() => navigator.serviceWorker.ready);
+  await until(() => page.evaluate(() => navigator.serviceWorker.controller !== null));
+  await page.context().setOffline(true);
+  await page.reload();
+  await page.getByText('Sin conexión').first().waitFor();
+  await shot(page, 'sin-conexion-phone');
+  await page.context().setOffline(false);
+  await linked(page);
+});

@@ -4,7 +4,7 @@ import { DemoClient } from './api/demo';
 import { explain } from './api/errors';
 import { demoAuth, guestAuth, invitationIn, type Auth } from './auth';
 import { startClerk } from './auth/clerk';
-import { App, Entry, SignIn } from './App';
+import { App, Entry, Failed, SignIn } from './App';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
 import './styles.css';
@@ -20,7 +20,7 @@ const demo = () => render(<App api={new DemoClient()} auth={demoAuth} />, root);
 
 function fail(error: unknown) {
   console.error(error);
-  render(<Entry title="No puedo abrir la puerta" text={explain(error)} retry={() => void start()} />, root);
+  render(<Failed title="No puedo abrir la puerta" error={error} retry={start} />, root);
 }
 
 /** A public link opens at once. The other kind needs an account, and shows who invites until there is one. */

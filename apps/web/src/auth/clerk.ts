@@ -34,7 +34,10 @@ function loadScript(src: string, publishableKey?: string) {
     script.crossOrigin = 'anonymous';
     if (publishableKey) script.dataset.clerkPublishableKey = publishableKey;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`${src} did not load`));
+    script.onerror = () => {
+      script.remove();
+      reject(new Error(`${src} did not load`));
+    };
     document.head.append(script);
   });
 }

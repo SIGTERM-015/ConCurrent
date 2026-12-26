@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, type ApiClient, type Device } from './api/client';
 import { DemoClient } from './api/demo';
-import { explain } from './api/errors';
+import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { ControlSession, type ControlState } from './control/session';
@@ -177,6 +177,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   // Only the owner manages people, and a guest has no account to connect anything with.
   const pages = PAGES.filter((p) => (p === 'Gente' ? device?.owner : p === 'Conexiones' ? auth.kind !== 'guest' : true));
   const page = pages.includes(asked) ? asked : 'Control';
+  useEffect(() => void (document.title = `${page} · ConCurrent`), [page]);
   const firstTime = auth.kind !== 'guest' && devices?.length === 0;
   const setup = !loadError && draft;
   const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
@@ -240,7 +241,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             text="Pide un enlace nuevo a quien te invitó."
           />
         ) : loadError ? (
-          <Entry title="No puedo cargar tus aparatos" text={explain(loadError)} retry={() => void load()} />
+          <Failed title="No puedo cargar tus aparatos" error={loadError} retry={() => load()} />
         ) : !devices ? (
           <Entry title="Un momento" text="Buscando tus aparatos…" />
         ) : setup ? (
@@ -375,6 +376,36 @@ export function Entry({ title, text, retry, home }: { title: ComponentChildren; 
         </div>
       )}
     </section>
+  );
+}
+
+const RETRY_MS = 5000;
+
+/** Something did not load. Without a network it tries again by itself, as soon as there is one. */
+export function Failed({ title, error, retry }: { title: string; error: unknown; retry: () => Promise<unknown> }) {
+  const waiting = unreachable(error);
+  const latest = useRef(retry);
+  latest.current = retry;
+  const trying = useRef(false);
+  /** One try at a time: a slow one must not meet the next. */
+  const go = () => {
+    if (trying.current) return;
+    trying.current = true;
+    void latest.current().finally(() => (trying.current = false));
+  };
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => document.hidden || go(), RETRY_MS);
+    addEventListener('online', go);
+    return () => {
+      clearInterval(timer);
+      removeEventListener('online', go);
+    };
+  }, [waiting]);
+  return waiting ? (
+    <Entry title="Sin conexión" text="No llego al servidor. Sigo intentándolo y entraré solo." retry={go} />
+  ) : (
+    <Entry title={title} text={explain(error)} retry={go} />
   );
 }
 

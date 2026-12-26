@@ -438,7 +438,7 @@ function Print({ session, state, how, tune }: { session: ControlSession; state: 
           <span class="rings" aria-hidden="true">
             {ringLevels(device.cap).map((level, i, all) => (
               <i key={i} class={state.holding && state.level === level ? 'on' : ''} style={{ inset: `${50 - (50 * (i + 1)) / all.length}%` }}>
-                <b>{level}</b>
+                <b data-level={level} />
               </i>
             ))}
           </span>

@@ -51,4 +51,6 @@ A heart-rate band can drive the print (`control/heart.ts`). The page reads the s
 
 `/?boton` is the same page without the app. It ends in the address `/b/<key>`, where a `POST` sends the fixed shot of the key, or a stop when it has none. It is meant for Apple's Shortcuts, since there is no native iOS app. Other methods get `405`, so a link preview cannot press it.
 
+Without a network the installed app still opens, says so, and loads by itself when the server answers again. Nothing is queued to be sent later. `browser/a11y.test.mjs` runs the WCAG 2.2 AA rules of axe on every main screen, on a phone and on a desktop.
+
 Verification against physical hardware remains planned.

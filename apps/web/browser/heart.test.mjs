@@ -48,8 +48,8 @@ it('sends the level only while the pulse is past the limit, and rests when readi
   await until(() => holds().at(-1).level === 0);
   await beat(150);
   await until(() => holds().at(-1).level === 40);
-  await until(() => holds().at(-1).level === 0 || Date.now() - holds().find((m) => m.level === 40).at > 15000);
-  expect(holds().at(-1).level).toBe(0);
+  // Five seconds without a reading.
+  await expect.poll(() => holds().at(-1).level, { timeout: 8000 }).toBe(0);
   await page.locator('.touch').tap();
   await until(() => last() === 'release');
 });
