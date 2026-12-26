@@ -362,7 +362,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       ws.on('message', (data) => {
         const raw = JSON.parse(data.toString());
         const message = LiveMessageSchema.safeParse(raw);
-        w.messages.push({ at: Date.now(), ...raw });
+        w.messages.push({ at: Date.now(), device, ...raw });
         if (!message.success) return w.violations.push('live: ' + message.error.message);
         if (message.data.type === 'auth') return (s.actor = actorOf(message.data.token)) ?? ws.close(4401);
         if (s.actor.expires <= Date.now()) return ws.close(4401);

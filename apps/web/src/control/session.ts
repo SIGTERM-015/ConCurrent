@@ -54,6 +54,8 @@ export type ControlState = {
 /** What is holding the control: a pointer id, a key, or PLAYING when it goes on by itself. */
 export type Grip = number | string;
 export const PLAYING = 'playing';
+/** The grip of a session that goes along with another one. */
+const LED = 'led';
 type Listener = (state: ControlState) => void;
 
 export class ControlSession {
@@ -74,6 +76,8 @@ export class ControlSession {
   private failures = 0;
   private upAt = 0;
   private stops = 0;
+  /** Devices that do what this one does, each on its own link and up to its own cap. */
+  private others: readonly ControlSession[] = [];
 
   constructor(
     private readonly api: ApiClient,
@@ -122,6 +126,12 @@ export class ControlSession {
     this.target = clampLevel(this.device.start, this.device.cap);
     this.set({ mode, notice: null, ...(this.frozen() ? {} : { level: this.target }) });
     return true;
+  }
+
+  /** From the next touch on, these go along. One that is refused or cut stays out until then, and the rest go on. */
+  lead(others: readonly ControlSession[]) {
+    for (const other of this.others) if (!others.includes(other)) other.release(LED);
+    this.others = others;
   }
 
   // Link
@@ -250,6 +260,7 @@ export class ControlSession {
     this.buzz(11);
     this.sendHold();
     this.watch(STALE_MS);
+    for (const other of this.others) if (other.state.mode === mode || other.selectMode(mode)) other.press(LED, level);
     return true;
   }
 
@@ -274,6 +285,7 @@ export class ControlSession {
     const next = clampLevel(level, this.device.cap);
     if (next === this._state.level) return;
     this.set({ level: next, atCap: this.walled(next) });
+    for (const other of this.others) if (other.heldBy(LED)) other.follow(next);
     this.scheduleHold(Math.max(0, this.lastHoldAt + LEVEL_GAP_MS - Date.now()));
   }
 
@@ -303,6 +315,7 @@ export class ControlSession {
     clearTimeout(this.playEnd);
     this.buzz(0);
     this.set({ holding: false, atCap: false });
+    for (const other of this.others) other.release(LED);
   }
 
   private walled(level: number) {

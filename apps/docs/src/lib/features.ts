@@ -25,7 +25,7 @@ export const FEATURES: Feature[] = [
 	},
 	{
 		name: 'Remote control',
-		summary: 'One-thumb hold control of vibrate, sound and shock, with presets, live WebSocket state and emergency stop.',
+		summary: 'One-thumb hold control of vibrate, sound and shock, with rhythms, live WebSocket state and several devices at once.',
 		status: 'built',
 		page: 'concepts',
 	},
@@ -56,7 +56,7 @@ export const FEATURES: Feature[] = [
 	},
 	{
 		name: 'Web app and widgets',
-		summary: 'Installable Spanish PWA is built; native home-screen widgets for Android and iOS remain planned.',
+		summary: 'Installable Spanish PWA is built; so is the Android home-screen widget. An iOS widget remains planned.',
 		status: 'partial',
 		page: 'android-widgets',
 	},
