@@ -21,7 +21,7 @@ No file in the repository holds a version. The workflow stamps it into the bundl
 
 ## What a release contains
 
-`concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), plus `SHA256SUMS` and a build provenance attestation.
+`concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), `concurrent-<version>.apk` (the signed Android APK, when the `ANDROID_KEYSTORE_*` secrets are configured; see [Android](android.md)), plus `SHA256SUMS` and build provenance attestations.
 
 Verify and deploy a release tarball:
 
@@ -52,7 +52,7 @@ Nothing to do. To publish one now:
 gh workflow run release --ref main -f channel=nightly
 ```
 
-It publishes nothing when `ci-ok` has not passed on the head of `main` or when nothing shipped (`apps/worker`, `apps/web`, `packages/*`, root workspace manifests—excluding tests and Markdown docs) changed since the last nightly. To pull a bad nightly, delete its release and tag:
+It publishes nothing when `ci-ok` has not passed on the head of `main` or when nothing shipped (`apps/worker`, `apps/web`, `apps/android`, `packages/*`, root workspace manifests—excluding tests and Markdown docs) changed since the last nightly. To pull a bad nightly, delete its release and tag:
 
 ```sh
 gh release delete v0.3.0-nightly.20261126.57 --cleanup-tag --yes
