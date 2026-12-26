@@ -44,6 +44,13 @@ val hasReleaseSigning = !keystoreFilePath.isNullOrBlank() &&
     !keyAliasProp.isNullOrBlank() &&
     !keyPasswordProp.isNullOrBlank()
 
+// Robolectric would download Android itself in the middle of a test, with no retry. Gradle retries and caches it.
+val robolectricAndroid: Configuration by configurations.creating { isTransitive = false }
+val robolectricJars = tasks.register<Sync>("robolectricJars") {
+    from(robolectricAndroid)
+    into(layout.buildDirectory.dir("robolectric"))
+}
+
 android {
     namespace = "app.concurrent.android"
     compileSdk = 36
@@ -107,6 +114,11 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            all {
+                it.dependsOn(robolectricJars)
+                it.systemProperty("robolectric.offline", "true")
+                it.systemProperty("robolectric.dependency.dir", robolectricJars.get().destinationDir.path)
+            }
         }
     }
 
@@ -131,6 +143,7 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
+    robolectricAndroid(libs.robolectric.android)
     testImplementation(libs.androidx.test.core.ktx)
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
