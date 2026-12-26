@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { createVerifier } from './auth';
 
 const issuer = 'https://identity.test';
-const env = { CLERK_PUBLISHABLE_KEY: 'pk_test_' + btoa('identity.test$'), GUEST_TOKEN_SECRET: 'x'.repeat(32) };
+const env = { CLERK_PUBLISHABLE_KEY: 'pk_test_' + btoa('identity.test$') };
 const encode = (value: string | ArrayBuffer) =>
   Buffer.from(typeof value === 'string' ? value : new Uint8Array(value)).toString('base64url');
 

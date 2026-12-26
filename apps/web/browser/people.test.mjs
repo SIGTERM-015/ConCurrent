@@ -31,11 +31,11 @@ it('cannot open, and so cannot save, a grant that did not load', async () => {
   expect(await page.locator('.side .row').count()).toBe(0);
 });
 
-it('invites for a while with everything off, and the guest opens the link and sees only what is theirs', async () => {
+it('makes a public link with everything off, and whoever opens it gets in without an account and sees only what is theirs', async () => {
   w.seed();
   const page = await open(PHONE, { path: '/#/gente' });
   await page.getByRole('button', { name: '+ Invitar' }).tap();
-  await page.getByRole('button', { name: 'Por un rato' }).tap();
+  await page.getByRole('button', { name: 'Enlace público' }).tap();
   for (const mode of ['Vibración', 'Sonido', 'Electro']) expect(await page.getByLabel(mode).isChecked()).toBe(false);
   await page.getByText('Solo mirar.').waitFor();
   await page.getByLabel('Vibración').check();
@@ -44,10 +44,15 @@ it('invites for a while with everything off, and the guest opens the link and se
   await page.getByRole('button', { name: 'Crear enlace' }).tap();
   const url = await page.getByLabel('Enlace de invitación').inputValue();
   await shot(page, 'invitar-enlace-phone');
-  expect(url.length).toBeGreaterThan(573);
+  await page.getByText('Funciona hasta que lo anules, sin cuenta.').waitFor();
+  expect(await page.locator('.code').innerText()).toBe([...w.invitations.keys()][0]);
   expect([...w.invitations.values()][0].grant).toMatchObject({ vibrate: true, sound: false, shock: false, maxIntensity: 30, games: false });
 
-  const guest = await open(PHONE, { user: null, path: new URL(url).pathname });
+  const guest = await open(PHONE, { user: null });
+  await guest.getByText('Tengo un código de invitación').tap();
+  await shot(guest, 'entrar-codigo-phone');
+  await guest.getByLabel('Código de invitación').fill(url.split('/g/')[1]);
+  await guest.getByRole('button', { name: 'Usar código' }).tap();
   await linked(guest);
   await guest.getByText('Con Ada').waitFor();
   expect(await guest.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Juegos']);
@@ -61,6 +66,10 @@ it('invites for a while with everything off, and the guest opens the link and se
   await shot(guest, 'invitado-tope-phone');
   await touch.up(1);
 
+  await page.getByRole('button', { name: 'Cerrar' }).tap();
+  await page.getByText('Vibración, hasta 30 % · Sin caducidad').waitFor();
+  await shot(page, 'enlace-publico-phone');
+  await page.getByRole('button', { name: /^Enlace público/ }).tap();
   await page.getByRole('button', { name: 'Anular' }).tap();
   await page.getByText('Anular el enlace').waitFor();
   await page.waitForTimeout(100);
@@ -113,7 +122,7 @@ it('invites someone without a device for good: who invites, sign in, and straigh
   const leo = await open(PHONE, { user: 'leo', path });
   await leo.getByText('Este enlace ya se usó').waitFor();
   await leo.getByRole('link', { name: 'Ir a ConCurrent' }).tap();
-  await leo.getByText('¿Por dónde empiezas?').waitFor();
+  await leo.getByText('Ya estás dentro').waitFor();
 
   await page.reload();
   await page.getByRole('button', { name: /^Vera/ }).tap();
@@ -147,18 +156,17 @@ it('keeps the links that were sent, to change what they allow or take them back'
   await late.getByText('Esta invitación terminó').waitFor();
 });
 
-it('someone new pastes the link they were sent, and it has to be one', async () => {
+it('someone new types the code they were sent, or pastes its link', async () => {
   w.seed();
   const owner = await open(PHONE, { path: '/#/gente' });
   const path = await inviteVera(owner);
   const page = await open(PHONE, { user: 'vera' });
-  await page.getByText('Me han invitado').tap();
-  await shot(page, 'pegar-enlace-phone');
-  await page.getByLabel('Enlace de invitación').fill('https://example.com/');
-  await page.getByRole('button', { name: 'Entrar' }).tap();
-  await page.getByText('Eso no es un enlace de invitación de esta web.').waitFor();
-  await page.getByLabel('Enlace de invitación').fill(w.origin + path);
-  await page.getByRole('button', { name: 'Entrar' }).tap();
+  await shot(page, 'codigo-phone');
+  await page.getByLabel('Código de invitación').fill('https://example.com/');
+  await page.getByRole('button', { name: 'Usar código' }).tap();
+  await page.getByText('Ese código no es válido.').waitFor();
+  await page.getByLabel('Código de invitación').fill(path.slice(3).toLowerCase());
+  await page.getByRole('button', { name: 'Usar código' }).tap();
   await linked(page);
 });
 

@@ -4,9 +4,9 @@ import { PHONE, DESKTOP, w, open, shot, linked } from './harness.mjs';
 for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]]) {
   it(`takes an empty account to its first touch, resuming after every reload (${size})`, async () => {
     const page = await open(options);
-    await page.getByText('¿Por dónde empiezas?').waitFor();
+    await page.getByText('Ya estás dentro').waitFor();
     await shot(page, `0-bienvenida-${size}`);
-    await page.getByRole('button', { name: /^Tengo un aparato/ }).click();
+    await page.getByRole('button', { name: 'Añadir un aparato' }).click();
     const name = page.getByLabel('Nombre del aparato');
     await name.waitFor();
     await shot(page, `1-nombre-${size}`);
@@ -49,7 +49,7 @@ for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]]) {
 
 it('resumes at the link when only the link failed, without making a second device', async () => {
   const page = await open();
-  await page.getByRole('button', { name: /^Tengo un aparato/ }).click();
+  await page.getByRole('button', { name: 'Añadir un aparato' }).click();
   await page.getByLabel('Nombre del aparato').fill('Pulsera');
   await page.getByRole('button', { name: 'Seguir' }).click();
   await page.getByRole('button', { name: /^OpenShock/ }).click();
@@ -93,9 +93,9 @@ it('signs in with Clerk and can sign out before having any device', async () => 
   await out.getByText('Formulario de Clerk').waitFor();
   await shot(out, 'entrar-phone');
   const page = await open(PHONE);
-  await page.getByRole('button', { name: /^Tengo un aparato/ }).tap();
+  await page.getByRole('button', { name: 'Añadir un aparato' }).tap();
   await page.getByRole('button', { name: 'Dejarlo para luego' }).tap();
-  await page.getByText('¿Por dónde empiezas?').waitFor();
+  await page.getByText('Ya estás dentro').waitFor();
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   await page.getByRole('button', { name: 'Cerrar sesión' }).tap();
   await page.getByText('Formulario de Clerk').waitFor();

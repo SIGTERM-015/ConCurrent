@@ -34,6 +34,7 @@ import {
   type DriverKind,
   type DriverMode,
   type Grant,
+  type Invitation,
   type InvitationPreview,
   type InvitationView,
   type LiveFrame,
@@ -65,11 +66,9 @@ export function defaultMode(device: Pick<DeviceView, 'grant' | 'owner'>): Mode |
   return allowedModes(device).find((mode) => mode !== 'shock') ?? null;
 }
 
-export const linkOf = (invitation: Pick<InvitationView, 'token'>) => `${location.origin}/g/${invitation.token}`;
+export const linkOf = ({ id }: Pick<InvitationView, 'id'>) => `${location.origin}/g/${id}`;
 /** Everything about a new invitation but the device, which the route names. */
-export type InvitationInput =
-  | { kind: 'member'; name: string; grant: Grant }
-  | { kind: 'guest'; name?: string; grant: Grant & { expiresAt: string } };
+export type InvitationInput = Omit<Invitation, 'devices'>;
 
 /** Close codes of the live socket that mean something. Anything else is a dropped link. */
 export const CLOSE_EXPIRED = 4401;
@@ -295,7 +294,7 @@ export class HttpClient implements ApiClient {
     const renew = async (current: string) => {
       try {
         const next = await this.token(true);
-        // An invitation has one token for its whole life, so there is nothing to renew.
+        // A public link has one token for its whole life, so there is nothing to renew.
         if (closed || !next || next === current) return;
         socket?.send(JSON.stringify({ type: 'auth', token: next } satisfies LiveMessage));
         renewAfter(next);

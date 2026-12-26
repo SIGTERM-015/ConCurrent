@@ -158,27 +158,27 @@ it('denies a guest send_command without the mode, allows stop, and reads state',
   const f = await fixture();
   const grant = { ...closed, vibrate: true, maxIntensity: 15, maxDuration: 1, expiresAt: new Date(Date.now() + 60000).toISOString() };
   const inv = await json('/spaces/' + f.spaceId + '/invitations', owner, 'POST', { kind: 'guest', devices: [f.deviceId], grant }, 201);
-  expect(await tool(inv.token, 'list_devices', {})).toMatchObject({
+  expect(await tool('cg_' + inv.id, 'list_devices', {})).toMatchObject({
     isError: false,
     structuredContent: { devices: [{ id: f.deviceId, name: 'Test', kind: 'openshock' }] },
   });
-  expect(await tool(inv.token, 'send_command', { deviceId: f.deviceId, mode: 'sound', intensity: 50, durationMs: 1000 })).toEqual({
+  expect(await tool('cg_' + inv.id, 'send_command', { deviceId: f.deviceId, mode: 'sound', intensity: 50, durationMs: 1000 })).toEqual({
     resultType: 'complete',
     content: [{ type: 'text', text: 'mode_denied' }],
     isError: true,
   });
   expect(
-    (await tool(inv.token, 'send_command', { deviceId: f.deviceId, mode: 'vibrate', intensity: 90, durationMs: 5000 }))
+    (await tool('cg_' + inv.id, 'send_command', { deviceId: f.deviceId, mode: 'vibrate', intensity: 90, durationMs: 5000 }))
       .structuredContent,
   ).toMatchObject({ requestedLevel: 15, acknowledgedLevel: 15 });
-  expect((await tool(inv.token, 'get_device_state', { deviceId: f.deviceId })).structuredContent).toMatchObject({
+  expect((await tool('cg_' + inv.id, 'get_device_state', { deviceId: f.deviceId })).structuredContent).toMatchObject({
     requestedLevel: 15,
   });
-  expect((await tool(inv.token, 'stop', { deviceId: f.deviceId })).structuredContent).toMatchObject({
+  expect((await tool('cg_' + inv.id, 'stop', { deviceId: f.deviceId })).structuredContent).toMatchObject({
     requestedLevel: 0,
     acknowledgedLevel: 0,
   });
-  expect(await tool(inv.token, 'set_grant', { deviceId: f.deviceId, userId: 'x', grant: closed })).toMatchObject({
+  expect(await tool('cg_' + inv.id, 'set_grant', { deviceId: f.deviceId, userId: 'x', grant: closed })).toMatchObject({
     isError: true,
     content: [{ type: 'text', text: 'device_not_found' }],
   });

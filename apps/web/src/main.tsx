@@ -22,11 +22,15 @@ function fail(error: unknown) {
   render(<Entry title="No puedo abrir la puerta" text={explain(error)} retry={() => void start()} />, root);
 }
 
-/** A link to accept with an account. Whoever has one gets in at once, and the rest see who invites them first. */
-async function join(auth: Auth, id: string) {
+/** A public link opens at once. The other kind needs an account, and shows who invites until there is one. */
+async function join(code: string) {
   try {
-    if (!auth.signedIn()) return render(<SignIn auth={auth} invitation={await loadInvitation(id)} />, root);
-    const [device] = await new HttpClient(auth.token).acceptInvitation(id);
+    const invitation = await loadInvitation(code);
+    if (invitation.kind === 'guest') return open(guestAuth(code));
+    const auth = await account();
+    if (!auth) return;
+    if (!auth.signedIn()) return render(<SignIn auth={auth} invitation={invitation} />, root);
+    const [device] = await new HttpClient(auth.token).acceptInvitation(code);
     history.replaceState(null, '', '/');
     open(auth, device);
   } catch (error) {
@@ -40,26 +44,30 @@ const REFUSED: Record<string, string> = {
   own_invitation: 'Esta invitación es tuya',
 };
 
-async function start() {
-  const link = invitationIn(location.pathname);
-  if (link?.kind === 'guest') return open(guestAuth(link.token));
-  if (new URLSearchParams(location.search).has('demo')) return demo();
+/** Clerk, ready to use. Null when there is none, which is already on the screen. */
+async function account(): Promise<Auth | null> {
   let config;
   try {
     config = await loadConfig();
   } catch (error) {
     // `vite dev` with no Worker behind it. A deployment never falls back to the demo by itself.
-    if (import.meta.env.DEV) return demo();
-    return fail(error);
+    if (!import.meta.env.DEV) throw error;
+    demo();
+    return null;
   }
+  if (config.clerkPublishableKey) return startClerk(config.clerkPublishableKey);
+  render(<Entry title="Falta un paso" text="Este ConCurrent todavía no tiene configurado el acceso con Clerk." />, root);
+  return null;
+}
+
+async function start() {
+  const code = invitationIn(location.pathname);
+  if (code) return join(code);
+  if (new URLSearchParams(location.search).has('demo')) return demo();
   try {
-    const { clerkPublishableKey } = config;
-    if (!clerkPublishableKey)
-      return render(<Entry title="Falta un paso" text="Este ConCurrent todavía no tiene configurado el acceso con Clerk." />, root);
-    const auth = await startClerk(clerkPublishableKey);
-    if (link) await join(auth, link.id);
-    else if (auth.signedIn()) open(auth);
-    else render(<SignIn auth={auth} />, root);
+    const auth = await account();
+    if (auth?.signedIn()) open(auth);
+    else if (auth) render(<SignIn auth={auth} />, root);
   } catch (error) {
     fail(error);
   }

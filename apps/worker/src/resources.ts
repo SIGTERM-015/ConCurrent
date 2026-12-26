@@ -4,6 +4,8 @@ import {
   ConnectionInputSchema,
   DeviceLinkSchema,
   GrantSchema,
+  CODE_ALPHABET,
+  invitationCode,
   InvitationSchema,
   type ConnectionView,
   type Device,
@@ -19,7 +21,6 @@ import {
 import { connectedDriver, linkDevice, shockersOf } from './connections';
 import { body } from './http';
 import { seal } from './credentials';
-import { signGuest } from './auth';
 import { access, canView, ownerGrant, guestInvitation, sessionOf, type AppEnv } from './access';
 import {
   DeviceInvitationInput,
@@ -321,17 +322,11 @@ resources.delete(grantPath, async (c) => {
 type StoredInvitation = { spaceId: string; payload: string; accepted: number; acceptedBy: string | null };
 const ended = ({ expiresAt }: Grant) => expiresAt !== undefined && Date.parse(expiresAt) <= Date.now();
 
-/** The same claims always sign to the same token, so a link can be shown again without storing it. */
-async function invitationView(c: Context<AppEnv>, id: string, space: string, invitation: Invitation): Promise<InvitationView> {
-  const { kind, name = null, grant, devices } = invitation;
-  const token =
-    invitation.kind === 'guest'
-      ? await signGuest(
-          { iss: 'concurrent:guest', sub: id, space, devices, grant: invitation.grant, exp: Math.floor(Date.parse(invitation.grant.expiresAt) / 1000) },
-          c.env.GUEST_TOKEN_SECRET,
-        )
-      : id;
-  return { id, kind, name, grant, devices, token };
+const invitationView = (id: string, { kind, name, grant, devices }: Invitation): InvitationView => ({ id, kind, name: name ?? null, grant, devices });
+/** 60 random bits. */
+function newCode() {
+  const letters = [...crypto.getRandomValues(new Uint8Array(12))].map((byte) => CODE_ALPHABET[byte % 32]).join('');
+  return invitationCode(letters)!;
 }
 async function invite(c: Context<AppEnv>, spaceId: string, deviceId?: string) {
   const data = deviceId ? await body(c, DeviceInvitationInput) : await body(c, InvitationSchema);
@@ -340,7 +335,7 @@ async function invite(c: Context<AppEnv>, spaceId: string, deviceId?: string) {
   if (deviceId && (devices.length !== 1 || devices[0] !== deviceId))
     throw new HTTPException(400, { message: 'invalid_devices' });
   if (ended(invitation.grant)) throw new HTTPException(400, { message: 'expired' });
-  const id = crypto.randomUUID();
+  const id = newCode();
   const result = await c.env.DB.prepare(
     `INSERT INTO invitations(id,spaceId,payload) SELECT ?,?,? WHERE
     (SELECT COUNT(*) FROM devices WHERE spaceId=? AND id IN (SELECT value FROM json_each(?)))=?`,
@@ -348,7 +343,7 @@ async function invite(c: Context<AppEnv>, spaceId: string, deviceId?: string) {
     .bind(id, spaceId, JSON.stringify(invitation), spaceId, JSON.stringify(devices), devices.length)
     .run();
   if (!result.meta.changes) throw new HTTPException(400, { message: 'invalid_devices' });
-  return c.json(await invitationView(c, id, spaceId, invitation), 201);
+  return c.json(invitationView(id, invitation), 201);
 }
 resources.post('/spaces/:spaceId/invitations', async (c) => invite(c, (await spaceFor(c, true)).id));
 resources.post('/devices/:deviceId/invitations', async (c) =>
@@ -365,7 +360,7 @@ resources.get('/devices/:deviceId/invitations', async (c) => {
   const open = rows.results
     .map(({ id, payload }) => ({ id, invitation: InvitationSchema.parse(JSON.parse(payload)) }))
     .filter(({ invitation }) => !ended(invitation.grant));
-  return c.json(await Promise.all(open.map(({ id, invitation }) => invitationView(c, id, spaceId, invitation))));
+  return c.json(open.map(({ id, invitation }) => invitationView(id, invitation)));
 });
 const invitationPath = '/spaces/:spaceId/invitations/:invitationId';
 resources.put(invitationPath + '/grant', async (c) => {
@@ -375,9 +370,6 @@ resources.put(invitationPath + '/grant', async (c) => {
   const stored = await storedInvitation(c.env.DB, id);
   if (!stored || stored.spaceId !== space.id || stored.accepted)
     throw new HTTPException(404, { message: 'invitation_not_found' });
-  // The end of a guest's access is signed into the link they already have.
-  if (stored.invitation.kind === 'guest' && grant.expiresAt !== stored.invitation.grant.expiresAt)
-    throw new HTTPException(400, { message: 'fixed_expiry' });
   if (ended(grant)) throw new HTTPException(400, { message: 'expired' });
   const invitation = InvitationSchema.parse({ ...stored.invitation, grant });
   changed(
@@ -385,7 +377,7 @@ resources.put(invitationPath + '/grant', async (c) => {
       .bind(JSON.stringify(invitation), id)
       .run(),
   );
-  return c.json(await invitationView(c, id, space.id, invitation));
+  return c.json(invitationView(id, invitation));
 });
 resources.delete(invitationPath, async (c) => {
   const space = await spaceFor(c, true);
@@ -415,7 +407,7 @@ async function storedInvitation(db: D1Database, id: string) {
 export async function previewInvitation(c: Context<AppEnv>) {
   const db = c.env.DB;
   const stored = await storedInvitation(db, c.req.param('invitationId')!);
-  if (stored?.invitation.kind !== 'member') throw new HTTPException(404, { message: 'invitation_not_found' });
+  if (!stored) throw new HTTPException(404, { message: 'invitation_not_found' });
   const { spaceId, accepted, invitation } = stored;
   const [devices, ownerName] = await Promise.all([
     db
@@ -426,6 +418,7 @@ export async function previewInvitation(c: Context<AppEnv>) {
   ]);
   c.header('Cache-Control', 'no-store');
   return c.json({
+    kind: invitation.kind,
     ownerName,
     devices: devices.results.map((d) => d.name),
     grant: invitation.grant,

@@ -60,8 +60,12 @@ const FALLBACK_ALARM_MS = 5000;
 const BURST = 10;
 export const TOKEN_EXPIRED = 4401;
 export const ACCESS_ENDED = 4403;
-const who = (client: Client) =>
-  client.actor.kind === 'device_key' ? 'member:' + client.actor.userId : client.actor.kind + ':' + client.actor.id;
+const who = ({ actor }: Client) =>
+  actor.kind === 'device_key'
+    ? 'member:' + actor.userId
+    : actor.kind === 'guest'
+      ? `guest:${actor.id}:${actor.visitor}`
+      : 'member:' + actor.id;
 const auditActor = (client: Client) =>
   client.actor.kind === 'device_key'
     ? 'device_key:' + client.actor.id + ':' + client.actor.userId

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCommand, effectiveLevel, GuestGrantSchema, levelWord, type Grant } from './index';
+import { checkCommand, effectiveLevel, invitationCode, levelWord, type Grant } from './index';
 
 const grant: Grant = {
   view: true,
@@ -22,8 +22,7 @@ describe('device permissions', () => {
     });
     expect(checkCommand(grant, cmd, t, t - 1999)).toEqual({ allowed: false, reason: 'cooldown' });
   });
-  it('requires guest expiry and rejects commands at expiry', () => {
-    expect(GuestGrantSchema.safeParse(grant).success).toBe(false);
+  it('rejects commands at expiry', () => {
     expect(checkCommand({ ...grant, expiresAt: '2026-12-13T23:00:00Z' }, cmd, t, null)).toEqual({
       allowed: false,
       reason: 'expired',
@@ -78,4 +77,11 @@ it('labels levels relative to the cap', () => {
     'intenso',
   ]);
   expect(levelWord(30, 0)).toBe('calma');
+});
+
+describe('invitationCode', () => {
+  it('reads a code however it was typed, and nothing else', () => {
+    for (const typed of ['K7QF-2M0P-91BC', ' k7qf 2mop 9ibc ', 'k7qf2m0p9lbc']) expect(invitationCode(typed)).toBe('K7QF-2M0P-91BC');
+    for (const typed of ['', 'K7QF-2M0P-91B', 'K7QF-2M0P-91BCD', 'U7QF-2M0P-91BC', 'K7QF_2M0P_91BC']) expect(invitationCode(typed)).toBe(null);
+  });
 });

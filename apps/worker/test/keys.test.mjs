@@ -64,8 +64,8 @@ it('creates, lists, and revokes per-device keys with proper visibility and hash-
     { kind: 'guest', devices: [f.id], grant: { ...grant, expiresAt: new Date(Date.now() + 60_000).toISOString() } },
     201,
   );
-  expect((await call(f.device + '/keys', guestInv.token, 'POST', { name: 'Guest widget' })).status).toBe(403);
-  expect((await call(f.device + '/keys', guestInv.token, 'GET')).status).toBe(403);
+  expect((await call(f.device + '/keys', 'cg_' + guestInv.id, 'POST', { name: 'Guest widget' })).status).toBe(403);
+  expect((await call(f.device + '/keys', 'cg_' + guestInv.id, 'GET')).status).toBe(403);
 
   const shot = { mode: 'vibrate', intensity: 20, durationMs: 1000 };
   const ownerKey = await json(f.device + '/keys', owner, 'POST', { name: 'Owner phone' }, 201);
