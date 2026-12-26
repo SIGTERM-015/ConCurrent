@@ -9,8 +9,8 @@ import {
   WebhookRulesSchema,
 } from '@concurrent/integrations';
 import { z } from 'zod';
-import { access, type AppEnv } from './access';
-import { body } from './resources';
+import { access, sessionOf, type AppEnv } from './access';
+import { body, reply } from './http';
 
 // A webhook is a member of the space named `webhook:<id>` with its own grant on one device. Every mode starts off.
 export const closedGrant: Grant = {
@@ -195,7 +195,6 @@ webhooks.post('/hooks/:webhookId', async (c) => {
       .bind(row.id, verified.nonce, (verified.timestamp + TOLERANCE_SECONDS) * 1000 + 1000),
   ]);
   if (!fresh!.meta.changes) return c.json({ error: 'replayed' }, 409);
-  if (!(await underLimit(db, 'hook:' + row.id, PER_WEBHOOK, now))) return c.json({ error: 'rate_limited' }, 429);
   let payload: unknown;
   try {
     payload = JSON.parse(raw);
@@ -203,17 +202,13 @@ webhooks.post('/hooks/:webhookId', async (c) => {
     return c.json({ error: 'invalid_json' }, 400);
   }
   const match = renderCommand(WebhookRulesSchema.parse(JSON.parse(row.rules)), payload);
+  const { mode } = match?.command ?? {};
+  if (mode !== 'stop' && !(await underLimit(db, 'hook:' + row.id, PER_WEBHOOK, now)))
+    return c.json({ error: 'rate_limited' }, 429);
   if (!match) return c.json({ matched: null });
-  // The same device session as `POST /api/v1/devices/:id/commands`, acting as the webhook's member.
-  const stub = c.env.SESSIONS.get(c.env.SESSIONS.idFromName(row.deviceId));
-  const actor = { kind: 'member', id: memberOf(row.id), expires: now + 60_000 };
-  const response = await stub.fetch('https://session.internal/', {
-    method: 'POST',
-    headers: { 'x-session-client': JSON.stringify({ device: row.deviceId, actor, socket: null }) },
-    body: JSON.stringify(match.command),
-  });
-  const result = (await response.json()) as Record<string, unknown>;
-  return c.json({ matched: match.rule, ...result }, response.status as 200);
+  const actor = { kind: 'member', id: memberOf(row.id), expires: now + 60_000 } as const;
+  const client = { device: row.deviceId, actor, socket: null };
+  return reply(c, await sessionOf(c.env, row.deviceId).command(client, match.command), { matched: match.rule });
 });
 
 type Route = (

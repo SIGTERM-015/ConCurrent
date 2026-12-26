@@ -1,63 +1,100 @@
-// The control's state machine: hold sends the level with a heartbeat, release sends stop, a dropped link freezes.
-// It owns no DOM, so the print, the keyboard and the stepper all drive the same rules.
+// The control's state machine. A hold sends its level with a heartbeat, lifting sends a release, a dropped link
+// freezes. It owns no DOM, so the print, the keyboard and the stepper drive the same rules through one grip.
+import type { LiveFrame, StateFrame } from '@concurrent/core';
 import {
   allowedModes,
-  defaultModeFor,
+  ApiError,
+  CLOSE_DENIED,
+  CLOSE_EXPIRED,
+  defaultMode,
   type ApiClient,
   type Device,
-  type Frame,
   type LiveLink,
   type Mode,
 } from '../api/client';
-import { clampLevel, hapticFor, type Haptic } from './gesture';
+import { explain, explainCode, explainReason } from '../api/errors';
+import { clampLevel, hapticFor, stepLevel, type Haptic } from './gesture';
 
 export const HEARTBEAT_MS = 400;
-/** While holding, the device answers every heartbeat. No answer for this long means the link is gone. */
+/** At most ten level messages a second, however fast the finger moves. */
+export const LEVEL_GAP_MS = 100;
+/** The Worker answers every message. No answer for this long means the link is gone. */
 export const STALE_MS = 1500;
+/** A release is answered once the provider has confirmed the stop, retries included. */
+const RELEASED_MS = 15_000;
+const OPEN_TIMEOUT_MS = 10_000;
+const PING_MS = 4000;
+const RETRY_MS = [250, 1000, 2000, 5000, 10_000, 30_000];
+/** A link that lasted less than this does not start the retry delays over. */
+const STEADY_MS = 5000;
+const STOPPED_SHOWN_MS = 1600;
 
 export type ControlState = {
-  /** The live link to the device session: opening, up, or lost (frozen on the last acknowledgement). */
-  link: 'connecting' | 'up' | 'lost';
-  /** Something is holding the control right now. */
+  /** `lost` freezes the last confirmed level while it keeps trying. `ended` means access is over. */
+  link: 'connecting' | 'up' | 'lost' | 'ended';
   holding: boolean;
-  /** The level this client asks for while holding. Shows the agreed start when idle. */
+  /** The level being sent or, at rest, the one the next touch will send. While the link is lost, the last confirmed. */
   level: number;
   atCap: boolean;
-  /** Last level the device acknowledged, and when. Frozen when the link drops. */
+  /** What the device last confirmed, whoever asked for it. */
   acknowledged: number;
-  ackAt: string | null;
-  /** Currently selected mode. Null if the user only has shock allowed and has not confirmed Electro yet. */
+  ackAt: number | null;
   mode: Mode | null;
-  /** Whether Electro has been explicitly confirmed during this session. Never persists across sessions. */
+  /** Electro was confirmed in this session. It never outlives it. */
   electroArmed: boolean;
+  simulated: boolean;
+  /** How the last Parar went. */
+  stop: 'idle' | 'sending' | 'done' | 'failed';
+  stopReason: string | null;
+  /** The provider refused or did not answer the last stop, whoever sent it. */
+  stopUnconfirmed: boolean;
+  /** Why the last hold ended by itself. */
+  notice: string | null;
 };
-
+/** What is holding the control: a pointer id or a key. */
+export type Grip = number | string;
 type Listener = (state: ControlState) => void;
 
 export class ControlSession {
-  private link: LiveLink | null = null;
-  private heartbeat: ReturnType<typeof setInterval> | undefined;
-  private watchdog: ReturnType<typeof setTimeout> | undefined;
-  private listeners = new Set<Listener>();
-  private _state: ControlState;
   readonly modes: readonly Mode[];
+  private _state: ControlState;
+  private readonly listeners = new Set<Listener>();
+  private grip: Grip | null = null;
+  /** The level a touch starts at. Only − and + move it, and it goes back to the start with every mode. */
+  private target: number;
+  private link: LiveLink | null = null;
+  private nextHold: ReturnType<typeof setTimeout> | undefined;
+  private lastHoldAt = -Infinity;
+  private watchdog: ReturnType<typeof setTimeout> | undefined;
+  private retry: ReturnType<typeof setTimeout> | undefined;
+  private stopShown: ReturnType<typeof setTimeout> | undefined;
+  private failures = 0;
+  private upAt = 0;
+  private stops = 0;
 
   constructor(
     private readonly api: ApiClient,
     readonly device: Device,
     private readonly buzz: (pattern: Haptic) => void = () => {},
+    /** What this person may do has changed, so whatever was loaded is old. */
+    private readonly onAccessChange: () => void = () => {},
   ) {
-    this.modes = allowedModes(device.grant, device.isOwner);
-    const initialMode = defaultModeFor(device.grant, device.isOwner);
+    this.modes = allowedModes(device);
+    this.target = clampLevel(device.start, device.cap);
     this._state = {
       link: 'connecting',
       holding: false,
-      level: clampLevel(device.start, device.cap),
+      level: this.target,
       atCap: false,
       acknowledged: 0,
       ackAt: null,
-      mode: initialMode,
+      mode: defaultMode(device),
       electroArmed: false,
+      simulated: !device.linked,
+      stop: 'idle',
+      stopReason: null,
+      stopUnconfirmed: false,
+      notice: null,
     };
   }
 
@@ -68,7 +105,7 @@ export class ControlSession {
   subscribe(fn: Listener) {
     this.listeners.add(fn);
     fn(this._state);
-    return () => this.listeners.delete(fn);
+    return () => void this.listeners.delete(fn);
   }
 
   private set(patch: Partial<ControlState>) {
@@ -76,115 +113,224 @@ export class ControlSession {
     for (const fn of this.listeners) fn(this._state);
   }
 
-  /**
-   * Select a mode. Shock (Electro) requires `confirmElectro: true` the first time in this session,
-   * so it can never be entered accidentally or as a default.
-   */
+  /** Electro has to be confirmed once per session. Every mode starts at the agreed level, never at another mode's. */
   selectMode(mode: Mode, options?: { confirmElectro?: boolean }): boolean {
     if (!this.modes.includes(mode)) return false;
-    if (this._state.holding) this.release();
-    if (mode === 'shock') {
-      if (!this._state.electroArmed && !options?.confirmElectro) return false;
-      this.set({ mode: 'shock', electroArmed: true });
-      return true;
-    }
-    this.set({ mode });
+    const armed = this._state.electroArmed || (mode === 'shock' && options?.confirmElectro === true);
+    if (mode === 'shock' && !armed) return false;
+    this.release();
+    this.target = clampLevel(this.device.start, this.device.cap);
+    this.set({ mode, electroArmed: armed, notice: null, ...(this.frozen() ? {} : { level: this.target }) });
     return true;
   }
+
+  // Link
 
   connect() {
+    clearTimeout(this.retry);
     this.link?.close();
-    if (this._state.link === 'lost') {
-      this.set({ link: 'connecting', level: clampLevel(this.device.start, this.device.cap) });
-    }
     const link = this.api.live(this.device.id, {
-      onFrame: (frame) => this.onFrame(frame),
-      onClose: () => {
-        if (this.link === link) this.lose();
-      },
+      onFrame: (frame) => this.link === link && this.onFrame(frame),
+      onClose: (code) => this.link === link && this.lose(code),
     });
     this.link = link;
+    this.watch(OPEN_TIMEOUT_MS);
   }
 
-  private onFrame(frame: Frame) {
-    if (!frame.connected) return this.lose();
-    if (this._state.holding) this.armWatchdog();
-    this.set({ link: 'up', acknowledged: frame.acknowledged, ackAt: frame.ackAt ?? this._state.ackAt });
+  /** Check the link now instead of when it is needed: the page is back in view or the network is back. */
+  wake() {
+    if (this._state.link === 'ended' || this._state.holding) return;
+    if (this._state.link !== 'up') return this.connect();
+    if (this.link?.send({ type: 'release' })) this.watch(PING_MS);
+    else this.lose();
   }
 
-  /** Link gone: stop sending, keep the last acknowledged level and time on screen. */
-  lose() {
-    if (this._state.link === 'lost') return;
-    this.stopHeartbeat();
+  private onFrame(frame: LiveFrame) {
+    clearTimeout(this.watchdog);
+    if (this._state.holding) this.watch(STALE_MS);
+    if (frame.type === 'error') return this.onError(frame.error, frame.detail);
+    if (this._state.link !== 'up') {
+      this.upAt = Date.now();
+      this.set({ link: 'up', level: this.target });
+    }
+    this.show(frame);
+  }
+
+  private show(frame: StateFrame) {
+    const quiet = frame.requestedLevel === 0 && !frame.stopUnconfirmed;
+    const relinked = frame.simulated !== this._state.simulated;
+    this.set({
+      acknowledged: frame.acknowledgedLevel,
+      ackAt: frame.lastAckAt,
+      simulated: frame.simulated,
+      stopUnconfirmed: frame.stopUnconfirmed,
+      ...(this._state.link === 'lost' ? { level: frame.acknowledgedLevel } : {}),
+      ...(this._state.stop === 'failed' && quiet ? { stop: 'idle', stopReason: null } : {}),
+    });
+    if (relinked) this.onAccessChange();
+  }
+
+  private onError(code: string, detail?: string) {
+    // Heartbeats already on their way when a hold ends are refused too. Only the first answer matters.
+    const late = code === 'release_required' || code === 'heartbeat_lost';
+    if (!this._state.holding && late) return;
+    this.release();
+    // On the live link this only means that the device was linked to another shocker meanwhile.
+    this.set({ notice: code === 'cancelled' ? 'El aparato se ha vuelto a vincular. Toca de nuevo.' : explainCode(code, detail) });
+    if (['mode_denied', 'expired', 'device_not_found', 'view_required'].includes(code)) this.onAccessChange();
+  }
+
+  /** The link is gone: end the hold and try again. Coming back never brings a hold back with it. */
+  lose(code?: number) {
+    if (this._state.link === 'ended') return;
+    clearTimeout(this.watchdog);
     this.link?.close();
     this.link = null;
-    this.set({ link: 'lost', holding: false, atCap: false, level: this._state.acknowledged });
+    const cut = this._state.holding;
+    if (cut) {
+      this.endHold();
+      this.target = clampLevel(this.device.start, this.device.cap);
+      this.set({ notice: 'Se ha cortado el enlace y se ha parado. Vuelve a tocar para seguir.' });
+      // The Worker ends the output by itself when the heartbeats stop. This gets there sooner if it can.
+      void this.api.stop(this.device.id).then((frame) => this.show(frame), () => {});
+    }
+    if (code === CLOSE_DENIED) return this.end();
+    if (this._state.link === 'up' && Date.now() - this.upAt >= STEADY_MS) this.failures = 0;
+    const failures = this.failures++;
+    // At rest the first drops are repaired without a word.
+    if (cut || failures >= 2 || this._state.link === 'lost') this.set({ link: 'lost', level: this._state.acknowledged });
+    else this.set({ link: 'connecting' });
+    if (failures === 1) void this.checkAccess();
+    clearTimeout(this.retry);
+    const delay = code === CLOSE_EXPIRED && failures === 0 ? 0 : RETRY_MS[Math.min(failures, RETRY_MS.length - 1)];
+    this.retry = setTimeout(() => this.connect(), delay);
   }
 
-  /** Begin a hold, at the agreed start unless a level is given. Returns false when the control cannot be held. */
-  press(level = this.device.start): boolean {
-    if (this._state.link !== 'up' || this._state.holding) return false;
-    if (this._state.mode === null) return false;
-    if (this._state.mode === 'shock' && !this._state.electroArmed) return false;
-    const start = clampLevel(level, this.device.cap);
-    const hitCap = !this.device.isOwner && start === this.device.cap;
-    this.set({ holding: true, level: start, atCap: hitCap });
+  /** A refused upgrade looks like any dropped link from a browser, so ask over HTTP. */
+  private async checkAccess() {
+    try {
+      await this.api.device(this.device.id);
+    } catch (error) {
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) this.end();
+    }
+  }
+
+  private end() {
+    if (this._state.link === 'ended') return;
+    clearTimeout(this.retry);
+    clearTimeout(this.watchdog);
+    this.link?.close();
+    this.link = null;
+    this.set({ link: 'ended' });
+    this.onAccessChange();
+  }
+
+  private watch(ms: number) {
+    clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(() => this.lose(), ms);
+  }
+  private frozen() {
+    return this._state.link === 'lost' || this._state.link === 'ended';
+  }
+
+  // Hold
+
+  heldBy(grip: Grip) {
+    return this.grip === grip;
+  }
+
+  /** Begin a hold at the level on screen. False when it cannot be held or something already holds it. */
+  press(grip: Grip): boolean {
+    const { link, mode, electroArmed } = this._state;
+    if (link !== 'up' || this.grip !== null || mode === null || (mode === 'shock' && !electroArmed)) return false;
+    this.grip = grip;
+    this.set({ holding: true, level: this.target, atCap: this.walled(this.target), notice: null });
     this.buzz(11);
     this.sendHold();
-    this.heartbeat = setInterval(() => this.sendHold(), HEARTBEAT_MS);
-    this.armWatchdog();
+    this.watch(STALE_MS);
     return true;
   }
 
-  /** Ask for a level while holding. Clamped to the cap (100 for owner); reaching an invited cap knocks harder. */
+  /** The finger moved. The level goes out now, or as soon as the message rate allows. */
   move(level: number) {
     if (!this._state.holding) return;
     const next = clampLevel(level, this.device.cap);
-    const prev = this._state.level;
-    if (next === prev) return;
-    const pattern = hapticFor(prev, next, this.device.cap);
+    const pattern = hapticFor(this._state.level, next, this.device.cap);
+    if (next === this._state.level) return;
     if (pattern !== null) this.buzz(pattern);
-    const hitCap = !this.device.isOwner && next === this.device.cap;
-    this.set({ level: next, atCap: hitCap });
-    this.sendHold();
+    this.set({ level: next, atCap: this.walled(next) });
+    this.scheduleHold(Math.max(0, this.lastHoldAt + LEVEL_GAP_MS - Date.now()));
   }
 
-  /** Lift: the device goes to zero. */
-  release() {
-    if (!this._state.holding) return;
-    this.stopHeartbeat();
-    this.link?.send({ type: 'release' });
+  /** − and +. They choose the level the next touch starts at and, during a hold, move it too. */
+  step(delta: number) {
+    if (this.frozen()) return;
+    const next = stepLevel(this._state.level, delta, this.device.cap);
+    this.target = next;
+    if (this._state.holding) this.move(next);
+    else this.set({ level: next });
+  }
+
+  /** Lift. Without a grip it ends any hold, with one only the hold of that grip. */
+  release(grip?: Grip) {
+    if (this.grip === null || (grip !== undefined && grip !== this.grip)) return;
+    this.endHold();
+    clearTimeout(this.watchdog);
+    this.set({ level: this.target });
+    if (this.link?.send({ type: 'release' })) this.watch(RELEASED_MS);
+    else void this.api.stop(this.device.id).catch(() => {});
+  }
+
+  private endHold() {
+    this.grip = null;
+    clearTimeout(this.nextHold);
     this.buzz(0);
-    this.set({ holding: false, atCap: false, level: clampLevel(this.device.start, this.device.cap) });
+    this.set({ holding: false, atCap: false });
   }
 
-  /** The separate Parar control: release, plus a plain HTTP stop that works without the live link. */
+  private walled(level: number) {
+    return !this.device.owner && level === this.device.cap;
+  }
+  private sendHold() {
+    const { level, mode } = this._state;
+    if (this.grip === null || mode === null) return;
+    this.lastHoldAt = Date.now();
+    this.link?.send({ type: 'hold', level, mode });
+    this.scheduleHold(HEARTBEAT_MS);
+  }
+  private scheduleHold(ms: number) {
+    clearTimeout(this.nextHold);
+    if (ms === 0) this.sendHold();
+    else this.nextHold = setTimeout(() => this.sendHold(), ms);
+  }
+
+  // Parar
+
+  /** Release, and a plain HTTP stop that needs no live link. Works in every state. */
   async stop() {
     this.release();
-    await this.api.stop(this.device.id);
+    const turn = ++this.stops;
+    clearTimeout(this.stopShown);
+    this.set({ stop: 'sending', notice: null });
+    try {
+      const frame = await this.api.stop(this.device.id);
+      if (turn !== this.stops) return;
+      this.show(frame);
+      if (frame.stopUnconfirmed) return this.set({ stop: 'failed', stopReason: null });
+      this.set({ stop: 'done', stopReason: null });
+      this.stopShown = setTimeout(() => this.set({ stop: 'idle' }), STOPPED_SHOWN_MS);
+    } catch (error) {
+      if (turn !== this.stops) return;
+      const refused = error instanceof ApiError && error.code === 'stop_failed';
+      this.set({ stop: 'failed', stopReason: !refused ? explain(error) : error.detail ? explainReason(error.detail) : null });
+    }
   }
 
   close() {
-    this.stopHeartbeat();
+    this.release();
+    for (const timer of [this.watchdog, this.retry, this.stopShown, this.nextHold]) clearTimeout(timer);
+    this.listeners.clear();
     this.link?.close();
     this.link = null;
-    this.listeners.clear();
-  }
-
-  private sendHold() {
-    const mode = this._state.mode;
-    if (!mode) return;
-    this.link?.send({ type: 'hold', level: this._state.level, mode });
-  }
-
-  private armWatchdog() {
-    clearTimeout(this.watchdog);
-    this.watchdog = setTimeout(() => this.lose(), STALE_MS);
-  }
-
-  private stopHeartbeat() {
-    clearInterval(this.heartbeat);
-    clearTimeout(this.watchdog);
-    this.heartbeat = undefined;
   }
 }

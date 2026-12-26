@@ -1,5 +1,5 @@
 <h1 align="center">ConCurrent</h1>
-<p align="center"><b>Control, shared.</b><br>A beautiful remote for PiShock and OpenShock devices, on a single Cloudflare Worker.</p>
+<p align="center"><b>Control, shared.</b><br>A shared remote for PiShock and OpenShock devices, on a single Cloudflare Worker.</p>
 
 <p align="center">
   <a href="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml/badge.svg"></a>
@@ -7,37 +7,40 @@
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
 </p>
 
-> **Status: early development.** The Worker skeleton, the release pipeline and the docs are in place. The app is being built.
+## What works today
 
-## Planned app features
+- **Remote control.** A Spanish Preact PWA served from the Worker with one-thumb hold control, presets, live WebSocket state, and an emergency stop that overtakes queued work and stops output for every actor on the device.
+- **Sharing with grants.** Spaces, Clerk sign-in (Discord, Google, email with password, and passkeys), expiring guest links without an account, and per-device grants (modes, intensity and duration caps, cooldown, weekly UTC schedule, and expiry).
+- **PiShock and OpenShock drivers.** Encrypted write-only provider connections in D1, shocker listing, and device linking. Unlinked devices run on a built-in simulator; linked devices send short renewed pulses to the provider API. Neither driver has been tested on physical hardware yet.
+- **Integrations.** OpenAPI REST API (`/openapi.json`, `/api/v1/*`), Streamable HTTP MCP server (`/mcp`), and signed inbound webhooks (`/hooks/*`), all behind the same grant check and device session.
+- **Mini-games.** Russian roulette and guess the intensity in the web app, operating within the player's grant.
 
-- **A comfortable remote.** One-thumb control with presets, live feedback and an emergency stop that always wins.
-- **Sharing with real granularity.** Invite identified members with permanent access, or guests with an expiring link. Per shocker, you set the modes, the maximum intensity and duration, the cooldown, the time windows and the expiry.
-- **Integrations.** Inbound webhooks, an OpenAPI REST API, an MCP server and heart-rate bands, all passing through the same permission check.
-- **Games.** Russian roulette and guess the intensity, always inside the limits of whoever plays.
-- **Web and Android.** A PWA with home-screen widgets.
-- **Sign-in with [Clerk](https://clerk.com).** Discord, Google, email and password, and passkeys.
+**Still planned:** heart-rate band rules, grant-scoped API keys, and native Android/iOS home-screen widgets.
 
-## Channels
+## Quick start
 
-There is one Worker. You choose **nightly** or **stable** by choosing which [release](https://github.com/SIGTERM-015/ConCurrent/releases) you deploy. Nightlies are built from `main` every night. A stable release is a nightly that people already ran, promoted unchanged. See [docs/releases.md](docs/releases.md).
-
-## Develop
-
-Needs Node 22 and pnpm 11. The Worker is built and deployed with the [Cloudflare CLI](https://developers.cloudflare.com/cf/) (`cf`).
+Needs Node 22+ and pnpm 11.
 
 ```sh
 pnpm install
-pnpm test
-pnpm dev       # cf dev
-pnpm build     # cf build
+pnpm setup:local   # generates local secrets in apps/worker/.dev.vars and applies D1 migrations
+pnpm dev           # starts the Worker locally with cf dev
 ```
 
-Every commit and PR title follows [Conventional Commits](https://www.conventionalcommits.org). `pnpm install` installs the hook that checks it.
+For a full build (web app + Worker bundle + asset check) and tests:
+
+```sh
+pnpm build
+pnpm test
+```
+
+## Deploy
+
+Choose **nightly** or **stable** by picking which [GitHub Release](https://github.com/SIGTERM-015/ConCurrent/releases) you deploy. See [docs/deploy.md](docs/deploy.md) for Cloudflare login, D1 migrations, secrets, Clerk setup, and updating.
 
 ## Docs
 
-[Documentation site](https://sigterm-015.github.io/ConCurrent/) · [Architecture](docs/architecture.md) · [Releases](docs/releases.md) · [Contributor rules](AGENTS.md)
+[Documentation site](https://sigterm-015.github.io/ConCurrent/) · [Deploy](docs/deploy.md) · [Architecture](docs/architecture.md) · [Worker API](docs/api.md) · [Releases](docs/releases.md) · [Contributor rules](AGENTS.md)
 
 ## License
 

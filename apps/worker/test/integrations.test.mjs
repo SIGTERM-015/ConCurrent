@@ -1,22 +1,7 @@
-import { migrate } from './migrate.mjs';
-import { createHmac, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
-import { build } from 'esbuild';
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import { createHmac, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { origin, startWorker, token } from './worker.mjs';
 
-const origin = 'https://worker.test';
-const base = origin + '/api/v1';
-const issuer = 'https://identity.test';
-const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const jwk = { ...keys.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'RS256', use: 'sig' };
-const json64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
-function token(sub) {
-  const input =
-    json64({ alg: 'RS256', kid: 'local' }) +
-    '.' +
-    json64({ iss: issuer, sub, exp: Math.floor(Date.now() / 1000) + 600 });
-  return input + '.' + sign('sha256', Buffer.from(input), keys.privateKey).toString('base64url');
-}
 const owner = token('owner');
 const closed = {
   view: true,
@@ -29,59 +14,17 @@ const closed = {
   games: false,
   webhooks: false,
 };
-let mf, db;
-
-async function json(path, jwt = owner, method = 'GET', body, status = 200) {
-  const r = await mf.dispatchFetch(base + path, {
-    method,
-    headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const out = r.status === 204 ? null : await r.json();
-  expect(r.status, JSON.stringify(out)).toBe(status);
-  return out;
-}
+let w, mf, db;
+const json = (...args) => w.json(...args);
 async function fixture() {
-  const space = await json('/spaces', owner, 'POST', { name: 'Local' }, 201);
-  const device = await json('/spaces/' + space.id + '/devices', owner, 'POST', { name: 'Test', kind: 'openshock' }, 201);
-  return { spaceId: space.id, deviceId: device.id, device: '/devices/' + device.id };
+  const f = await w.fixture();
+  return { spaceId: f.space.split('/').pop(), deviceId: f.id, device: f.device };
 }
-
 beforeAll(async () => {
-  const bundle = await build({
-    entryPoints: ['src/index.ts'],
-    bundle: true,
-    write: false,
-    format: 'esm',
-    external: ['cloudflare:workers'],
-    target: 'es2022',
-  });
-  mf = new Miniflare(
-    convertV4MiniflareOptions({
-      cf: false,
-      modules: true,
-      script: bundle.outputFiles[0].text,
-      compatibilityDate: '2026-12-01',
-      d1Databases: ['DB'],
-      durableObjects: { SESSIONS: { className: 'DeviceSession', useSQLite: true } },
-      bindings: {
-        CLERK_ISSUER: issuer,
-        CLERK_JWKS_URL: issuer + '/jwks',
-        VERSION: '0.0.0-test',
-        GUEST_TOKEN_SECRET: randomBytes(32).toString('hex'),
-      },
-      outboundService: (request) => {
-        if (request.url !== issuer + '/jwks') throw new Error('Unexpected outbound request');
-        return Response.json({ keys: [jwk] });
-      },
-    }),
-  );
-  db = await mf.getD1Database('DB');
-  await migrate(db);
+  w = await startWorker();
+  ({ mf, db } = w);
 });
-afterAll(async () => {
-  await mf?.dispose();
-});
+afterAll(() => w?.dispose());
 
 // ---- Webhooks ----
 

@@ -1,7 +1,19 @@
 import { GuestGrantSchema } from '@concurrent/core';
 import { z } from 'zod';
 
-export type AuthEnv = { CLERK_ISSUER: string; CLERK_JWKS_URL: string; GUEST_TOKEN_SECRET: string };
+export type AuthEnv = { CLERK_PUBLISHABLE_KEY: string; GUEST_TOKEN_SECRET: string };
+
+/** A publishable key is `pk_<env>_` plus the base64 of the instance's host and a `$`. The host is also the issuer. */
+export function clerkIssuer(publishableKey: string): string | null {
+  const encoded = /^pk_(?:test|live)_([A-Za-z0-9+/=]+)$/.exec(publishableKey)?.[1];
+  if (!encoded) return null;
+  try {
+    const host = /^([a-z0-9.-]+)\$$/i.exec(atob(encoded))?.[1];
+    return host ? 'https://' + host : null;
+  } catch {
+    return null;
+  }
+}
 const GuestClaims = z.object({
   iss: z.literal('concurrent:guest'),
   sub: z.string().min(1).max(256),
@@ -81,16 +93,24 @@ export function createVerifier(fetcher: typeof fetch = fetch) {
         const expires = Math.min(payload.exp * 1000, Date.parse(payload.grant.expiresAt));
         return now < expires ? { kind: 'guest', id: payload.sub, space: payload.space, expires } : null;
       }
-      if (header.alg !== 'RS256' || !header.kid || !env.CLERK_ISSUER || !env.CLERK_JWKS_URL) return null;
+      const issuer = clerkIssuer(env.CLERK_PUBLISHABLE_KEY);
+      if (header.alg !== 'RS256' || !header.kid || !issuer) return null;
+      const jwks = issuer + '/.well-known/jwks.json';
       const claims = ClerkClaims.parse(json(p));
-      if (claims.iss !== env.CLERK_ISSUER || claims.exp * 1000 <= now || (claims.nbf ?? 0) * 1000 > now)
+      if (claims.iss !== issuer || claims.exp * 1000 <= now || (claims.nbf ?? 0) * 1000 > now)
         return null;
-      let entry = cache.get(env.CLERK_JWKS_URL);
+      let entry = cache.get(jwks);
       if (!entry || entry.until <= now) {
-        const response = await fetcher(env.CLERK_JWKS_URL, { redirect: 'manual' });
-        if (!response.ok) return null;
-        entry = { until: now + 60_000, keys: Keys.parse(await response.json()).keys };
-        cache.set(env.CLERK_JWKS_URL, entry);
+        try {
+          const response = await fetcher(jwks, { redirect: 'manual', signal: AbortSignal.timeout(3000) });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          entry = { until: now + 60_000, keys: Keys.parse(await response.json()).keys };
+          cache.set(jwks, entry);
+        } catch (error) {
+          // The last good keys keep a stop possible while new ones cannot be read.
+          if (!entry) throw error;
+          entry.until = now + 10_000;
+        }
       }
       const jwk = entry.keys.find(
         (key) =>

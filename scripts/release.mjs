@@ -6,13 +6,20 @@ import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const TAG_PREFIX = 'v';
-// What goes into the Worker bundle, so a change anywhere else (docs, tests, CI) does not make a nightly.
+// Everything that ships in the built Worker and web assets, so a change to docs, tests, or CI does not make a nightly.
 export const PATHS = [
 	'apps/worker',
+	'apps/web',
+	'packages',
 	'package.json',
 	'pnpm-lock.yaml',
 	'pnpm-workspace.yaml',
 	':(exclude,glob)**/*.test.ts',
+	':(exclude,glob)**/*.test.tsx',
+	':(exclude,glob)**/*.test.mjs',
+	':(exclude,glob)apps/worker/test/**',
+	':(exclude,glob)apps/web/browser/**',
+	':(exclude,glob)packages/*/test/**',
 	':(exclude,glob)**/*.md',
 ];
 
@@ -82,7 +89,7 @@ function notesFor(version, prevTag, subjects) {
 	return [
 		...changes,
 		'',
-		`Deploy: download \`concurrent-${version}.tar.gz\`, check it against \`SHA256SUMS\`, unpack it inside \`apps/worker\` and run \`cf deploy --prebuilt\`.`,
+		`Deploy: download \`concurrent-${version}.tar.gz\`, verify it against \`SHA256SUMS\`, and follow \`docs/deploy.md\` (prebuilt unpack + \`cf deploy --prebuilt --secrets-file ...\`).`,
 	].join('\n');
 }
 
@@ -177,22 +184,22 @@ export function plan({ event, refName, sha, channel, version, actor, now, run, i
 	);
 }
 
-function git(...args) {
-	return execFileSync('git', args, { encoding: 'utf8' }).trim();
+function git(args, cwd) {
+	return execFileSync('git', args, { encoding: 'utf8', cwd }).trim();
 }
 
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8' }).trim();
 
 export const gitIo = {
-	tags: () => git('tag', '--list').split('\n').filter(Boolean),
-	commitOf: (tag) => git('rev-list', '-n', '1', tag),
-	changed: (from, to, paths) => {
-		const result = spawnSync('git', ['diff', '--quiet', from, to, '--', ...paths]);
+	tags: (cwd) => git(['tag', '--list'], cwd).split('\n').filter(Boolean),
+	commitOf: (tag, cwd) => git(['rev-list', '-n', '1', tag], cwd),
+	changed: (from, to, paths, cwd) => {
+		const result = spawnSync('git', ['diff', '--quiet', from, to, '--', ...paths], { cwd, encoding: 'utf8' });
 		if (result.status > 1 || result.status === null) throw new Error(`git diff failed: ${result.stderr}`);
 		return result.status === 1;
 	},
-	log: (from, to, paths) =>
-		git('log', '--format=%s', `${from}..${to}`, '--', ...paths)
+	log: (from, to, paths, cwd) =>
+		git(['log', '--format=%s', `${from}..${to}`, '--', ...paths], cwd)
 			.split('\n')
 			.filter(Boolean),
 	roleOf: (actor) =>

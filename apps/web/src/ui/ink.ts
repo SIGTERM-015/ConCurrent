@@ -65,9 +65,25 @@ export function printURL(): string {
   return (url ||= printCanvas().toDataURL());
 }
 
+let electro: HTMLCanvasElement | null = null;
+
+/** The same print in the red ink of Electro. */
+function electroCanvas(): HTMLCanvasElement {
+  if (electro) return electro;
+  electro = document.createElement('canvas');
+  electro.width = PRINT_W;
+  electro.height = PRINT_H;
+  const ctx = electro.getContext('2d')!;
+  ctx.drawImage(printCanvas(), 0, 0);
+  ctx.globalCompositeOperation = 'source-in';
+  ctx.fillStyle = '#a02c12';
+  ctx.fillRect(0, 0, PRINT_W, PRINT_H);
+  return electro;
+}
+
 /** Draw the print, widening ridges in a band around the contact point like wet ink under a finger. */
-export function drawPressed(ctx: CanvasRenderingContext2D, contactY: number, load: number | null) {
-  const src = printCanvas();
+export function drawPressed(ctx: CanvasRenderingContext2D, contactY: number, load: number | null, shock: boolean) {
+  const src = shock ? electroCanvas() : printCanvas();
   ctx.clearRect(0, 0, PRINT_W, PRINT_H);
   if (load === null) {
     ctx.drawImage(src, 0, 0);

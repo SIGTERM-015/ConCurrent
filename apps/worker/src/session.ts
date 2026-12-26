@@ -1,273 +1,550 @@
 import { DurableObject } from 'cloudflare:workers';
-import { checkCommand, CommandSchema, effectiveLevel, HEARTBEAT_MS, type Command } from '@concurrent/core';
+import {
+  checkCommand,
+  HEARTBEAT_MS,
+  LiveMessageSchema,
+  type Command,
+  type DeviceDriver,
+  type DriverCommand,
+  type DriverResult,
+  type LiveFrame,
+  type StateFrame,
+} from '@concurrent/core';
 import { access, canView, type Access, type Env } from './access';
-import type { Actor } from './auth';
-import { LiveMessage } from './contracts';
-import { connectedDriver } from './connections';
-import type { DeviceDriver } from '@concurrent/core';
-import { FakeDriver } from './fake-driver';
+import { createVerifier, type Actor } from './auth';
+import { connectedDriver, isLinked, linkOf } from './connections';
+import { simulator } from './simulator';
 
-type Client = { device: string; actor: Actor; socket: string | null; requiresRelease?: boolean };
-type Session = {
-  requestedLevel: number;
-  acknowledgedLevel: number;
-  lastAckAt: number | null;
-  lastCommandAt: number | null;
-  lastHeartbeatAt: number | null;
-  deadline: number | null;
-  holdStartedAt: number | null;
-  socket: string | null;
-  renewAt?: number;
-  mode?: 'vibrate' | 'sound' | 'shock';
-};
-const idle: Session = {
-  requestedLevel: 0,
-  acknowledgedLevel: 0,
-  lastAckAt: null,
-  lastCommandAt: null,
-  lastHeartbeatAt: null,
-  deadline: null,
-  holdStartedAt: null,
-  socket: null,
-};
+/** Someone acting on a device. `socket` is null for plain requests. */
+export type Client = { device: string; actor: Actor; socket: string | null };
+/**
+ * Kept on each live socket. `pressing` is whether the last thing heard was a hold. When output is cut under
+ * someone's finger, `mustLift` makes them lift before they can hold again.
+ */
+type Attachment = Client & { socket: string; pressing: boolean; mustLift: boolean };
 
+/** One continuous output, delivered as a chain of short pulses. */
+type Output = {
+  client: Client;
+  mode: DriverCommand['mode'];
+  intensity: number;
+  startedAt: number;
+  /** The clock starts with the first pulse, not while waiting for a stop or the database. */
+  askedAt: number;
+  /** The link the pulses go to. A relink ends the output instead of moving it. */
+  link: string | null;
+  endsAt: number;
+  heartbeatAt: number;
+  /** When the next pulse is due. Infinity while one is being sent. */
+  nextAt: number;
+  /** Whether anything went to the provider. Then ending this output must tell it to stop. */
+  sent: boolean;
+  /** The driver that sent the last pulse. Lost in a restart. */
+  driver?: DeviceDriver;
+};
+/** A start waiting for its permission check. Removing it from `starting` cancels it. */
+type Start = { client: Client; mode: DriverCommand['mode']; intensity: number; durationMs: number };
+type Saved = { output: Output | null; shown: Omit<StateFrame, 'type' | 'simulated'>; lastCommandAt: number | null; simulated: boolean };
+type Failure = { error: string; detail?: string };
+export type Reply = { ok: true; state: StateFrame } | ({ ok: false } & Failure);
+
+const NEVER = Number.MAX_SAFE_INTEGER;
+const STOP_RETRY_MS = [150, 400];
+const FALLBACK_ALARM_MS = 5000;
+export const TOKEN_EXPIRED = 4401;
+export const ACCESS_ENDED = 4403;
+const who = (client: Client) => client.actor.kind + ':' + client.actor.id;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The only path from a command to a device.
+ *
+ * Handlers interleave at every await, on purpose: a stop must never queue behind work that is waiting for the
+ * database or a provider. So `output` is replaced synchronously, and code that resumes after an await checks
+ * that it still owns `output` before it sends anything.
+ */
 export class DeviceSession extends DurableObject<Env> {
-  private simulator = new FakeDriver();
-  private hardware: DeviceDriver | null = null;
+  private output: Output | null = null;
+  private shown: Saved['shown'] = {
+    mode: null,
+    requestedLevel: 0,
+    acknowledgedLevel: 0,
+    lastAckAt: null,
+    stopUnconfirmed: false,
+  };
+  private lastCommandAt: number | null = null;
+  private simulated = true;
+  /** What was running before a restart. It is ended, not taken up again. */
+  private interrupted: Output | null = null;
+  private readonly starting = new Set<Start>();
+  private sending: Promise<DriverResult> | null = null;
+  private stopping: Promise<DriverResult> | null = null;
+  /** Stops whose sender is still being checked. No pulse leaves meanwhile. */
+  private readonly asked = new Set<Promise<unknown>>();
+  /** People whose last stop was refused. Their stops no longer hold pulses back. */
+  private readonly refused = new Set<string>();
+  private readonly verify = createVerifier();
 
-  private async save(s: Session) {
-    await this.ctx.storage.transaction(async (tx) => {
-      await tx.put('state', s);
-      if (s.deadline === null) await tx.deleteAlarm();
-      else await tx.setAlarm(Math.min(s.deadline, s.renewAt ?? Infinity));
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(async () => {
+      const saved = await ctx.storage.get<Saved>('state');
+      if (saved) ({ output: this.output, shown: this.shown, lastCommandAt: this.lastCommandAt, simulated: this.simulated } = saved);
+      if (!this.output) return;
+      this.interrupted = this.output;
+      // What last reached the device is not known for sure, so ending this always tells it to stop.
+      Object.assign(this.output, { nextAt: 0, sent: true });
+      await ctx.storage.setAlarm(Date.now()).catch((error) => console.error('alarm', error));
     });
   }
-  private async stop(s: Session, now: number, hardwareStopped = false): Promise<Session> {
-    await this.simulator.stop();
-    if (!hardwareStopped) await this.hardware?.stop().catch(() => undefined);
-    // Discard heartbeats already in flight from the interrupted hold.
-    if (s.socket !== null) {
-      for (const ws of this.ctx.getWebSockets()) {
-        const client: Client = ws.deserializeAttachment();
-        if (client.socket === s.socket) ws.serializeAttachment({ ...client, requiresRelease: true });
+
+  // Commands
+
+  async command(client: Client, command: Command): Promise<Reply> {
+    if (command.mode === 'stop') return this.stopAll(client);
+    const failure = await this.start({ client, ...command });
+    return failure ? { ok: false, ...failure } : { ok: true, state: this.frame() };
+  }
+
+  /** Stops everyone. A linked device is told to stop even when nothing seems to be running. */
+  private async stopAll(client: Client): Promise<Reply> {
+    const asked = access(this.env.DB, client.actor, client.device).catch(() => undefined);
+    if (!this.refused.has(who(client))) this.asked.add(asked);
+    const permission = await asked;
+    this.asked.delete(asked);
+    if (permission === null) {
+      this.refused.add(who(client));
+      return { ok: false, error: 'device_not_found' };
+    }
+    // The token was good. When the database cannot say more, stopping is the safe answer.
+    if (permission) {
+      const check = checkCommand(permission.grant, { mode: 'stop' }, Date.now(), null, permission.owner);
+      if (!check.allowed) {
+        this.refused.add(who(client));
+        return { ok: false, error: check.reason };
       }
     }
-    const next = { ...idle, lastAckAt: now, lastCommandAt: s.lastCommandAt };
-    await this.save(next);
-    return next;
+    this.refused.delete(who(client));
+    const stopped = await this.cut(client.device, permission?.kind ?? 'pishock');
+    await this.log(client, permission?.spaceId ?? '', { mode: 'stop' }, stopped.ok ? 'stopped' : 'stop_failed');
+    await this.broadcast(client.device);
+    return stopped.ok
+      ? { ok: true, state: this.frame() }
+      : { ok: false, error: 'stop_failed', detail: stopped.error };
   }
-  private async current(): Promise<Session> {
-    const s = (await this.ctx.storage.get<Session>('state')) ?? { ...idle };
+
+  /** Ends any output before the link or the device goes away. False when the provider did not confirm. */
+  async release(device: string): Promise<boolean> {
+    this.starting.clear();
+    if (!this.output && !this.shown.stopUnconfirmed) return (await this.stopping)?.ok ?? true;
+    const stopped = await this.cut(device, 'pishock');
+    await this.broadcast(device);
+    return stopped.ok;
+  }
+
+  /** Shows changed links and grants, and closes the sockets of people who lost access. */
+  async refresh(device: string) {
+    await this.broadcast(device);
+  }
+
+  /** Cancels everything received so far, makes everyone lift, and stops the device. */
+  private cut(device: string, kind: DeviceDriver['kind']): Promise<DriverResult> {
+    this.starting.clear();
+    for (const ws of this.ctx.getWebSockets()) if (this.attachment(ws).pressing) this.mark(ws, { mustLift: true });
+    return this.halt(device, kind, this.take()?.driver);
+  }
+
+  private async start(start: Start): Promise<Failure | null> {
+    const { client } = start;
+    this.starting.add(start);
+    let permission: Access | null;
+    let link: string | null;
+    try {
+      [permission, link] = await Promise.all([this.permissionOf(client), linkOf(this.env.DB, client.device)]);
+    } catch {
+      return { error: this.starting.delete(start) ? 'state_unavailable' : 'cancelled' };
+    }
+    if (!this.starting.delete(start)) return { error: 'cancelled' };
+    if (!permission) return { error: 'device_not_found' };
     const now = Date.now();
-    if (s.deadline !== null && (now >= s.deadline || (s.socket !== null && effectiveLevel(s, now) === 0)))
-      return this.stop(s, now);
-    return s;
-  }
-  private state(s: Session) {
-    return {
-      type: 'state',
-      simulated: this.hardware === null,
-      requestedLevel: s.requestedLevel,
-      acknowledgedLevel: s.acknowledgedLevel,
-      lastAckAt: s.lastAckAt,
+    const { mode, intensity, durationMs } = start;
+    const command = { mode, intensity, durationMs };
+    const active = this.output;
+    const mine = active !== null && who(active.client) === who(client);
+    const check = checkCommand(permission.grant, command, now, this.lastCommandAt, permission.owner);
+    const refusal = !check.allowed ? check.reason : active && !mine && !permission.owner ? 'busy' : null;
+    if (refusal) {
+      await this.log(client, permission.spaceId, command, refusal);
+      return { error: refusal };
+    }
+    if (active) {
+      if (active.client.socket !== client.socket) this.markSocket(active.client.socket, { mustLift: true });
+      this.take();
+      // The first pulse waits for this stop, so the two never cross.
+      const ended = this.end(active);
+      if (intensity === 0) await ended;
+    }
+    if (intensity === 0) return null;
+    const out: Output = {
+      client,
+      mode,
+      intensity,
+      // Starting again from another tab does not restart the time a member has left.
+      startedAt: mine ? active.startedAt : now,
+      askedAt: now,
+      link,
+      endsAt: Math.min(now + durationMs, NEVER),
+      heartbeatAt: now,
+      nextAt: 0,
+      sent: false,
     };
+    this.output = out;
+    this.lastCommandAt = now;
+    const failure = await this.pulse(out);
+    await this.log(client, permission.spaceId, check.allowed ? check.clamped : command, failure ? failure.error : this.simulated ? 'simulated' : 'sent');
+    return failure;
   }
-  private async broadcast(s: Session) {
-    const data = JSON.stringify(this.state(s));
-    for (const ws of this.ctx.getWebSockets()) {
-      const client: Client = ws.deserializeAttachment();
-      try {
-        if (canView(await access(this.env.DB, client.actor, client.device))) ws.send(data);
-        else ws.close(1008, 'Access ended');
-      } catch {
-        ws.close(1011, 'State unavailable');
-      }
+
+  // Output
+
+  /** Sends the next pulse of `out`, after checking again that it is still allowed. */
+  private async pulse(out: Output): Promise<Failure | null> {
+    const { client } = out;
+    out.nextAt = Infinity;
+    while (this.stopping) await this.stopping;
+    let permission: Access | null;
+    let driver: DeviceDriver;
+    let link: string | null;
+    try {
+      const [allowed, hardware] = await Promise.all([this.permissionOf(client), connectedDriver(this.env, client.device)]);
+      permission = allowed;
+      this.simulated = hardware === null;
+      driver = hardware ?? simulator(allowed?.kind ?? 'pishock');
+      link = hardware?.link ?? null;
+    } catch {
+      return this.output === out ? this.finish(out, { error: 'credentials_unavailable' }) : { error: 'cancelled' };
     }
-  }
-  private async log(client: Client, permission: Access, cmd: Command, outcome: string) {
-    await this.env.DB.prepare(
-      'INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome) VALUES (?,?,?,?,?,?)',
-    )
-      .bind(
-        Date.now(),
-        permission.spaceId,
-        client.device,
-        client.actor.kind + ':' + client.actor.id,
-        JSON.stringify(cmd),
-        outcome,
-      )
-      .run();
-  }
-  private async command(client: Client, permission: Access, cmd: Command, renewal = false) {
-    const hardware = await connectedDriver(this.env, client.device);
-    this.hardware = hardware;
-    const s = await this.current();
+    for (const asked of this.asked) await asked;
+    if (this.output !== out) return { error: 'cancelled' };
     const now = Date.now();
-    const continuing = client.socket !== null && s.socket === client.socket;
-    if (renewal && !continuing) {
-      await this.broadcast(s);
-      return Response.json(this.state(s));
-    }
-    const result = checkCommand(
+    if (!permission) return this.finish(out, { error: 'device_not_found' });
+    if (client.socket !== null && now - out.heartbeatAt >= HEARTBEAT_MS) return this.finish(out, { error: 'heartbeat_lost' });
+    const check = checkCommand(
       permission.grant,
-      cmd,
+      { mode: out.mode, intensity: out.intensity, durationMs: driver.timing.pulseMs },
       now,
-      continuing ? null : s.lastCommandAt,
+      null,
       permission.owner,
     );
-    if (!result.allowed) {
-      await this.log(client, permission, cmd, result.reason);
-      return Response.json({ error: result.reason }, { status: 403 });
+    if (!check.allowed) return this.finish(out, { error: check.reason });
+    const command = check.clamped as DriverCommand;
+    if (out.link !== link) return this.finish(out, { error: 'cancelled' });
+    if (!out.sent) {
+      out.endsAt = Math.min(out.endsAt + now - out.askedAt, NEVER);
+      if (out.startedAt === out.askedAt) out.startedAt = now;
     }
-    const applied = result.clamped;
-    let next: Session;
-    const driver: DeviceDriver = hardware ?? this.simulator;
-    if (hardware && applied.mode === 'stop') {
-      const stopped = await hardware.stop();
-      await this.stop(s, now, true);
-      await this.log(client, permission, applied, stopped.ok ? 'stop_requested' : 'stop_failed');
-      return stopped.ok
-        ? Response.json({ type: 'stop_requested', simulated: false })
-        : Response.json({ error: 'stop_failed' }, { status: 502 });
+    const left = this.endOf(out, permission) - now;
+    if (left < driver.timing.minMs)
+      return this.finish(out, out.sent ? null : { error: 'duration_too_short', detail: `${driver.timing.minMs} ms` });
+    out.driver = driver;
+    out.sent = true;
+    this.shown = { ...this.shown, mode: out.mode, requestedLevel: command.intensity, stopUnconfirmed: false };
+    const sending = driver
+      .send({ ...command, durationMs: Math.min(driver.timing.pulseMs, left) })
+      .catch((): DriverResult => ({ ok: false, error: 'The provider did not answer' }));
+    this.sending = sending;
+    const sent = await sending;
+    if (this.sending === sending) this.sending = null;
+    if (this.output !== out) return null;
+    if (!sent.ok) return this.finish(out, { error: 'send_failed', detail: sent.error });
+    out.nextAt = now + Math.min(driver.timing.renewMs, left);
+    this.shown = { ...this.shown, acknowledgedLevel: command.intensity, lastAckAt: Date.now() };
+    try {
+      await this.save();
+    } catch {
+      return this.output === out ? this.finish(out, { error: 'state_unavailable' }) : null;
     }
-    if (applied.mode === 'stop' || applied.intensity === 0 || applied.durationMs === 0) {
-      next = await this.stop(s, now);
-    } else {
-      const start = continuing ? s.holdStartedAt! : now;
-      const deadline = Math.min(
-        start + applied.durationMs,
-        client.actor.expires,
-        permission.grant.expiresAt ? Date.parse(permission.grant.expiresAt) : Infinity,
-        client.socket ? (renewal ? s.lastHeartbeatAt! : now) + HEARTBEAT_MS : Infinity,
-      );
-      if (deadline <= now) next = await this.stop(s, now);
-      else {
-        const due = !continuing || now >= (s.renewAt ?? 0);
-        const sliceMs = permission.kind === 'pishock' ? 1000 : 400;
-        const durationMs = client.socket ? Math.min(sliceMs, deadline - now) : applied.durationMs;
-        if (due) {
-          const sent = await driver
-            .send({ mode: applied.mode, intensity: applied.intensity, durationMs })
-            .catch(() => ({ ok: false }));
-          if (!sent.ok) {
-            await this.broadcast(await this.stop({ ...s, socket: client.socket }, now));
-            await this.log(client, permission, applied, 'send_failed');
-            return Response.json({ error: 'send_failed' }, { status: 502 });
-          }
-        }
-        next = {
-          requestedLevel: applied.intensity,
-          acknowledgedLevel: due ? applied.intensity : s.acknowledgedLevel,
-          lastAckAt: due ? now : s.lastAckAt,
-          lastCommandAt: continuing ? s.lastCommandAt : now,
-          lastHeartbeatAt: client.socket ? (renewal ? s.lastHeartbeatAt : now) : null,
-          holdStartedAt: client.socket ? start : null,
-          socket: client.socket,
-          deadline,
-          renewAt: client.socket ? (due ? now + durationMs : s.renewAt) : undefined,
-          mode: applied.mode,
-        };
-        await this.save(next);
-      }
-    }
-    if (!renewal) await this.log(client, permission, applied, hardware ? 'sent' : 'simulated');
-    if (!renewal || next.socket === null) await this.broadcast(next);
-    return Response.json(this.state(next));
+    await this.broadcast(client.device);
+    return null;
   }
 
-  async fetch(req: Request): Promise<Response> {
-    return this.ctx.blockConcurrencyWhile(async () => {
-      const client: Client = JSON.parse(req.headers.get('x-session-client')!);
-      const permission = await access(this.env.DB, client.actor, client.device);
-      if (!permission) return Response.json({ error: 'device_not_found' }, { status: 404 });
-      if (req.method === 'POST') {
-        const cmd = CommandSchema.safeParse(await req.json());
-        if (!cmd.success) return Response.json({ error: 'invalid_body' }, { status: 400 });
-        return this.command(client, permission, cmd.data);
-      }
-      if (!canView(permission)) return Response.json({ error: 'view_required' }, { status: 403 });
-      if (req.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
-        return Response.json({ error: 'websocket_required' }, { status: 426 });
-      const pair = new WebSocketPair();
-      const ws = pair[1];
-      this.ctx.acceptWebSocket(ws);
-      ws.serializeAttachment({ ...client, socket: crypto.randomUUID() });
-      ws.send(JSON.stringify(this.state(await this.current())));
-      const headers = req.headers.has('Sec-WebSocket-Protocol')
-        ? { 'Sec-WebSocket-Protocol': req.headers.get('Sec-WebSocket-Protocol')! }
-        : undefined;
-      return new Response(null, { status: 101, webSocket: pair[0], headers });
-    });
+  private endOf(out: Output, permission: Access) {
+    if (permission.owner) return out.endsAt;
+    const { maxDuration, expiresAt } = permission.grant;
+    return Math.min(out.endsAt, out.startedAt + maxDuration * 1000, expiresAt ? Date.parse(expiresAt) : NEVER);
   }
-  async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
-    await this.ctx.blockConcurrencyWhile(async () => {
-      let raw: unknown;
-      try {
-        if (typeof data === 'string' && data.length <= 512) raw = JSON.parse(data);
-      } catch {
-        /* Invalid frame. */
-      }
-      const msg = LiveMessage.safeParse(raw);
-      if (!msg.success) {
-        ws.close(1008, 'Invalid message');
-        return;
-      }
-      await this.current();
-      const client: Client = ws.deserializeAttachment();
-      const permission = await access(this.env.DB, client.actor, client.device);
-      if (!canView(permission)) {
-        ws.close(1008, 'Access ended');
-        return;
-      }
-      if (client.requiresRelease && msg.data.type === 'hold' && msg.data.level > 0) {
-        ws.send(JSON.stringify({ error: 'release_required' }));
-        return;
-      }
-      const cmd: Command =
-        msg.data.type === 'release' || !msg.data.level
-          ? { mode: 'stop' }
-          : { mode: msg.data.mode, intensity: msg.data.level, durationMs: Number.MAX_SAFE_INTEGER };
-      const res = await this.command(client, permission, cmd);
-      if (cmd.mode === 'stop' && res.ok) ws.serializeAttachment({ ...client, requiresRelease: false });
-      if (!res.ok) ws.send(JSON.stringify(await res.json()));
-    });
+
+  /** Ends `out` from inside the chain: time is up, access ended, the finger went silent, or a pulse failed. */
+  private async finish(out: Output, failure: Failure | null): Promise<Failure | null> {
+    this.take();
+    this.markSocket(out.client.socket, { mustLift: true });
+    await this.end(out);
+    const socket = this.socketOf(out.client.socket);
+    if (failure && socket) this.push(socket, { type: 'error', ...failure });
+    await this.broadcast(out.client.device);
+    return failure;
   }
-  async webSocketClose(ws: WebSocket, code: number, reason: string) {
-    await this.ctx.blockConcurrencyWhile(async () => {
-      const client: Client = ws.deserializeAttachment();
-      const s = await this.current();
-      if (client.socket === s.socket && s.socket !== null)
-        await this.broadcast(await this.stop(s, Date.now()));
-      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CLOSING)
-        ws.close(code === 1006 ? 1000 : code, reason);
-    });
+
+  /** Takes the output off, so that nothing more is sent for it. A cooldown counts from here. */
+  private take() {
+    const out = this.output;
+    this.output = null;
+    if (out?.sent) this.lastCommandAt = Date.now();
+    return out;
   }
+
+  /** Stops the device after `out` was taken off. */
+  private async end(out: Output) {
+    if (!out.sent) return this.keep();
+    await this.halt(out.client.device, 'pishock', out.driver);
+  }
+
+  /** Tells the device to stop, now and again after any pulse still on its way to the provider. */
+  private async halt(device: string, kind: DeviceDriver['kind'], known?: DeviceDriver): Promise<DriverResult> {
+    const sending = this.sending;
+    const previous = this.stopping;
+    const attempt = (driver: DeviceDriver) => driver.stop().catch((): DriverResult => ({ ok: false, error: 'The provider did not answer' }));
+    const run = (async (): Promise<DriverResult> => {
+      let driver = known;
+      if (!driver)
+        try {
+          const hardware = await connectedDriver(this.env, device);
+          this.simulated = hardware === null;
+          driver = hardware ?? simulator(kind);
+        } catch {
+          await previous;
+          return { ok: false, error: 'Stored credentials cannot be read' };
+        }
+      let result = await attempt(driver);
+      if (sending) {
+        await sending;
+        result = await attempt(driver);
+      }
+      for (const ms of STOP_RETRY_MS) {
+        if (result.ok) break;
+        await wait(ms);
+        result = await attempt(driver);
+      }
+      await previous;
+      return result;
+    })();
+    this.stopping = run;
+    // A restart during the stop must not bring the output back.
+    void this.keep();
+    const result = await run;
+    if (this.stopping === run) this.stopping = null;
+    if (!result.ok) return this.stopFailed(result.error);
+    this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: Date.now(), stopUnconfirmed: false };
+    await this.keep();
+    return result;
+  }
+
+  private async stopFailed(error: string): Promise<DriverResult> {
+    this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, stopUnconfirmed: true };
+    await this.keep();
+    return { ok: false, error };
+  }
+
   async alarm() {
-    await this.ctx.blockConcurrencyWhile(async () => {
-      const state = await this.current();
-      if (state.renewAt === undefined || state.socket === null || state.renewAt > Date.now()) {
-        await this.broadcast(state);
-        return;
-      }
-      const client = this.ctx
-        .getWebSockets()
-        .map((ws) => ws.deserializeAttachment() as Client)
-        .find((client) => client.socket === state.socket);
-      const permission = client && (await access(this.env.DB, client.actor, client.device));
-      if (client && permission && canView(permission)) {
-        const response = await this.command(
-          client,
-          permission,
-          {
-            mode: state.mode ?? 'vibrate',
-            intensity: state.requestedLevel,
-            durationMs: Number.MAX_SAFE_INTEGER,
-          },
-          true,
-        );
-        if (response.ok || response.status === 502) return;
-      }
-      await this.broadcast(await this.stop(state, Date.now()));
+    const out = this.output;
+    if (!out) return;
+    if (out === this.interrupted) return void (await this.finish(out, { error: 'interrupted' }));
+    const now = Date.now();
+    if (out.client.socket !== null && now - out.heartbeatAt >= HEARTBEAT_MS) await this.finish(out, { error: 'heartbeat_lost' });
+    else if (now >= out.nextAt) await this.pulse(out);
+    else await this.save();
+  }
+
+  // Live sockets
+
+  async fetch(req: Request): Promise<Response> {
+    const client: Client = JSON.parse(req.headers.get('x-session-client')!);
+    const permission = await access(this.env.DB, client.actor, client.device);
+    if (!permission) return Response.json({ error: 'device_not_found' }, { status: 404 });
+    if (!canView(permission)) return Response.json({ error: 'view_required' }, { status: 403 });
+    this.simulated = !(await isLinked(this.env.DB, client.device));
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1]);
+    pair[1].serializeAttachment({ ...client, socket: crypto.randomUUID(), pressing: false, mustLift: false } satisfies Attachment);
+    this.push(pair[1], this.frame());
+    const protocol = req.headers.get('Sec-WebSocket-Protocol');
+    return new Response(null, {
+      status: 101,
+      webSocket: pair[0],
+      headers: protocol ? { 'Sec-WebSocket-Protocol': protocol } : undefined,
     });
+  }
+
+  async webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
+    let raw: unknown;
+    try {
+      if (typeof data === 'string' && data.length <= 20_000) raw = JSON.parse(data);
+    } catch {
+      /* Rejected below. */
+    }
+    const message = LiveMessageSchema.safeParse(raw);
+    if (!message.success) return this.close(ws, 1008, 'Invalid message');
+    if (message.data.type === 'auth') return this.renew(ws, message.data.token);
+    if (message.data.type === 'release') {
+      this.mark(ws, { pressing: false, mustLift: false });
+      return this.lift(ws);
+    }
+    const { level, mode } = message.data;
+    const client = this.attachment(ws);
+    if (level === 0) return this.lift(ws);
+    if (!client.pressing) this.mark(ws, { pressing: true });
+    if (client.mustLift) return this.push(ws, { type: 'error', error: 'release_required' });
+    const out = this.output;
+    if (out?.client.socket === client.socket) {
+      const lowered = level < out.intensity;
+      out.heartbeatAt = Date.now();
+      out.intensity = level;
+      out.mode = mode;
+      // A restart must not bring a higher level back.
+      if (lowered) void this.keep();
+      return this.push(ws, this.frame());
+    }
+    // The first message of a hold is still being checked. The newest level wins.
+    const waiting = [...this.starting].find((s) => s.client.socket === client.socket);
+    if (waiting) {
+      waiting.intensity = level;
+      waiting.mode = mode;
+      return this.push(ws, this.frame());
+    }
+    if (client.actor.expires <= Date.now()) return this.close(ws, TOKEN_EXPIRED, 'Token expired');
+    const person: Client = { device: client.device, actor: client.actor, socket: client.socket };
+    const failure = await this.start({ client: person, mode, intensity: level, durationMs: NEVER });
+    // A refused hold must not begin by itself later, when the reason goes away under a finger still down.
+    if (!failure || failure.error === 'cancelled') return;
+    if (failure.error === 'device_not_found') return this.close(ws, ACCESS_ENDED, 'Access ended');
+    if (this.attachment(ws).mustLift) return;
+    this.mark(ws, { mustLift: true });
+    this.push(ws, { type: 'error', ...failure });
+  }
+
+  /** The finger left the screen. This needs no permission check and waits for nothing. */
+  private async lift(ws: WebSocket) {
+    const { socket, device } = this.attachment(ws);
+    for (const start of this.starting) if (start.client.socket === socket) this.starting.delete(start);
+    const out = this.output;
+    if (out?.client.socket !== socket) return this.push(ws, this.frame());
+    this.take();
+    await this.end(out);
+    await this.broadcast(device);
+  }
+
+  /** Swaps in a fresh token, for the same person only. */
+  private async renew(ws: WebSocket, token: string) {
+    const actor = await this.verify(token, this.env);
+    const current = this.attachment(ws).actor;
+    if (!actor || actor.kind !== current.kind || actor.id !== current.id) return this.close(ws, TOKEN_EXPIRED, 'Token refused');
+    this.mark(ws, { actor });
+    if (this.output?.client.socket === this.attachment(ws).socket) this.output.client.actor = actor;
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, reason: string) {
+    await this.lift(ws);
+    // 1005 and 1006 are only ever reported, never sent.
+    this.close(ws, code === 1005 || code === 1006 || code === 1015 ? 1000 : code, reason);
+  }
+  async webSocketError(ws: WebSocket) {
+    await this.lift(ws);
+  }
+
+  // Helpers
+
+  /**
+   * A hold needs a live token. A one-shot was authorised when it was sent, so only the grant or the invitation
+   * can end it: a sign-in token lasts a minute, less than what an owner may ask for.
+   */
+  private permissionOf({ actor, device, socket }: Client) {
+    return access(this.env.DB, socket === null ? { ...actor, expires: NEVER } : actor, device);
+  }
+  private attachment(ws: WebSocket) {
+    return ws.deserializeAttachment() as Attachment;
+  }
+  private mark(ws: WebSocket, change: Partial<Attachment>) {
+    ws.serializeAttachment({ ...this.attachment(ws), ...change });
+  }
+  private socketOf(socket: string | null) {
+    return socket === null ? undefined : this.ctx.getWebSockets().find((ws) => this.attachment(ws).socket === socket);
+  }
+  private markSocket(socket: string | null, change: Partial<Attachment>) {
+    const ws = this.socketOf(socket);
+    if (ws) this.mark(ws, change);
+  }
+  private frame(): StateFrame {
+    return { type: 'state', simulated: this.simulated, ...this.shown };
+  }
+  private push(ws: WebSocket, frame: LiveFrame) {
+    try {
+      ws.send(JSON.stringify(frame));
+    } catch {
+      /* Already closed. */
+    }
+  }
+  private close(ws: WebSocket, code: number, reason: string) {
+    try {
+      ws.close(code, reason);
+    } catch {
+      /* Already closed. */
+    }
+  }
+  private async broadcast(device: string) {
+    const sockets = this.ctx.getWebSockets();
+    if (!sockets.length) return;
+    try {
+      this.simulated = !(await isLinked(this.env.DB, device));
+    } catch {
+      /* Keep the last known answer. */
+    }
+    await Promise.all(
+      sockets.map(async (ws) => {
+        const { actor } = this.attachment(ws);
+        if (actor.expires <= Date.now()) return this.close(ws, TOKEN_EXPIRED, 'Token expired');
+        try {
+          if (!canView(await access(this.env.DB, actor, device))) return this.close(ws, ACCESS_ENDED, 'Access ended');
+        } catch {
+          return this.close(ws, 1011, 'State unavailable');
+        }
+        this.push(ws, this.frame());
+      }),
+    );
+  }
+  private async save() {
+    const out = this.output;
+    const saved: Saved = { output: null, shown: this.shown, lastCommandAt: this.lastCommandAt, simulated: this.simulated };
+    if (this.stopping)
+      saved.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, stopUnconfirmed: true };
+    if (out) {
+      const { driver: _, ...plain } = out;
+      saved.output = plain;
+    }
+    await this.ctx.storage.put('state', saved);
+    if (this.output !== out) return;
+    if (!out) return this.ctx.storage.deleteAlarm();
+    const silentAt = out.client.socket === null ? Infinity : out.heartbeatAt + HEARTBEAT_MS;
+    const at = Math.min(out.nextAt, silentAt);
+    await this.ctx.storage.setAlarm(at === Infinity ? Date.now() + FALLBACK_ALARM_MS : at);
+  }
+  /** Saves after a stop, whose answer must not depend on storage. */
+  private async keep() {
+    try {
+      await this.save();
+    } catch (error) {
+      console.error('save', error);
+    }
+  }
+  /** Losing an audit row must never break an output or a stop. */
+  private async log(client: Client, spaceId: string, command: Command, outcome: string) {
+    try {
+      await this.env.DB.prepare(
+        'INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome) VALUES (?,?,?,?,?,?)',
+      )
+        .bind(Date.now(), spaceId, client.device, who(client), JSON.stringify(command), outcome)
+        .run();
+    } catch (error) {
+      console.error('audit_log', error);
+    }
   }
 }

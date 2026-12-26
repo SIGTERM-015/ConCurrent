@@ -15,15 +15,17 @@ export default defineConfig({
     assets: webBuilt
       ? {
           notFoundHandling: 'single-page-application',
-          runWorkerFirst: ['/api/*', '/healthz', '/openapi.json', '/mcp', '/hooks/*'],
+          runWorkerFirst: ['/api/*', '/healthz', '/config', '/openapi.json', '/mcp', '/hooks/*'],
         }
       : undefined,
     env: {
       VERSION: bindings.text(process.env.CONCURRENT_VERSION ?? '0.0.0-dev'),
       DB: bindings.d1({ name: 'concurrent' }),
       SESSIONS: bindings.durableObject({ worker: 'concurrent', exportName: 'DeviceSession' }),
-      CLERK_ISSUER: bindings.text(process.env.CLERK_ISSUER ?? ''),
-      CLERK_JWKS_URL: bindings.text(process.env.CLERK_JWKS_URL ?? ''),
+      // Public, but a secret so that an update keeps the deployed value instead of blanking it.
+      CLERK_PUBLISHABLE_KEY: bindings.secret(),
+      PISHOCK_BASE_URL: bindings.text(process.env.PISHOCK_BASE_URL ?? ''),
+      OPENSHOCK_BASE_URL: bindings.text(process.env.OPENSHOCK_BASE_URL ?? ''),
       CREDENTIALS_KEY: bindings.secret(),
       GUEST_TOKEN_SECRET: bindings.secret(),
       ASSETS: webBuilt ? bindings.assets() : undefined,

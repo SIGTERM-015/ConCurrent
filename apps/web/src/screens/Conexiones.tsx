@@ -1,73 +1,71 @@
+import type { ConnectionView } from '@concurrent/core';
 import { useEffect, useState } from 'preact/hooks';
-import { z } from 'zod';
-import {
-  CreateConnectionInputSchema,
-  DeviceLinkInputSchema,
-  type ApiClient,
-  type Connection,
-  type CreateConnectionInput,
-  type Device,
-} from '../api/client';
+import type { ApiClient, Device } from '../api/client';
+import { explain } from '../api/errors';
 import type { ControlState } from '../control/session';
-import { clockTime } from '../ui/format';
+import { clockTime, providerName } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { Sheet } from '../ui/sheet';
+import { ConfirmSheet } from '../ui/sheet';
+import { useShell } from '../ui/shell';
 
-const KIND_LABEL: Record<Connection['kind'], string> = {
-  pishock: 'PiShock',
-  openshock: 'OpenShock',
-};
+type Removal = { kind: 'device' | 'link'; device: Device } | { kind: 'account'; spaceId: string; account: ConnectionView };
+type Account = { spaceId: string; account: ConnectionView };
 
 export function Conexiones({
   api,
-  device,
+  devices,
   live,
+  onLiveLink,
+  onAdd,
   onLink,
-  toast,
+  onChange,
 }: {
   api: ApiClient;
-  device: Device;
+  /** The ones this person owns. */
+  devices: Device[];
   live: ControlState;
-  onLink: () => void;
-  toast: (t: string) => void;
+  onLiveLink: () => void;
+  onAdd: () => void;
+  onLink: (device: Device) => void;
+  onChange: () => Promise<void>;
 }) {
-  const [list, setList] = useState<Connection[] | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [linking, setLinking] = useState<Connection | null>(null);
+  const { toast } = useShell();
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [error, setError] = useState('');
+  const [removing, setRemoving] = useState<Removal | null>(null);
 
-  const reload = () => api.connections(device.spaceId).then(setList, () => setList([]));
-
-  useEffect(() => {
-    void reload();
-  }, [api, device.spaceId]);
-
-  const remove = async (c: Connection) => {
+  const load = async () => {
+    setError('');
     try {
-      await api.deleteConnection(device.spaceId, c.id);
-      setList((prev) => prev?.filter((x) => x.id !== c.id) ?? null);
-      toast(`${c.label} eliminada`);
-    } catch {
-      toast(`No se pudo eliminar ${c.label}`);
+      const { actor, spaces } = await api.me();
+      const mine = spaces.filter((s) => s.ownerId === actor.id);
+      const lists = await Promise.all(
+        mine.map(async ({ id: spaceId }) => (await api.connections(spaceId)).map((account) => ({ spaceId, account }))),
+      );
+      setAccounts(lists.flat());
+    } catch (e) {
+      setError(explain(e));
     }
   };
+  useEffect(() => void load(), [api]);
+
+  const accountOf = (device: Device) => accounts?.find((a) => a.account.deviceIds.includes(device.id))?.account.label;
+  const namesOn = (account: ConnectionView) => devices.filter((d) => account.deviceIds.includes(d.id)).map((d) => d.name);
 
   return (
     <section class="side" aria-labelledby="conexiones-title">
-      <div class="folio">{api.kind === 'demo' ? 'Modo demostración' : 'Tu espacio'}</div>
+      <div class="folio">Lo tuyo</div>
       <h1 id="conexiones-title">Conexiones</h1>
-      <p class="intro">
-        Cuentas PiShock y OpenShock vinculadas a este espacio. Las credenciales se cifran al guardar y nunca vuelven a mostrarse.
-      </p>
       <div class="rows">
-        <button class="row" onClick={onLink}>
+        <button class="row" onClick={onLiveLink}>
           <span class="token">
             <Icon name="Control" />
           </span>
           <span class="text">
             <strong>Enlace en vivo</strong>
             <small>
-              {live.link === 'up' ? 'Enlazado' : live.link === 'connecting' ? 'Conectando' : 'Sin enlace'} ·{' '}
-              {live.ackAt ? `Última confirmación a las ${clockTime(live.ackAt)}` : 'Sin confirmaciones todavía'}
+              {live.link === 'up' ? (live.simulated ? 'Con el simulador' : 'Enlazado') : live.link === 'connecting' ? 'Conectando' : 'Sin enlace'} ·{' '}
+              {live.ackAt === null ? 'Sin confirmaciones todavía' : `Última confirmación a las ${clockTime(live.ackAt)}`}
             </small>
           </span>
           <span class="arrow" aria-hidden="true">
@@ -77,331 +75,118 @@ export function Conexiones({
       </div>
 
       <div class="between section-head">
-        <h2 class="section-title">Cuentas guardadas</h2>
-        <button class="plain" onClick={() => setAdding(true)}>
-          + Añadir conexión
+        <h2 class="section-title">Tus aparatos</h2>
+        <button class="plain" onClick={onAdd}>
+          + Añadir
         </button>
       </div>
-
       <div class="rows">
-        {list === null && <p class="sub pad">Cargando…</p>}
-        {list && list.length === 0 && (
-          <p class="sub pad">No hay credenciales guardadas todavía en este espacio.</p>
-        )}
-        {list?.map((c) => (
-          <div class="row" key={c.id}>
+        {devices.length === 0 && <p class="sub pad">Todavía no tienes ninguno propio.</p>}
+        {devices.map((d) => (
+          <div class="row" key={d.id}>
             <span class="token">
-              <Icon name="Conexiones" />
+              <Icon name="band" />
             </span>
             <span class="text">
-              <strong>{c.label}</strong>
+              <strong>{d.name}</strong>
               <small>
-                {KIND_LABEL[c.kind]} · Credenciales guardadas (solo escritura)
-                {c.deviceIds.includes(device.id) ? ' · Vinculada a este aparato' : ''}
+                {d.linked
+                  ? `${accountOf(d) ?? providerName[d.kind]}${d.online === false ? ' · Apagado o sin red' : ''}`
+                  : 'Simulador · No llega a ningún aparato'}
               </small>
             </span>
-            {c.kind === device.kind && !c.deviceIds.includes(device.id) && device.isOwner && (
-              <button class="plain" onClick={() => setLinking(c)} aria-label={`Vincular ${device.name} a ${c.label}`}>
-                Vincular
+            <span class="row-actions">
+              <button class="plain" onClick={() => onLink(d)} aria-label={`${d.linked ? 'Cambiar el vínculo de' : 'Vincular'} ${d.name}`}>
+                {d.linked ? 'Cambiar' : 'Vincular'}
               </button>
-            )}
-            <button
-              class="plain"
-              onClick={() => remove(c)}
-              aria-label={`Eliminar conexión ${c.label}`}
-            >
-              Eliminar
-            </button>
+              {d.linked && (
+                <button class="plain" onClick={() => setRemoving({ kind: 'link', device: d })} aria-label={`Desvincular ${d.name}`}>
+                  Desvincular
+                </button>
+              )}
+              <button class="plain" onClick={() => setRemoving({ kind: 'device', device: d })} aria-label={`Eliminar ${d.name}`}>
+                Eliminar
+              </button>
+            </span>
           </div>
         ))}
       </div>
 
-      {linking && (
-        <LinkSheet
-          api={api}
-          device={device}
-          connection={linking}
-          onClose={() => setLinking(null)}
-          onLinked={() => {
-            const id = linking.id;
-            setList((prev) =>
-              prev?.map((x) => ({
-                ...x,
-                deviceIds:
-                  x.id === id
-                    ? [...x.deviceIds.filter((d) => d !== device.id), device.id]
-                    : x.deviceIds.filter((d) => d !== device.id),
-              })) ?? null,
-            );
-            setLinking(null);
-            toast(`${device.name} vinculado a ${linking.label}`);
-          }}
-        />
-      )}
+      <h2 class="section-title">Cuentas guardadas</h2>
+      <div class="rows">
+        {error ? (
+          <div class="problem" role="alert">
+            <p>No he podido cargar la lista. {error}</p>
+            <div class="actions">
+              <button class="action" onClick={load}>
+                Reintentar
+              </button>
+            </div>
+          </div>
+        ) : !accounts ? (
+          <p class="sub pad">Cargando…</p>
+        ) : accounts.length === 0 ? (
+          <p class="sub pad">Ninguna todavía. Se guardan al vincular un aparato.</p>
+        ) : (
+          accounts.map(({ spaceId, account }) => (
+            <div class="row" key={account.id}>
+              <span class="token">
+                <Icon name="Conexiones" />
+              </span>
+              <span class="text">
+                <strong>{account.label}</strong>
+                <small>{namesOn(account).join(', ') || 'Sin aparatos'} · Cifrada</small>
+              </span>
+              <span class="row-actions">
+                <button class="plain" onClick={() => setRemoving({ kind: 'account', spaceId, account })} aria-label={`Eliminar la cuenta ${account.label}`}>
+                  Eliminar
+                </button>
+              </span>
+            </div>
+          ))
+        )}
+      </div>
 
-      {adding && (
-        <AddConnectionSheet
-          api={api}
-          spaceId={device.spaceId}
-          onClose={() => setAdding(false)}
-          onCreated={(created) => {
-            setList((prev) => (prev ? [...prev, created] : [created]));
-            setAdding(false);
-            toast(`${created.label} guardada`);
+      {removing && (
+        <ConfirmSheet
+          {...describe(removing, removing.kind === 'account' ? namesOn(removing.account) : [])}
+          run={(force) =>
+            removing.kind === 'account'
+              ? api.deleteConnection(removing.spaceId, removing.account.id, force)
+              : removing.kind === 'device'
+                ? api.deleteDevice(removing.device.id, force)
+                : api.unlinkDevice(removing.device.id, force).then(() => {})
+          }
+          onDone={() => {
+            setRemoving(null);
+            toast('Hecho');
+            void Promise.all([load(), onChange()]);
           }}
+          onClose={() => setRemoving(null)}
         />
       )}
     </section>
   );
 }
 
-function AddConnectionSheet({
-  api,
-  spaceId,
-  onClose,
-  onCreated,
-}: {
-  api: ApiClient;
-  spaceId: string;
-  onClose: () => void;
-  onCreated: (c: Connection) => void;
-}) {
-  const [kind, setKind] = useState<'pishock' | 'openshock'>('pishock');
-  const [label, setLabel] = useState('');
-  // PiShock write-only fields
-  const [username, setUsername] = useState('');
-  const [apiKey, setApiKey] = useState('');
-  const [shareCode, setShareCode] = useState('');
-  // OpenShock write-only fields
-  const [apiToken, setApiToken] = useState('');
-  const [shockerId, setShockerId] = useState('');
-  const [baseUrl, setBaseUrl] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const clearSecrets = () => {
-    setApiKey('');
-    setShareCode('');
-    setApiToken('');
+function describe(removal: Removal, affected: string[]) {
+  if (removal.kind === 'account')
+    return {
+      title: 'Eliminar la cuenta',
+      text: affected.length
+        ? `${affected.join(' y ')} dejará de llegar al aparato y pasará al simulador.`
+        : `Se borran los datos de ${removal.account.label}.`,
+      action: 'Eliminar',
+    };
+  if (removal.kind === 'device')
+    return {
+      title: `Eliminar ${removal.device.name}`,
+      text: 'Se borra de aquí, y nadie de los que invitaste podrá usarlo. Antes lo paro.',
+      action: 'Eliminar',
+    };
+  return {
+    title: `Desvincular ${removal.device.name}`,
+    text: 'Lo paro y pasa al simulador. No llegará nada al aparato hasta que lo vincules otra vez.',
+    action: 'Desvincular',
   };
-
-  const submit = async (e: Event) => {
-    e.preventDefault();
-    setError('');
-
-    const payload: CreateConnectionInput =
-      kind === 'pishock'
-        ? {
-            kind: 'pishock',
-            label: label.trim(),
-            config: {
-              kind: 'pishock',
-              username: username.trim(),
-              apiKey: apiKey.trim(),
-              shareCode: shareCode.trim(),
-              ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-            },
-          }
-        : {
-            kind: 'openshock',
-            label: label.trim(),
-            config: {
-              kind: 'openshock',
-              apiToken: apiToken.trim(),
-              shockerId: shockerId.trim(),
-              ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-            },
-          };
-
-    const checked = CreateConnectionInputSchema.safeParse(payload);
-    if (!checked.success) {
-      setError(
-        kind === 'openshock'
-          ? 'Revisa los campos: el Shocker ID debe ser un UUID válido y el token no puede estar vacío.'
-          : 'Completa etiqueta, usuario, API key y share code de PiShock.',
-      );
-      return;
-    }
-
-    setSaving(true);
-    try {
-      const created = await api.createConnection(spaceId, payload);
-      clearSecrets();
-      onCreated(created);
-    } catch {
-      setError('No se pudo guardar la conexión.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Sheet title="Nueva conexión" onClose={onClose}>
-      <form onSubmit={submit} autoComplete="off">
-        <p>
-          Formulario de solo escritura: las claves se envían cifradas al servidor y nunca se vuelven a mostrar.
-        </p>
-        <label class="formrow">
-          <span>Proveedor</span>
-          <select
-            value={kind}
-            onChange={(e) => {
-              setKind(e.currentTarget.value as 'pishock' | 'openshock');
-              setError('');
-            }}
-          >
-            <option value="pishock">PiShock</option>
-            <option value="openshock">OpenShock</option>
-          </select>
-        </label>
-        <input
-          class="wide"
-          required
-          maxLength={128}
-          placeholder="Etiqueta (ej. PiShock casa)"
-          aria-label="Etiqueta de la conexión"
-          value={label}
-          onInput={(e) => setLabel(e.currentTarget.value)}
-        />
-        {kind === 'pishock' ? (
-          <>
-            <input
-              class="wide"
-              required
-              placeholder="Usuario de PiShock"
-              aria-label="Usuario de PiShock"
-              autoComplete="off"
-              value={username}
-              onInput={(e) => setUsername(e.currentTarget.value)}
-            />
-            <input
-              class="wide"
-              type="password"
-              required
-              placeholder="API Key de PiShock"
-              aria-label="API Key de PiShock"
-              autoComplete="new-password"
-              value={apiKey}
-              onInput={(e) => setApiKey(e.currentTarget.value)}
-            />
-            <input
-              class="wide"
-              type="password"
-              required
-              placeholder="Share code"
-              aria-label="Share code de PiShock"
-              autoComplete="new-password"
-              value={shareCode}
-              onInput={(e) => setShareCode(e.currentTarget.value)}
-            />
-          </>
-        ) : (
-          <>
-            <input
-              class="wide"
-              type="password"
-              required
-              placeholder="API Token de OpenShock"
-              aria-label="API Token de OpenShock"
-              autoComplete="new-password"
-              value={apiToken}
-              onInput={(e) => setApiToken(e.currentTarget.value)}
-            />
-            <input
-              class="wide"
-              required
-              placeholder="Shocker ID (UUID)"
-              aria-label="Shocker ID de OpenShock"
-              autoComplete="off"
-              value={shockerId}
-              onInput={(e) => setShockerId(e.currentTarget.value)}
-            />
-          </>
-        )}
-        <input
-          class="wide"
-          type="url"
-          placeholder="URL del servidor (opcional)"
-          aria-label="URL base opcional"
-          value={baseUrl}
-          onInput={(e) => setBaseUrl(e.currentTarget.value)}
-        />
-        {error && <p class="error">{error}</p>}
-        <div class="actions">
-          <button class="action" type="submit" disabled={saving}>
-            {saving ? 'Guardando…' : 'Guardar credenciales'}
-          </button>
-          <button class="plain" type="button" onClick={onClose}>
-            Cancelar
-          </button>
-        </div>
-      </form>
-    </Sheet>
-  );
-}
-
-function LinkSheet({
-  api,
-  device,
-  connection,
-  onClose,
-  onLinked,
-}: {
-  api: ApiClient;
-  device: Device;
-  connection: Connection;
-  onClose: () => void;
-  onLinked: () => void;
-}) {
-  const [remoteId, setRemoteId] = useState('');
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const isPi = connection.kind === 'pishock';
-
-  const submit = async (e: Event) => {
-    e.preventDefault();
-    setError('');
-    const checked = DeviceLinkInputSchema.safeParse({ connectionId: connection.id, remoteId });
-    if (!checked.success || (!isPi && !z.uuid().safeParse(checked.data.remoteId).success)) {
-      setError(isPi ? 'Escribe el share code.' : 'El Shocker ID debe ser un UUID válido.');
-      return;
-    }
-    setSaving(true);
-    try {
-      await api.linkDevice(device.id, checked.data);
-      onLinked();
-    } catch {
-      setError('No se pudo vincular. Comprueba que la conexión es del mismo proveedor.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <Sheet title={`Vincular ${device.name}`} onClose={onClose}>
-      <form onSubmit={submit} autoComplete="off">
-        <p>
-          Desde ahora las órdenes de {device.name} llegarán al aparato real de {connection.label}. Sin vínculo se
-          quedan en el simulador.
-        </p>
-        <input
-          class="wide"
-          required
-          placeholder={isPi ? 'Share code de PiShock' : 'Shocker ID (UUID)'}
-          aria-label={isPi ? 'Share code' : 'Shocker ID'}
-          value={remoteId}
-          onInput={(e) => setRemoteId(e.currentTarget.value)}
-        />
-        {error && <p class="error">{error}</p>}
-        <div class="actions">
-          <button class="action" type="submit" disabled={saving}>
-            {saving ? 'Vinculando…' : 'Vincular'}
-          </button>
-          <button class="plain" type="button" onClick={onClose}>
-            Cancelar
-          </button>
-        </div>
-      </form>
-    </Sheet>
-  );
 }

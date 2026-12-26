@@ -48,8 +48,8 @@ export default defineConfig({
 			},
 			routeMiddleware: './src/route-data.ts',
 			sidebar: [
-				{ label: 'Start here', items: ['introduction', 'quick-start'] },
-				{ label: 'Understand', items: ['concepts', 'architecture', 'releases'] },
+				{ label: 'Start here', items: ['introduction', 'quick-start', 'deploy'] },
+				{ label: 'Understand', items: ['concepts', 'architecture', 'api', 'releases'] },
 				{ label: 'Features', items: ['integrations', 'mcp', 'webhooks', 'mini-games', 'android-widgets'] },
 				{ label: 'Project', items: ['contributing', 'roadmap'] },
 			],

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { compareVersions, nextBase, plan, versionsOf } from '../release.mjs';
+import { compareVersions, gitIo, nextBase, PATHS, plan, versionsOf } from '../release.mjs';
 
 const NOW = new Date('2026-12-13T03:17:00Z');
 
@@ -83,4 +87,78 @@ test('a fix on release-X.Y publishes the next patch of that line', () => {
 
 test('nightlies come only from main', () => {
 	assert.throws(() => plan({ ...base, refName: 'release-0.3', io: io() }), /Nightlies come from main/);
+});
+
+function withGitRepo(fn) {
+	const dir = mkdtempSync(join(tmpdir(), 'concurrent-release-test-'));
+	const git = (...args) =>
+		execFileSync('git', args, {
+			cwd: dir,
+			encoding: 'utf8',
+			env: {
+				...process.env,
+				GIT_AUTHOR_NAME: 'Test',
+				GIT_AUTHOR_EMAIL: 'test@example.com',
+				GIT_COMMITTER_NAME: 'Test',
+				GIT_COMMITTER_EMAIL: 'test@example.com',
+			},
+		}).trim();
+	const commitFile = (relPath, content, message) => {
+		const full = join(dir, relPath);
+		mkdirSync(dirname(full), { recursive: true });
+		writeFileSync(full, content);
+		git('add', relPath);
+		git('commit', '-m', message);
+		return git('rev-parse', 'HEAD');
+	};
+	try {
+		git('init', '-b', 'main');
+		const baseSha = commitFile('package.json', '{"name":"concurrent"}\n', 'chore: init');
+		return fn({ dir, git, commitFile, baseSha });
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+test('PATHS watches everything that ships and ignores tests and docs', () => {
+	const shipped = [
+		'apps/web/src/App.tsx',
+		'apps/worker/src/app.ts',
+		'packages/core/src/contracts.ts',
+		'packages/drivers/src/pishock.ts',
+		'packages/integrations/src/mcp.ts',
+		'pnpm-lock.yaml',
+		'pnpm-workspace.yaml',
+	];
+	for (const file of shipped) {
+		withGitRepo(({ dir, commitFile, baseSha }) => {
+			const nextSha = commitFile(file, 'export const x = 1;\n', `feat: touch ${file}`);
+			assert.equal(gitIo.changed(baseSha, nextSha, PATHS, dir), true, `expected ${file} to trigger a release`);
+			assert.deepEqual(gitIo.log(baseSha, nextSha, PATHS, dir), [`feat: touch ${file}`]);
+		});
+	}
+
+	const ignored = [
+		'apps/web/src/App.test.ts',
+		'apps/web/src/App.test.tsx',
+		'apps/worker/src/index.test.ts',
+		'apps/worker/test/worker.test.mjs',
+		'apps/web/browser/harness.mjs',
+		'packages/core/src/contracts.test.ts',
+		'packages/drivers/test/pishock.test.ts',
+		'packages/drivers/README.md',
+		'packages/integrations/test/mcp.test.ts',
+		'docs/deploy.md',
+		'apps/docs/src/content/docs/quick-start.md',
+		'README.md',
+		'e2e/providers.mjs',
+		'.github/workflows/ci.yml',
+	];
+	for (const file of ignored) {
+		withGitRepo(({ dir, commitFile, baseSha }) => {
+			const nextSha = commitFile(file, '// test or doc\n', `docs: touch ${file}`);
+			assert.equal(gitIo.changed(baseSha, nextSha, PATHS, dir), false, `expected ${file} to be ignored`);
+			assert.deepEqual(gitIo.log(baseSha, nextSha, PATHS, dir), []);
+		});
+	}
 });

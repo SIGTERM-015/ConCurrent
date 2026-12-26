@@ -1,204 +1,292 @@
+import type { Grant, LiveMessage, StateFrame } from '@concurrent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DemoClient, type ClientMessage, type Frame } from '../api/client';
+import { ApiError, toDevice, type ApiClient, type LiveHandlers } from '../api/client';
 import { ControlSession } from './session';
 
+const START = new Date('2026-12-13T20:15:00Z').getTime();
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-12-13T20:15:00Z'));
+  vi.setSystemTime(START);
 });
 afterEach(() => vi.useRealTimers());
 
-async function setup(deviceId = 'banda-ines') {
-  const api = new DemoClient(10);
-  const devices = await api.devices();
-  const device = devices.find((d) => d.id === deviceId)!;
-  const sent: ClientMessage[] = [];
-  const buzzes: unknown[] = [];
-  const live = api.live.bind(api);
-  api.live = (id, h) => {
-    const link = live(id, h);
-    return { send: (m) => (sent.push(m), link.send(m)), close: () => link.close() };
-  };
-  const session = new ControlSession(api, device, (p) => buzzes.push(p));
+const quiet: StateFrame = {
+  type: 'state',
+  simulated: false,
+  mode: null,
+  requestedLevel: 0,
+  acknowledgedLevel: 0,
+  lastAckAt: null,
+  stopUnconfirmed: false,
+};
+const grant: Grant = {
+  view: true,
+  vibrate: true,
+  sound: true,
+  shock: true,
+  maxIntensity: 60,
+  maxDuration: 15,
+  cooldown: 0,
+  games: true,
+  webhooks: false,
+};
+
+/** A Worker that answers every message at once with what was asked, until told otherwise. */
+function setup({ owner = false } = {}) {
+  const sent: LiveMessage[] = [];
+  const at: number[] = [];
+  const links: LiveHandlers[] = [];
+  const stops: Array<{ resolve: (f: StateFrame) => void; reject: (e: Error) => void }> = [];
+  const world = { answering: true, stops, sent, at, links };
+  const api = {
+    live(_: string, handlers: LiveHandlers) {
+      links.push(handlers);
+      return {
+        send(message: LiveMessage) {
+          sent.push(message);
+          at.push(Date.now() - START);
+          if (!world.answering) return true;
+          const level = message.type === 'hold' ? message.level : 0;
+          handlers.onFrame({ ...quiet, requestedLevel: level, acknowledgedLevel: level, lastAckAt: Date.now() });
+          return true;
+        },
+        close() {},
+      };
+    },
+    stop: () => new Promise<StateFrame>((resolve, reject) => stops.push({ resolve, reject })),
+    device: async () => device,
+  } as unknown as ApiClient;
+  const device = toDevice({
+    id: 'd1',
+    name: 'Collar',
+    spaceId: 's1',
+    kind: 'pishock',
+    owner,
+    ownerName: 'Inés',
+    linked: true,
+    online: null,
+    grant,
+  });
+  const changed = vi.fn();
+  const session = new ControlSession(api, device, () => {}, changed);
   session.connect();
-  await vi.advanceTimersByTimeAsync(1);
-  return { api, session, sent, buzzes, device };
+  links[0]!.onFrame(quiet);
+  return { ...world, world, session, changed };
 }
+const levels = (sent: LiveMessage[]) => sent.map((m) => (m.type === 'hold' ? m.level : m.type));
 
-describe('control session', () => {
-  it('holds at the agreed start and heartbeats every 400 ms', async () => {
-    const { session, sent } = await setup();
-    expect(session.press()).toBe(true);
-    await vi.advanceTimersByTimeAsync(1200);
-    expect(sent).toEqual([
-      { type: 'hold', level: 24, mode: 'vibrate' },
-      { type: 'hold', level: 24, mode: 'vibrate' },
-      { type: 'hold', level: 24, mode: 'vibrate' },
-      { type: 'hold', level: 24, mode: 'vibrate' },
-    ]);
-    expect(session.state.acknowledged).toBe(24);
+describe('holding', () => {
+  it('starts at the agreed level and repeats it every 400 ms', () => {
+    const { session, at, sent } = setup();
+    expect(session.press(1)).toBe(true);
+    vi.advanceTimersByTime(1200);
+    expect(at).toEqual([0, 400, 800, 1200]);
+    expect(sent[0]).toEqual({ type: 'hold', level: 20, mode: 'vibrate' });
   });
 
-  it('clamps to the cap and knocks hard there for an invited member', async () => {
-    const { session, sent, buzzes } = await setup();
-    session.press();
-    session.move(95);
-    expect(session.state.level).toBe(60);
-    expect(session.state.atCap).toBe(true);
-    expect(sent.at(-1)).toEqual({ type: 'hold', level: 60, mode: 'vibrate' });
-    expect(buzzes).toEqual([11, [22, 18, 55]]);
-  });
-
-  it('sends stop on release and the device goes to zero', async () => {
-    const { session, sent } = await setup();
-    session.press();
-    session.move(40);
-    await vi.advanceTimersByTimeAsync(50);
-    expect(session.state.acknowledged).toBe(40);
-    session.release();
-    expect(sent.at(-1)).toEqual({ type: 'release' });
-    await vi.advanceTimersByTimeAsync(50);
-    expect(session.state.acknowledged).toBe(0);
-    expect(session.state.level).toBe(24);
-    const count = sent.length;
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(sent.length).toBe(count);
-  });
-
-  it('can start a hold at a chosen level, still clamped to the cap', async () => {
-    const { session, sent } = await setup();
-    session.press(75);
-    expect(sent).toEqual([{ type: 'hold', level: 60, mode: 'vibrate' }]);
-    expect(session.state.atCap).toBe(true);
-  });
-
-  it('does not hold while the link is down', async () => {
-    const { api, session } = await setup();
-    api.dropLink();
-    expect(session.press()).toBe(false);
-  });
-
-  it('freezes on the last acknowledged level and time when the link drops', async () => {
-    const { api, session, sent } = await setup();
-    session.press();
-    session.move(42);
-    await vi.advanceTimersByTimeAsync(50);
-    api.dropLink();
-    expect(session.state).toEqual({
-      link: 'lost',
-      holding: false,
-      level: 42,
-      atCap: false,
-      acknowledged: 42,
-      ackAt: '2026-12-13T20:15:00.011Z',
-      mode: 'vibrate',
-      electroArmed: false,
-    });
-    const count = sent.length;
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(sent.length).toBe(count);
-  });
-});
-
-describe('owner mode selection and Electro confirmation', () => {
-  it('gives the owner all three modes with no cap wall, and requires deliberate Electro selection each session', async () => {
-    const { session, sent } = await setup('collar-tuyo');
-    expect(session.modes).toEqual(['vibrate', 'sound', 'shock']);
-    expect(session.state.mode).toBe('vibrate');
-    expect(session.state.electroArmed).toBe(false);
-
-    // Selecting shock without explicit confirmation fails.
-    expect(session.selectMode('shock')).toBe(false);
-    expect(session.state.mode).toBe('vibrate');
-
-    // Explicit confirmation enables Electro for this session.
-    expect(session.selectMode('shock', { confirmElectro: true })).toBe(true);
-    expect(session.state.mode).toBe('shock');
-    expect(session.state.electroArmed).toBe(true);
-
-    // Owner reaches 100 without hitting an invited cap wall.
-    expect(session.press(100)).toBe(true);
-    expect(session.state.level).toBe(100);
-    expect(session.state.atCap).toBe(false);
-    expect(sent.at(-1)).toEqual({ type: 'hold', level: 100, mode: 'shock' });
-  });
-
-  it('restricts an invited member to only the modes in their grant', async () => {
-    const { session } = await setup('banda-ines');
-    expect(session.modes).toEqual(['vibrate', 'sound']);
-    expect(session.selectMode('sound')).toBe(true);
-    expect(session.state.mode).toBe('sound');
-    expect(session.selectMode('shock', { confirmElectro: true })).toBe(false);
-    expect(session.state.mode).toBe('sound');
-  });
-});
-
-describe('link loss', () => {
-  it('freezes when the device stops answering heartbeats', async () => {
-    const { session, sent } = await setup();
-    session.press();
-    await vi.advanceTimersByTimeAsync(50);
-    expect(session.state.acknowledged).toBe(24);
-    sent.length = 0;
-    (session as unknown as { link: { send(): void } }).link.send = () => {};
-    await vi.advanceTimersByTimeAsync(1400);
-    expect(session.state.link).toBe('up');
-    await vi.advanceTimersByTimeAsync(100);
-    expect(session.state.link).toBe('lost');
-    expect(session.state.holding).toBe(false);
-    expect(session.state.level).toBe(24);
-  });
-
-  it('starts again from the agreed level after reconnecting', async () => {
-    const { api, session } = await setup();
-    session.press();
-    session.move(48);
-    await vi.advanceTimersByTimeAsync(50);
-    api.dropLink();
-    expect(session.state.level).toBe(48);
-    session.connect();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(session.state.link).toBe('up');
-    expect(session.state.level).toBe(24);
-    expect(session.state.holding).toBe(false);
-  });
-});
-
-describe('device deadman', () => {
-  it('drops to zero 1.5 s after the last heartbeat', async () => {
-    const api = new DemoClient(10);
-    const frames: Frame[] = [];
-    const link = api.live('banda-ines', { onFrame: (f) => frames.push(f), onClose: () => {} });
-    link.send({ type: 'hold', level: 50, mode: 'vibrate' });
-    await vi.advanceTimersByTimeAsync(1400);
-    expect(frames.at(-1)?.acknowledged).toBe(50);
-    await vi.advanceTimersByTimeAsync(200);
-    expect(frames.at(-1)?.acknowledged).toBe(0);
-  });
-
-  it('keeps the level while heartbeats keep coming', async () => {
-    const api = new DemoClient(10);
-    const frames: Frame[] = [];
-    const link = api.live('banda-ines', { onFrame: (f) => frames.push(f), onClose: () => {} });
-    for (let i = 0; i < 6; i++) {
-      link.send({ type: 'hold', level: 50, mode: 'vibrate' });
-      await vi.advanceTimersByTimeAsync(400);
+  it('sends at most ten levels a second, always ending on the last one', () => {
+    const { session, sent } = setup({ owner: true });
+    session.press(1);
+    for (let i = 1; i <= 70; i++) {
+      vi.advanceTimersByTime(14);
+      session.move(20 + i);
     }
-    expect(frames.at(-1)?.acknowledged).toBe(50);
+    const during = sent.length;
+    expect(during).toBeLessThanOrEqual(11);
+    vi.advanceTimersByTime(100);
+    expect(sent.at(-1)).toEqual({ type: 'hold', level: 90, mode: 'vibrate' });
   });
 
-  it('clamps a raw request above the cap', async () => {
-    const api = new DemoClient(10);
-    const frames: Frame[] = [];
-    const link = api.live('banda-ines', { onFrame: (f) => frames.push(f), onClose: () => {} });
-    link.send({ type: 'hold', level: 99, mode: 'vibrate' });
-    await vi.advanceTimersByTimeAsync(20);
-    expect(frames.at(-1)).toEqual({
-      requested: 60,
-      acknowledged: 60,
-      ackAt: '2026-12-13T20:15:00.010Z',
-      connected: true,
-      simulated: true,
-    });
+  it('releases at once and sends nothing after it, even with a level waiting', () => {
+    const { session, sent, at } = setup({ owner: true });
+    session.press(1);
+    vi.advanceTimersByTime(10);
+    session.move(50);
+    vi.advanceTimersByTime(10);
+    session.release(1);
+    expect(levels(sent)).toEqual([20, 'release']);
+    expect(at).toEqual([0, 20]);
+    vi.advanceTimersByTime(3000);
+    expect(levels(sent)).toEqual([20, 'release']);
   });
+
+  it('has one grip: a second finger can neither hold nor release', () => {
+    const { session, sent } = setup();
+    expect(session.press(1)).toBe(true);
+    expect(session.press(2)).toBe(false);
+    session.release(2);
+    expect(session.state.holding).toBe(true);
+    session.release(1);
+    expect(levels(sent)).toEqual([20, 'release']);
+    expect(session.press(2)).toBe(true);
+  });
+
+  it('never goes above the cap', () => {
+    const { session, sent } = setup();
+    session.press(1);
+    vi.advanceTimersByTime(100);
+    session.move(95);
+    expect(session.state).toMatchObject({ level: 60, atCap: true });
+    expect(levels(sent)).toEqual([20, 60]);
+  });
+});
+
+describe('the level on screen is the level sent', () => {
+  it('starts Electro at the agreed level, whatever was chosen for another mode', () => {
+    const { session, sent } = setup({ owner: true });
+    session.step(60);
+    expect(session.state.level).toBe(80);
+    expect(session.selectMode('shock')).toBe(false);
+    expect(session.selectMode('shock', { confirmElectro: true })).toBe(true);
+    expect(session.state.level).toBe(20);
+    session.press(1);
+    expect(sent).toEqual([{ type: 'hold', level: 20, mode: 'shock' }]);
+  });
+
+  it('holds at the level chosen with − and +, and goes back to it after a drag', () => {
+    const { session, sent } = setup({ owner: true });
+    session.step(7);
+    session.press(1);
+    vi.advanceTimersByTime(100);
+    session.move(60);
+    session.release(1);
+    expect(levels(sent)).toEqual([27, 60, 'release']);
+    expect(session.state.level).toBe(27);
+  });
+});
+
+describe('when the Worker ends a hold', () => {
+  it('lifts, says why, and holds again only on a new touch', () => {
+    const { session, sent, links } = setup();
+    session.press(1);
+    links[0]!.onFrame({ type: 'error', error: 'busy' });
+    links[0]!.onFrame({ type: 'error', error: 'release_required' });
+    expect(session.state).toMatchObject({ holding: false, notice: 'Otra persona lo está usando ahora mismo.' });
+    vi.advanceTimersByTime(1000);
+    expect(levels(sent)).toEqual([20, 'release']);
+    expect(session.press(1)).toBe(true);
+    expect(session.state.notice).toBe(null);
+  });
+
+  it('needs a new touch after a server failure or a relink', () => {
+    for (const [error, notice] of [
+      ['state_unavailable', 'El servidor no ha podido comprobar el estado y ha parado. Vuelve a tocar.'],
+      ['cancelled', 'El aparato se ha vuelto a vincular. Toca de nuevo.'],
+    ] as const) {
+      const { session, sent, links } = setup();
+      session.press(1);
+      links[0]!.onFrame({ type: 'error', error });
+      expect(session.state).toMatchObject({ holding: false, notice });
+      vi.advanceTimersByTime(2000);
+      expect(levels(sent)).toEqual([20, 'release']);
+    }
+  });
+
+  it('shows the reason of the provider', () => {
+    const { session, links } = setup();
+    session.press(1);
+    links[0]!.onFrame({ type: 'error', error: 'send_failed', detail: 'PiShock hub needs V3 firmware (HTTP 406)' });
+    expect(session.state.notice).toBe('El hub necesita el firmware V3. Actualízalo en PiShock.');
+  });
+});
+
+describe('losing the link', () => {
+  it('ends the hold, freezes the last confirmed level, stops over HTTP and comes back empty-handed', () => {
+    const { session, sent, links, stops } = setup();
+    session.press(1);
+    vi.advanceTimersByTime(100);
+    session.move(42);
+    links[0]!.onClose(1006);
+    expect(session.state).toMatchObject({ link: 'lost', holding: false, level: 42, acknowledged: 42 });
+    expect(stops).toHaveLength(1);
+    vi.advanceTimersByTime(250);
+    expect(links).toHaveLength(2);
+    links[1]!.onFrame(quiet);
+    expect(session.state).toMatchObject({ link: 'up', holding: false, level: 20 });
+    vi.advanceTimersByTime(5000);
+    expect(levels(sent)).toEqual([20, 42]);
+  });
+
+  it('notices silence during a hold after 1.5 s', () => {
+    const { session, world } = setup();
+    world.answering = false;
+    session.press(1);
+    vi.advanceTimersByTime(1499);
+    expect(session.state.link).toBe('up');
+    vi.advanceTimersByTime(1);
+    expect(session.state).toMatchObject({ link: 'lost', holding: false });
+  });
+
+  it('repairs an idle drop quietly and waits longer each time', async () => {
+    const { session, links } = setup();
+    links[0]!.onClose(1006);
+    expect(session.state.link).toBe('connecting');
+    const waits: number[] = [];
+    for (let i = 1; i <= 4; i++) {
+      const from = Date.now();
+      while (links.length === i) await vi.advanceTimersByTimeAsync(50);
+      waits.push(Date.now() - from);
+      links[i]!.onClose(1006);
+    }
+    expect(waits).toEqual([250, 1000, 2000, 5000]);
+    expect(session.state.link).toBe('lost');
+  });
+
+  it('opens again at once when the token expired', () => {
+    const { links } = setup();
+    links[0]!.onClose(4401);
+    vi.advanceTimersByTime(0);
+    expect(links).toHaveLength(2);
+  });
+
+  it('gives up when access is over', () => {
+    const { session, links, changed } = setup();
+    links[0]!.onClose(4403);
+    vi.advanceTimersByTime(60_000);
+    expect(session.state.link).toBe('ended');
+    expect(links).toHaveLength(1);
+    expect(changed).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Parar', () => {
+  it('lifts first and always calls the HTTP stop, held or not', async () => {
+    const { session, sent, stops } = setup();
+    session.press(1);
+    void session.stop();
+    expect(levels(sent)).toEqual([20, 'release']);
+    expect(session.state).toMatchObject({ holding: false, stop: 'sending' });
+    stops[0]!.resolve(quiet);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.state.stop).toBe('done');
+    await vi.advanceTimersByTimeAsync(1600);
+    expect(session.state.stop).toBe('idle');
+    void session.stop();
+    expect(stops).toHaveLength(2);
+  });
+
+  it('stays failed until a stop is confirmed', async () => {
+    const { session, stops } = setup();
+    void session.stop();
+    stops[0]!.reject(new ApiError(502, 'stop_failed', 'PiShock did not answer'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(session.state).toMatchObject({ stop: 'failed', stopReason: 'PiShock no responde.' });
+    void session.stop();
+    stops[1]!.resolve(quiet);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.state).toMatchObject({ stop: 'done', stopReason: null });
+  });
+
+  it('shows a stop nobody confirmed, whoever asked for it', () => {
+    const { session, links } = setup();
+    links[0]!.onFrame({ ...quiet, stopUnconfirmed: true });
+    expect(session.state.stopUnconfirmed).toBe(true);
+  });
+});
+
+it('releases when it closes in the middle of a hold', () => {
+  const { session, sent } = setup();
+  session.press(1);
+  session.close();
+  expect(levels(sent)).toEqual([20, 'release']);
 });

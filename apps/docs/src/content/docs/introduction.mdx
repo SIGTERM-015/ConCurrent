@@ -1,16 +1,16 @@
 ---
 title: Introduction
-description: What you can run today and how ConCurrent plans to share device access.
+description: A shared remote for PiShock and OpenShock devices on one Cloudflare Worker.
 template: splash
 hero:
   title: ConCurrent
-  tagline: A planned shared remote for PiShock and OpenShock. Today you can run the Worker, check its version and follow its releases.
+  tagline: A shared remote for PiShock and OpenShock on one Cloudflare Worker — with per-device grants, live WebSocket sessions, MCP and webhooks.
   actions:
-    - text: Run the Worker
+    - text: Quick start
       link: ../quick-start/
       variant: primary
-    - text: View roadmap
-      link: ../roadmap/
+    - text: Deploy guide
+      link: ../deploy/
       variant: secondary
 ---
 
@@ -18,6 +18,8 @@ import Channels from '../../components/Channels.astro';
 
 ## Sharing a device
 
-The planned remote will let an owner invite someone to use a particular device and choose which actions that person can take. An ongoing invitation will use an identified account. A guest invitation will expire at a time the owner sets. See [how grants will work](../concepts/).
+An owner creates a space, links a PiShock or OpenShock shocker (or tests on the built-in simulator), and invites people with per-device limits. Identified members sign in through Clerk; guests use an expiring link with no account. Every surface—the web app, REST API, MCP server and inbound webhooks—runs through the same grant check and Durable Object session. See [how grants work](../concepts/).
+
+Note: neither provider driver has been tested on physical hardware yet.
 
 <Channels />

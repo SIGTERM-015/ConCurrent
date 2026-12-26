@@ -3,9 +3,9 @@ title: MCP server
 description: Let an AI agent use the remote through the Model Context Protocol, inside the grant of the person it acts for.
 ---
 
-The Worker serves a Model Context Protocol (MCP) server at `/mcp`. An agent connected to it can list devices, read their state, send commands and stop them. Every tool is a call to the [REST API](https://github.com/SIGTERM-015/ConCurrent/blob/main/docs/api.md) with the caller's own token, so it passes the same grant check, the same device session and the same audit log. There is no second path to a device.
+The Worker serves a Model Context Protocol (MCP) server at `/mcp`. An agent connected to it can list devices, read their state, send commands and stop them. Every tool calls the [Worker API](../api/) with the caller's own token, so it passes the same grant check, the same `DeviceSession` Durable Object and the same audit log. There is no second path to a device.
 
-The device session is simulated today. A command reaches the simulator, not a real PiShock or OpenShock device.
+When a device is linked to a PiShock or OpenShock connection, MCP commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. Neither provider driver has been tested on physical hardware yet.
 
 ## Connect
 
@@ -18,9 +18,9 @@ The server speaks protocol revision `2026-07-28`, where every request carries it
 | Tool | What it does | Who may call it |
 | --- | --- | --- |
 | `list_devices` | Lists the devices the caller can see. | Anyone signed in |
-| `get_device_state` | Reads the requested level, the acknowledged level and when it was acknowledged. | Anyone with `view` |
+| `get_device_state` | Reads the requested level, the acknowledged level, `stopUnconfirmed` and when it was acknowledged. | Anyone with `view` |
 | `send_command` | Sends `mode` (`vibrate`, `sound` or `shock`), `intensity` (0 to 100) and `durationMs`. | Within the caller's grant |
-| `stop` | Stops output at once. | Anyone with `view`, even during a cooldown |
+| `stop` | Stops output for everyone on the device at once. | Anyone with `view`, even during a cooldown |
 | `list_members` | Lists the members of a space. | The space owner |
 | `set_grant` | Creates or replaces one member's grant on one device. | The device owner |
 
@@ -30,4 +30,4 @@ The tool descriptions tell the agent that the device is worn by a real person an
 
 - An agent can do exactly what its token can do. Give an agent a guest invitation with a narrow grant rather than your own session.
 - MCP clients should ask a human before each tool call that sends a command. Most clients do this by default.
-- There are no API keys yet. A Clerk session token expires quickly, so long-running agents need a guest token for now.
+- There are no grant-scoped API keys yet. A Clerk session token expires quickly, so long-running agents need a guest token for now.

@@ -1,4 +1,4 @@
-CLERK_ISSUER=
-CLERK_JWKS_URL=
 GUEST_TOKEN_SECRET=
 CREDENTIALS_KEY=
+# Clerk publishable key (pk_test_...). Leave it out to run without sign-in.
+CLERK_PUBLISHABLE_KEY=

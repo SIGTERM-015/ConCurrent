@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
-import { defaultModeFor, type ApiClient, type Device, type Mode } from '../api/client';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
+import { explain } from '../api/errors';
 import { clamp, levelWord } from '../control/gesture';
 import {
   boundIntensity,
@@ -18,10 +19,11 @@ import { modeLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { printURL } from '../ui/ink';
 import { Sheet } from '../ui/sheet';
+import { useShell } from '../ui/shell';
 
 type Game = 'ruleta' | 'adivina';
 
-export function Juegos({ api, device, toast }: { api: ApiClient; device: Device; toast: (t: string) => void }) {
+export function Juegos({ api, device }: { api: ApiClient; device: Device }) {
   const [open, setOpen] = useState<Game | null>(null);
   const allowed = canPlayGames(device);
   const modes = gameModes(device);
@@ -36,21 +38,19 @@ export function Juegos({ api, device, toast }: { api: ApiClient; device: Device;
       <div class="folio">Entre dos</div>
       <h1 id="juegos-title">Juegos</h1>
       <p class="intro">
-        {device.isOwner
-          ? 'Rondas reales sobre tu dispositivo. Cada disparo pasa por el mismo enlace y se detiene con Parar.'
-          : `Rondas reales sobre ${device.name.toLowerCase()} de ${device.ownerName}, siempre dentro de tu permiso y hasta ${device.cap} %.`}
+        {device.owner
+          ? 'Rondas de verdad sobre tu aparato. Parar las corta siempre.'
+          : `Rondas de verdad, nunca por encima de ${device.cap} %.`}
       </p>
       {!allowed && (
         <div class="band" role="note">
-          <div class="subtle-label">Permiso de juegos desactivado</div>
-          <p>Tu permiso actual en este dispositivo no incluye juegos.</p>
-          <div class="sub">Pide a {device.ownerName} que active «Participar en juegos» en Gente.</div>
+          <p>Tu permiso no incluye juegos.</p>
+          <div class="sub">Pídeselo a {device.ownerName ?? 'quien te invitó'}.</div>
         </div>
       )}
       {allowed && modes.length === 0 && (
         <div class="band" role="note">
-          <div class="subtle-label">Sin modos activos</div>
-          <p>Necesitas al menos un modo permitido (Vibración, Sonido o Electro) para jugar.</p>
+          <p>Puedes mirar, no tocar.</p>
         </div>
       )}
       <div class="rows">
@@ -60,7 +60,7 @@ export function Juegos({ api, device, toast }: { api: ApiClient; device: Device;
           </span>
           <span class="text">
             <strong>Ruleta rusa</strong>
-            <small>Seis recámaras, una dispara el modo y nivel que elijas dentro de tu permiso.</small>
+            <small>Seis recámaras. Una dispara lo que acordéis.</small>
           </span>
           <span class="arrow" aria-hidden="true">
             ↗
@@ -72,7 +72,7 @@ export function Juegos({ api, device, toast }: { api: ApiClient; device: Device;
           </span>
           <span class="text">
             <strong>Adivina la intensidad</strong>
-            <small>Tu pareja envía un nivel acordado y tú lo estimas sobre la huella.</small>
+            <small>Una persona envía un nivel. La otra lo marca en la huella.</small>
           </span>
           <span class="arrow" aria-hidden="true">
             ↗
@@ -80,13 +80,26 @@ export function Juegos({ api, device, toast }: { api: ApiClient; device: Device;
         </button>
       </div>
       {open === 'ruleta' && playable && (
-        <Ruleta api={api} device={device} modes={modes} toast={toast} onClose={() => setOpen(null)} />
+        <Ruleta api={api} device={device} modes={modes} onClose={() => setOpen(null)} />
       )}
       {open === 'adivina' && playable && (
-        <Adivina api={api} device={device} modes={modes} toast={toast} onClose={() => setOpen(null)} />
+        <Adivina api={api} device={device} modes={modes} onClose={() => setOpen(null)} />
       )}
     </section>
   );
+}
+
+/** Closing a game in any way stops what it sent. */
+function useStopOnLeave(api: ApiClient, device: Device) {
+  const { toast } = useShell();
+  const sent = useRef(false);
+  useEffect(
+    () => () => {
+      if (sent.current) api.stop(device.id).catch((error) => toast(explain(error)));
+    },
+    [api, device.id],
+  );
+  return sent;
 }
 
 const randomChamber = () => Math.floor(Math.random() * ROULETTE_CHAMBERS);
@@ -95,23 +108,23 @@ function Ruleta({
   api,
   device,
   modes,
-  toast,
   onClose,
 }: {
   api: ApiClient;
   device: Device;
   modes: Mode[];
-  toast: (t: string) => void;
   onClose: () => void;
 }) {
-  const initialMode = defaultModeFor(device.grant, device.isOwner) ?? modes[0]!;
-  const maxIntensity = device.isOwner ? 100 : device.grant.maxIntensity;
-  const maxDurationSec = Math.max(1, Math.min(15, Math.floor(device.isOwner ? 15 : device.grant.maxDuration)));
+  const initialMode = defaultMode(device) ?? modes[0]!;
+  const maxIntensity = device.owner ? 100 : device.grant.maxIntensity;
+  const maxDurationSec = Math.max(1, Math.min(15, Math.floor(device.owner ? 15 : device.grant.maxDuration)));
 
+  const { toast } = useShell();
+  const sent = useStopOnLeave(api, device);
   const [phase, setPhase] = useState<'brief' | 'play'>('brief');
   const [mode, setMode] = useState<Mode>(initialMode);
   const [electroConfirmed, setElectroConfirmed] = useState(false);
-  const [intensity, setIntensity] = useState(() => boundIntensity(Math.min(device.start || 20, maxIntensity), device));
+  const [intensity, setIntensity] = useState(() => boundIntensity(device.start, device));
   const [durationSec, setDurationSec] = useState(() => Math.min(1, maxDurationSec));
   const [round, setRound] = useState<RouletteRound>(() => createRouletteRound(randomChamber()));
   const [busy, setBusy] = useState(false);
@@ -131,6 +144,7 @@ function Ruleta({
     if (busy || round.done) return;
     setBusy(true);
     setError('');
+    sent.current = true;
     try {
       const res = await runRoulettePull(api, device, round, {
         mode,
@@ -145,16 +159,11 @@ function Ruleta({
       } else {
         setStatus(`Recámara ${res.round.chamber} · Vacía.`);
       }
-    } catch {
-      setError('No se pudo enviar el comando. Revisa el enlace o tus permisos.');
+    } catch (e) {
+      setError(explain(e));
     } finally {
       setBusy(false);
     }
-  };
-
-  const leave = async () => {
-    await api.stop(device.id).catch(() => {});
-    onClose();
   };
 
   return (
@@ -162,13 +171,12 @@ function Ruleta({
       {phase === 'brief' ? (
         <>
           <div class="consequence-box">
-            <div class="subtle-label">Antes de empezar</div>
             <p>
-              <strong>Consecuencia exacta:</strong> 1 de cada 6 recámaras enviará{' '}
+              Una de cada seis enviará{' '}
               <b>
                 {modeLabel[mode]} al {intensity} % ({levelWord(intensity, maxIntensity)})
               </b>{' '}
-              durante <b>{durationSec} s</b> a {device.isOwner ? 'tu dispositivo' : `${device.name.toLowerCase()} de ${device.ownerName}`}.
+              durante <b>{durationSec} s</b> a {device.name}.
             </p>
             <p class="sub">Puedes salir en cualquier momento o pulsar Parar arriba.</p>
           </div>
@@ -177,9 +185,10 @@ function Ruleta({
             <select
               value={mode}
               onChange={(e) => {
-                const next = e.currentTarget.value as Mode;
-                setMode(next);
-                if (next !== 'shock') setElectroConfirmed(false);
+                setMode(e.currentTarget.value as Mode);
+                setElectroConfirmed(false);
+                // No mode inherits the level chosen for another.
+                setIntensity(boundIntensity(device.start, device));
               }}
             >
               {modes.map((m) => (
@@ -223,7 +232,7 @@ function Ruleta({
           </label>
           <div class="actions">
             <button class="action" onClick={startRound} disabled={!canStart}>
-              Entiendo la consecuencia, empezar
+              Empezar
             </button>
             <button class="plain" onClick={onClose}>
               Salir sin jugar
@@ -263,7 +272,7 @@ function Ruleta({
                 {busy ? 'Enviando…' : `Probar recámara ${round.chamber + 1}`}
               </button>
             )}
-            <button class="plain" onClick={leave}>
+            <button class="plain" onClick={onClose}>
               Salir y parar
             </button>
           </div>
@@ -277,25 +286,25 @@ function Adivina({
   api,
   device,
   modes,
-  toast,
   onClose,
 }: {
   api: ApiClient;
   device: Device;
   modes: Mode[];
-  toast: (t: string) => void;
   onClose: () => void;
 }) {
-  const initialMode = defaultModeFor(device.grant, device.isOwner) ?? modes[0]!;
-  const maxIntensity = device.isOwner ? 100 : device.grant.maxIntensity;
+  const initialMode = defaultMode(device) ?? modes[0]!;
+  const maxIntensity = device.owner ? 100 : device.grant.maxIntensity;
 
+  const { toast } = useShell();
+  const sent = useStopOnLeave(api, device);
   const [step, setStep] = useState<'partner' | 'guess' | 'result'>('partner');
   const [mode, setMode] = useState<Mode>(initialMode);
   const [electroConfirmed, setElectroConfirmed] = useState(false);
-  const [agreedCap, setAgreedCap] = useState(() => Math.min(maxIntensity, Math.max(20, device.start || 40)));
-  const [partnerLevel, setPartnerLevel] = useState(() => Math.min(agreedCap, Math.max(10, Math.round(agreedCap / 2))));
+  const [agreedCap, setAgreedCap] = useState(() => Math.min(maxIntensity, Math.max(20, device.start)));
+  const [partnerLevel, setPartnerLevel] = useState(() => Math.min(agreedCap, Math.max(1, device.start)));
   const [sentLevel, setSentLevel] = useState<number | null>(null);
-  const [guess, setGuess] = useState(() => Math.round(agreedCap / 2));
+  const [guess, setGuess] = useState<number | null>(null);
   const [score, setScore] = useState<GuessScore | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -306,6 +315,7 @@ function Adivina({
     if (busy || !canSend) return;
     setBusy(true);
     setError('');
+    sent.current = true;
     try {
       const { command } = await sendGuessPulse(api, device, {
         mode,
@@ -315,18 +325,18 @@ function Adivina({
       });
       const actual = command.mode === 'stop' ? 0 : command.intensity;
       setSentLevel(actual);
-      setGuess(Math.round(agreedCap / 2));
+      setGuess(null);
       setStep('guess');
       toast('Pulso enviado. Turno de adivinar.');
-    } catch {
-      setError('No se pudo enviar el pulso acordado.');
+    } catch (e) {
+      setError(explain(e));
     } finally {
       setBusy(false);
     }
   };
 
   const submitGuess = () => {
-    if (sentLevel === null) return;
+    if (sentLevel === null || guess === null) return;
     setScore(scoreGuess(sentLevel, guess));
     setStep('result');
   };
@@ -343,16 +353,17 @@ function Adivina({
       {step === 'partner' && (
         <>
           <p>
-            Paso 1 (pareja): acuerden un tope para esta ronda y envía un pulso secreto sin pasar nunca de ese tope.
+            Acordad un tope. Quien envía elige un nivel en secreto, sin pasarse.
           </p>
           <label class="formrow">
             <span>Modo</span>
             <select
               value={mode}
               onChange={(e) => {
-                const next = e.currentTarget.value as Mode;
-                setMode(next);
-                if (next !== 'shock') setElectroConfirmed(false);
+                setMode(e.currentTarget.value as Mode);
+                setElectroConfirmed(false);
+                // No mode inherits the level chosen for another.
+                setPartnerLevel(Math.min(agreedCap, Math.max(1, device.start)));
               }}
             >
               {modes.map((m) => (
@@ -376,8 +387,8 @@ function Adivina({
             <span>Tope acordado · {agreedCap} %</span>
             <input
               type="range"
-              min={5}
-              max={Math.max(5, maxIntensity)}
+              min={1}
+              max={Math.max(1, maxIntensity)}
               value={agreedCap}
               onInput={(e) => {
                 const nextCap = Number(e.currentTarget.value);
@@ -410,7 +421,7 @@ function Adivina({
       {step === 'guess' && (
         <>
           <p>
-            Paso 2 (quien adivina): desliza o toca sobre la huella para marcar el nivel que sentiste (0 a {agreedCap} %).
+            ¿Cuánto has sentido? Marca el nivel, de 0 a {agreedCap} %.
           </p>
           <div
             class="guess-pad"
@@ -419,7 +430,8 @@ function Adivina({
             aria-label="Estimación sobre la huella"
             aria-valuemin={0}
             aria-valuemax={agreedCap}
-            aria-valuenow={guess}
+            aria-valuenow={guess ?? 0}
+            aria-valuetext={guess === null ? 'Sin marcar' : `${guess} %`}
             onPointerDown={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               const frac = 1 - clamp((e.clientY - r.top) / r.height);
@@ -435,11 +447,11 @@ function Adivina({
             onKeyDown={(e) => {
               if (e.key === 'ArrowUp' || e.key === 'ArrowRight') {
                 e.preventDefault();
-                setGuess((g) => Math.min(agreedCap, g + 1));
+                setGuess((g) => Math.min(agreedCap, (g ?? 0) + 1));
               }
               if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') {
                 e.preventDefault();
-                setGuess((g) => Math.max(0, g - 1));
+                setGuess((g) => Math.max(0, (g ?? 0) - 1));
               }
             }}
           >
@@ -447,27 +459,21 @@ function Adivina({
               class="guess-print"
               src={printURL()}
               alt=""
-              style={{ opacity: 0.25 + (agreedCap > 0 ? (guess / agreedCap) * 0.7 : 0) }}
+              style={{ opacity: 0.25 + (agreedCap > 0 ? ((guess ?? 0) / agreedCap) * 0.7 : 0) }}
             />
-            <div class="guess-marker" style={{ bottom: `${agreedCap > 0 ? (guess / agreedCap) * 100 : 0}%` }}>
-              <span>{guess} %</span>
-            </div>
+            {guess === null ? (
+              <span class="guess-hint">Toca la huella</span>
+            ) : (
+              <div class="guess-marker" style={{ bottom: `${agreedCap > 0 ? (guess / agreedCap) * 100 : 0}%` }}>
+                <span>
+                  {guess} % · {levelWord(guess, agreedCap)}
+                </span>
+              </div>
+            )}
           </div>
-          <label class="formrow">
-            <span>
-              Tu estimación · {guess} % ({levelWord(guess, agreedCap)})
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={agreedCap}
-              value={guess}
-              onInput={(e) => setGuess(Number(e.currentTarget.value))}
-            />
-          </label>
           <div class="actions">
-            <button class="action" onClick={submitGuess}>
-              Confirmar estimación
+            <button class="action" onClick={submitGuess} disabled={guess === null}>
+              Comprobar
             </button>
             <button class="plain" onClick={onClose}>
               Salir

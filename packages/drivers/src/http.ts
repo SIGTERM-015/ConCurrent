@@ -1,57 +1,75 @@
-import type { DriverResult } from '@concurrent/core';
+import type { DriverDependencies, DriverResult, FetchLike } from '@concurrent/core';
 
-/**
- * Maps an HTTP status code to a safe, credential-free error result.
- * Never includes request headers, tokens, API keys, share codes, or raw error
- * bodies that might echo credentials back.
- */
-export function mapHttpError(status: number, provider: string): DriverResult {
-  if (status === 401) {
-    return { ok: false, error: `${provider} authentication failed (HTTP 401)` };
-  }
-  if (status === 403) {
-    return { ok: false, error: `${provider} permission denied (HTTP 403)` };
-  }
-  if (status === 404) {
-    return { ok: false, error: `${provider} device or share not found (HTTP 404)` };
-  }
-  if (status === 412) {
-    return { ok: false, error: `${provider} shocker is paused (HTTP 412)` };
-  }
-  if (status === 429) {
-    return { ok: false, error: `${provider} rate limited (HTTP 429)` };
-  }
-  if (status >= 500 && status <= 599) {
-    return { ok: false, error: `${provider} server error (HTTP ${status})` };
-  }
-  return { ok: false, error: `${provider} request failed (HTTP ${status})` };
+export const USER_AGENT = 'ConCurrent/0.1 (+https://github.com/SIGTERM-015/ConCurrent)';
+
+/** What a status code means to a person. Falls back to the generic text in `httpError`. */
+export type StatusTexts = Readonly<Record<number, string>>;
+
+/** Never includes headers, tokens, share codes or the response body, which may echo credentials. */
+export function httpError(status: number, provider: string, texts: StatusTexts = {}): { ok: false; error: string } {
+  const text =
+    texts[status] ??
+    (status === 401
+      ? 'authentication failed'
+      : status === 403
+        ? 'permission denied'
+        : status === 404
+          ? 'shocker not found'
+          : status === 429
+            ? 'rate limited'
+            : status >= 500
+              ? 'server error'
+              : 'request failed');
+  return { ok: false, error: `${provider} ${text} (HTTP ${status})` };
 }
 
-export function mapNetworkError(provider: string): DriverResult {
-  return { ok: false, error: `${provider} network error` };
-}
+/** One provider account over HTTP: its address, headers and error texts. */
+export class ProviderHttp {
+  readonly #fetch: FetchLike;
+  readonly #base: string;
 
-/**
- * Removes trailing slashes from a base URL without mutating valid origins.
- */
-export function normalizeBaseUrl(url: string): string {
-  return url.replace(/\/+$/, '');
-}
+  constructor(
+    private readonly provider: string,
+    defaultBase: string,
+    private readonly headers: Record<string, string>,
+    private readonly texts: StatusTexts,
+    deps: DriverDependencies,
+  ) {
+    this.#base = (deps.baseUrl ?? defaultBase).replace(/\/+$/, '');
+    this.#fetch = deps.fetch ?? ((input, init) => fetch(input, init));
+  }
 
-/**
- * Clamps a numeric value to [min, max], rounding down so the result never
- * exceeds the requested value. Non-finite inputs return min.
- */
-export function clampFloor(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) {
-    return min;
+  async #request(method: string, path: string, body?: unknown): Promise<Response | { ok: false; error: string }> {
+    try {
+      const response = await this.#fetch(this.#base + path, {
+        method,
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': USER_AGENT,
+          ...this.headers,
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      return response.ok ? response : httpError(response.status, this.provider, this.texts);
+    } catch {
+      return { ok: false, error: `${this.provider} did not answer` };
+    }
   }
-  const floored = Math.floor(value);
-  if (floored < min) {
-    return min;
+
+  async post(path: string, body: unknown): Promise<DriverResult> {
+    const response = await this.#request('POST', path, body);
+    return response instanceof Response ? { ok: true } : response;
   }
-  if (floored > max) {
-    return max;
+
+  /** `parse` throws when the answer is not what the provider documents. */
+  async get<T>(path: string, parse: (json: unknown) => T): Promise<{ ok: true; data: T } | { ok: false; error: string }> {
+    const response = await this.#request('GET', path);
+    if (!(response instanceof Response)) return response;
+    try {
+      return { ok: true, data: parse(await response.json()) };
+    } catch {
+      return { ok: false, error: `${this.provider} sent an unexpected answer` };
+    }
   }
-  return floored;
 }

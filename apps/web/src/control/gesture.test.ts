@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hapticFor, levelForTravel, levelWord, ridgeLoad, stepLevel } from './gesture';
+import { hapticFor, levelForTravel, levelWord, ownerLevelForTravel, ridgeLoad, stepLevel } from './gesture';
 
 describe('resistance curve', () => {
   it('starts at the agreed level with no travel', () => {
@@ -21,6 +21,21 @@ describe('resistance curve', () => {
   });
   it('clamps a start above the cap to the cap', () => {
     expect(levelForTravel(0, 80, 60)).toBe(60);
+  });
+});
+
+describe('owner drag', () => {
+  it('is even: one print height is the whole range, so ten pixels move about three levels', () => {
+    const print = 300;
+    expect(ownerLevelForTravel(3 / print, 20)).toBe(21);
+    expect(ownerLevelForTravel(10 / print, 20)).toBe(23);
+    expect(ownerLevelForTravel(-10 / print, 20)).toBe(17);
+    expect(ownerLevelForTravel(0.8, 20)).toBe(100);
+    expect(ownerLevelForTravel(-0.2, 20)).toBe(0);
+  });
+  it('can land on every level', () => {
+    const reached = new Set(Array.from({ length: 401 }, (_, px) => ownerLevelForTravel((px - 100) / 300, 20)));
+    expect(reached.size).toBe(101);
   });
 });
 
