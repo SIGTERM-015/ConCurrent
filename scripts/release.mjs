@@ -6,10 +6,11 @@ import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 export const TAG_PREFIX = 'v';
-// Everything that ships in the built Worker and web assets, so a change to docs, tests, or CI does not make a nightly.
+// Everything that ships in the built Worker, web assets, and Android app, so a change to docs, tests, or CI does not make a nightly.
 export const PATHS = [
 	'apps/worker',
 	'apps/web',
+	'apps/android',
 	'packages',
 	'package.json',
 	'pnpm-lock.yaml',
@@ -19,6 +20,8 @@ export const PATHS = [
 	':(exclude,glob)**/*.test.mjs',
 	':(exclude,glob)apps/worker/test/**',
 	':(exclude,glob)apps/web/browser/**',
+	':(exclude,glob)apps/android/app/src/test/**',
+	':(exclude,glob)apps/android/app/src/androidTest/**',
 	':(exclude,glob)packages/*/test/**',
 	':(exclude,glob)**/*.md',
 ];
@@ -104,6 +107,7 @@ function release({ version, sha, channel, prevTag, io }) {
 		title: `ConCurrent ${version}`,
 		notes: notesFor(version, prevTag, prevSha ? io.log(prevSha, sha, PATHS) : []),
 		asset: `concurrent-${version}.tar.gz`,
+		apkAsset: `concurrent-${version}.apk`,
 		releaseFlag: channel === 'nightly' ? '--prerelease' : '--latest',
 	};
 }

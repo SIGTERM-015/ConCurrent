@@ -2,8 +2,8 @@ name: release
 
 # Publishes ConCurrent, one Worker bundle with two channels and one plan, scripts/release.mjs:
 #
-# - Nightly: every night, and on demand, from `main`. When the Worker changed since the last nightly and the commit
-#   passed `ci-ok`, it publishes `X.Y.0-nightly.<date>.<run>` as a GitHub pre-release.
+# - Nightly: every night, and on demand, from `main`. When the Worker, web app, or Android app changed since the last
+#   nightly and the commit passed `ci-ok`, it publishes `X.Y.0-nightly.<date>.<run>` as a GitHub pre-release.
 # - Stable from `main`: promotes the commit of the latest nightly, unchanged, to `X.Y.0` (or the version you type).
 # - Stable from `release-X.Y`: a fix, published as the next patch of X.Y.
 #
@@ -62,7 +62,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.releases != '' && needs.plan.outputs.releases != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
       id-token: write
@@ -81,23 +81,65 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build the bundle with its version stamped in
+      - name: Build the Worker bundle with its version stamped in
         env:
           CONCURRENT_VERSION: ${{ matrix.release.version }}
           ASSET: ${{ matrix.release.asset }}
         run: |
           pnpm build
-          mkdir release
+          mkdir -p release
           tar --sort=name --mtime="@$(git log -1 --format=%ct)" --owner=0 --group=0 --numeric-owner \
             -czf "release/$ASSET" -C apps/worker .cloudflare/output
           tar -tzf "release/$ASSET" | grep -qx '\.cloudflare/output/v1/workers/default/bundle/index\.js' \
             || { echo "::error::Release tarball is missing the Worker bundle (bundle/index.js)"; exit 1; }
           tar -tzf "release/$ASSET" | grep -qx '\.cloudflare/output/v1/workers/default/assets/index\.html' \
             || { echo "::error::Release tarball is missing the web app (assets/index.html)"; exit 1; }
-          (cd release && sha256sum "$ASSET" > SHA256SUMS)
+      - name: Check Android signing secrets
+        id: android_signing
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD) are not configured; skipping APK build."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.android_signing.outputs.enabled == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: steps.android_signing.outputs.enabled == 'true'
+      - name: Build signed Android APK
+        if: steps.android_signing.outputs.enabled == 'true'
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          APK_ASSET: ${{ matrix.release.apkAsset }}
+          VERSION_NAME: ${{ matrix.release.version }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          KS_FILE="$(mktemp)"
+          trap 'rm -f "$KS_FILE"' EXIT
+          printf '%s' "$KS_B64" | base64 -d > "$KS_FILE"
+          export ANDROID_KEYSTORE_FILE="$KS_FILE"
+          (cd apps/android && ./gradlew assembleRelease \
+            -PconcurrentVersionName="$VERSION_NAME" \
+            -PconcurrentVersionCode="$VERSION_CODE")
+          cp apps/android/app/build/outputs/apk/release/app-release.apk "release/$APK_ASSET"
+      - name: Write checksums
+        run: |
+          (cd release && sha256sum concurrent-* > SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: release/${{ matrix.release.asset }}
+          subject-path: release/concurrent-*
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
