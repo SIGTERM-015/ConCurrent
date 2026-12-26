@@ -1,6 +1,6 @@
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { build } from 'esbuild';
-import { convertV4MiniflareOptions, Log, LogLevel, Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, Log, LogLevel, Miniflare, Response as WorkerResponse, WebSocketPair } from 'miniflare';
 import { expect } from 'vitest';
 import { migrate } from './migrate.mjs';
 
@@ -38,13 +38,41 @@ export async function startWorker() {
     /** Return a status code to refuse a call. */
     refuse: () => undefined,
     jwksReads: 0,
+    /** PiShock's real-time broker. `down` refuses connections, `silent` never answers, `error` answers with one. */
+    broker: 'down',
+    /** Open broker connections, as { close() }. */
+    brokers: new Set(),
     reset() {
-      Object.assign(provider, { calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
+      for (const socket of provider.brokers) socket.close();
+      Object.assign(provider, { broker: 'down', calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
     },
     modes: () => provider.calls.map((c) => c.mode),
   };
+  const letters = { s: 'shock', v: 'vibrate', b: 'sound', e: 'stop' };
+  function openBroker(url) {
+    if (provider.broker === 'down') return new Response(null, { status: 503 });
+    const { 0: client, 1: server } = new WebSocketPair();
+    server.accept();
+    const socket = { close: () => (provider.brokers.delete(socket), server.close(1011)) };
+    provider.brokers.add(socket);
+    const answer = (IsError, Message) => server.send(JSON.stringify({ ErrorCode: IsError ? 'PERMISSION_ERROR' : null, IsError, Message, OriginalCommand: '' }));
+    const known = url.searchParams.get('Username') === 'ada' && url.searchParams.get('ApiKey') === 'key';
+    server.addEventListener('close', () => provider.brokers.delete(socket));
+    server.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data);
+      if (!known) return answer(true, 'Not authorized for ' + url.search);
+      if (message.Operation === 'PING') return answer(false, 'PONG');
+      const [{ Target, Body }] = message.PublishCommands;
+      const failed = provider.broker !== 'up' && { refused: provider.broker };
+      const mode = letters[Body.m];
+      provider.calls.push({ at: Date.now(), via: 'broker', mode, ...(mode !== 'stop' && { intensity: Body.i, ms: Body.d }), target: Target + '/' + Body.id, ...failed });
+      if (provider.broker !== 'silent') answer(provider.broker === 'error', provider.broker === 'error' ? 'Refused for ' + url.search : 'Publish successful.');
+    });
+    return new WorkerResponse(null, { status: 101, webSocket: client });
+  }
   async function outbound(request) {
     const url = new URL(request.url);
+    if (url.host === 'broker.pishock.com') return openBroker(url);
     if (request.url === issuer + '/.well-known/jwks.json') {
       provider.jwksReads++;
       if (provider.jwksDown) return new Response(null, { status: 503 });
@@ -63,8 +91,9 @@ export async function startWorker() {
       const status = provider.refuse({ mode: 'list' });
       return status
         ? new Response(null, { status })
-        : Response.json([{ ShockerId: 1001, Name: 'Collar', IsV3: true }]);
-    } else if (url.host === 'api.pishock.com' && url.pathname === '/Share/GetShared') return Response.json([]);
+        : Response.json([{ HubId: 7, ShockerId: 1001, Name: 'Collar', IsV3: true }]);
+    } else if (url.host === 'api.pishock.com' && url.pathname === '/Account') return Response.json({ UserId: 5, Username: 'ada' });
+    else if (url.host === 'api.pishock.com' && url.pathname === '/Share/GetShared') return Response.json([]);
     else if (url.pathname === '/1/shockers/' + uuid) return Response.json({ data: { device: uuid } });
     else if (url.pathname.endsWith('/lcg')) return Response.json({});
     else throw new Error('Unexpected outbound request ' + request.url);

@@ -4,10 +4,11 @@ import { HTTPException } from 'hono/http-exception';
 import type { Env } from './access';
 import { seal, unseal } from './credentials';
 
+/** For requests that do not bring a limit of their own. */
 const TIMEOUT_MS = 3000;
 const deps = (env: Env, kind: Account['kind']) => ({
   fetch: (url: string | URL | Request, init?: RequestInit) =>
-    fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) }),
+    fetch(url, { ...init, redirect: 'manual', signal: init?.signal ?? AbortSignal.timeout(TIMEOUT_MS) }),
   baseUrl: (kind === 'pishock' ? env.PISHOCK_BASE_URL : env.OPENSHOCK_BASE_URL) || undefined,
 });
 const accountOf = async (env: Env, row: { id: string; ciphertext: string }) =>
@@ -45,8 +46,13 @@ export async function linkOf(db: D1Database, deviceId: string) {
     .first<string>('link');
 }
 
-/** The provider driver of a linked device, or null when it has no account. */
-export async function connectedDriver(env: Env, deviceId: string): Promise<(DeviceDriver & { link: string }) | null> {
+export type LinkedDriver = DeviceDriver & { link: string; sealedAccount: string };
+
+/**
+ * The provider driver of a linked device, or null when it has no account. `known` is returned again while the link
+ * and the account are the same, because a driver may hold a connection to the provider.
+ */
+export async function connectedDriver(env: Env, deviceId: string, known: LinkedDriver | null = null): Promise<LinkedDriver | null> {
   const row = await env.DB.prepare(
     `SELECT c.id,c.ciphertext,l.remoteCiphertext FROM device_connections l
     JOIN connections c ON c.id=l.connectionId WHERE l.deviceId=?`,
@@ -54,9 +60,11 @@ export async function connectedDriver(env: Env, deviceId: string): Promise<(Devi
     .bind(deviceId)
     .first<{ id: string; ciphertext: string; remoteCiphertext: string }>();
   if (!row) return null;
+  const link = row.id + '/' + row.remoteCiphertext;
+  if (known?.link === link && known.sealedAccount === row.ciphertext) return known;
   const account = await accountOf(env, row);
   const remoteId = await unseal(env.CREDENTIALS_KEY, deviceId + '/' + row.id, row.remoteCiphertext);
-  return Object.assign(createDriver(account, remoteId, deps(env, account.kind)), { link: row.id + '/' + row.remoteCiphertext });
+  return Object.assign(createDriver(account, remoteId, deps(env, account.kind)), { link, sealedAccount: row.ciphertext });
 }
 
 export async function shockersOf(env: Env, spaceId: string, connectionId: string) {
