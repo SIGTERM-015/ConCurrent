@@ -7,7 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Environment
+import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -55,10 +55,9 @@ class WidgetInstrumentedTest {
     }
 
     private fun saveScreenshot(name: String) {
-        val dir = File(
-            context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: context.cacheDir,
-            "screenshots",
-        )
+        // Gradle copies this folder to the computer before it uninstalls the app.
+        val output = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")
+        val dir = output?.let(::File) ?: context.cacheDir
         dir.mkdirs()
         uiDevice.takeScreenshot(File(dir, "$name.png"))
     }
@@ -95,11 +94,14 @@ class WidgetInstrumentedTest {
         val provider = ComponentName(context, DeviceWidgetReceiver::class.java)
 
         // Grant bind permission on the emulator via shell so we can render the real Glance widget host view.
-        instrumentation.uiAutomation.executeShellCommand(
-            "appwidget grantbind --package ${context.packageName} --user 0",
-        ).close()
+        // The command runs on its own: reading its output to the end is what waits for it.
+        val granted = ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand(
+                "appwidget grantbind --package ${context.packageName} --user 0",
+            ),
+        ).bufferedReader().use { it.readText() }
         val bound = appWidgetManager.bindAppWidgetIdIfAllowed(appWidgetId, provider)
-        assertTrue("AppWidget should bind on emulator", bound)
+        assertTrue("AppWidget should bind on emulator: $granted", bound)
         host.startListening()
 
         try {
