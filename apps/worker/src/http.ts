@@ -17,6 +17,7 @@ const STATUS: Record<string, 400 | 404 | 409 | 502 | 503> = {
   send_failed: 502,
   stop_failed: 502,
   credentials_unavailable: 503,
+  state_unavailable: 503,
 };
 export function reply(c: Context<AppEnv>, result: Reply, extra: object = {}) {
   if (result.ok) return c.json({ ...extra, ...result.state });

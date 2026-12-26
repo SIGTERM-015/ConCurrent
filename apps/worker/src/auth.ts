@@ -101,10 +101,15 @@ export function createVerifier(fetcher: typeof fetch = fetch) {
         return null;
       let entry = cache.get(jwks);
       if (!entry || entry.until <= now) {
-        const response = await fetcher(jwks, { redirect: 'manual' });
-        if (!response.ok) return null;
-        entry = { until: now + 60_000, keys: Keys.parse(await response.json()).keys };
-        cache.set(jwks, entry);
+        try {
+          const response = await fetcher(jwks, { redirect: 'manual', signal: AbortSignal.timeout(3000) });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          entry = { until: now + 60_000, keys: Keys.parse(await response.json()).keys };
+          cache.set(jwks, entry);
+        } catch (error) {
+          // The last good keys keep a stop possible while new ones cannot be read.
+          if (!entry) throw error;
+        }
       }
       const jwk = entry.keys.find(
         (key) =>

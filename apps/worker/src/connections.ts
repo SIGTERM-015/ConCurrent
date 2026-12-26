@@ -38,7 +38,7 @@ export async function isLinked(db: D1Database, deviceId: string) {
 }
 
 /** The provider driver of a linked device, or null when it has no account. */
-export async function connectedDriver(env: Env, deviceId: string): Promise<DeviceDriver | null> {
+export async function connectedDriver(env: Env, deviceId: string): Promise<(DeviceDriver & { link: string }) | null> {
   const row = await env.DB.prepare(
     `SELECT c.id,c.ciphertext,l.remoteCiphertext FROM device_connections l
     JOIN connections c ON c.id=l.connectionId WHERE l.deviceId=?`,
@@ -48,7 +48,7 @@ export async function connectedDriver(env: Env, deviceId: string): Promise<Devic
   if (!row) return null;
   const account = await accountOf(env, row);
   const remoteId = await unseal(env.CREDENTIALS_KEY, deviceId + '/' + row.id, row.remoteCiphertext);
-  return createDriver(account, remoteId, deps(env, account.kind));
+  return Object.assign(createDriver(account, remoteId, deps(env, account.kind)), { link: row.id + '/' + row.remoteCiphertext });
 }
 
 export async function shockersOf(env: Env, spaceId: string, connectionId: string) {

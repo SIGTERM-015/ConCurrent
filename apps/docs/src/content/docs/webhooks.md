@@ -3,9 +3,9 @@ title: Inbound webhooks
 description: Let another service send signed events that become device commands, inside the webhook's own grant.
 ---
 
-A webhook lets another service, such as a stream alert or a home automation, drive one device. The service sends a signed JSON event. The Worker matches it against the webhook's rules and turns it into a command. The command goes through the same grant check and device session as a command from the app.
+A webhook lets another service, such as a stream alert or a home automation, drive one device. The service sends a signed JSON event. The Worker matches it against the webhook's rules and turns it into a command. The command goes through the same grant check and `DeviceSession` Durable Object as a command from the app.
 
-The device session is simulated today. A command reaches the simulator, not a real PiShock or OpenShock device.
+When the device is linked to a PiShock or OpenShock connection, webhook commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. Neither provider driver has been tested on physical hardware yet.
 
 ## A webhook is a member
 
@@ -19,7 +19,7 @@ Only the device owner can manage webhooks, under `/api/v1/devices/{deviceId}/web
 - `GET` lists them, and `GET`, `PATCH` and `DELETE` on `/{webhookId}` read, change and delete one.
 - `POST /{webhookId}/secret` makes a new secret and invalidates the old one.
 
-The Worker never stores the secret. It derives it from a per-webhook salt and the Worker's signing key.
+The Worker never stores the secret. It derives it from a per-webhook salt and `GUEST_TOKEN_SECRET`.
 
 ## Rules
 
@@ -66,11 +66,13 @@ await fetch(url, { method: 'POST', headers: { 'X-Concurrent-Signature': `t=${t},
 | --- | --- | --- |
 | 200 | `{ "matched": 0, ...state }` | Rule 0 matched and the command ran. |
 | 200 | `{ "matched": null }` | No rule matched. |
+| 400 | `{ "error": "invalid_json" }` | The request body is not valid JSON. |
 | 401 | `{ "error": "bad_signature" }` | Wrong signature or unknown webhook. |
 | 401 | `{ "error": "stale" }` | The timestamp is more than 300 seconds from the server clock. |
 | 401 | `{ "error": "malformed" }` | The signature header is missing or malformed. |
 | 403 | `{ "matched": 1, "error": "mode_denied" }` | A rule matched but the grant refused the command. |
 | 409 | `{ "error": "replayed" }` | This nonce was already used in the window. |
 | 413, 429 | `payload_too_large`, `rate_limited` | Bodies over 64 KiB, or more than 60 events per minute per webhook or 120 per minute per address. |
+| 502 | `{ "error": "stop_failed", "detail": "..." }` | A matched stop rule was not confirmed by the provider. |
 
 The signature is compared in constant time. The Worker keeps each nonce for the 300 second window, so a captured request cannot be sent again.

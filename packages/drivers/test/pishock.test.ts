@@ -53,6 +53,14 @@ describe('PiShock', () => {
     expect(server.requests[0]).toMatchObject({ body: { Operation: 1, Intensity: 0, Duration: 16 } });
   });
 
+  it('says that a share without vibration cannot be stopped', async () => {
+    const server = createFakeServer(() => new Response(null, { status: 405 }));
+    expect(await createDriver(account, 'share:AB12', server).stop()).toEqual({
+      ok: false,
+      error: 'PiShock share must allow vibration, because stopping uses it (HTTP 405)',
+    });
+  });
+
   it.each([
     [401, 'PiShock authentication failed (HTTP 401)'],
     [405, 'PiShock share does not allow this mode (HTTP 405)'],

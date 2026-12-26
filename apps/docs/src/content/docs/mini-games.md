@@ -1,13 +1,17 @@
 ---
 title: Mini-games
-description: The two proposed games and the permissions that would govern play.
-status: planned
+description: The two mini-games in the web app and how grants limit play.
 ---
 
-Two games are planned for the remote. **Russian roulette** would use chance to determine the outcome of a round. **Guess the intensity** would ask the player to identify the intensity used in a round. Neither game is playable today.
+Two games are built into the web app (`Juegos`):
+
+- **Ruleta rusa** (Russian roulette) — uses chance to decide the outcome of a round.
+- **Adivina la intensidad** (Guess the intensity) — asks the player to identify the intensity delivered in a round.
 
 ## Permission to play
 
-An owner will be able to allow games on one device without enabling them on another. The planned `games` grant field will control who may start a game. Each command during play will also have to fit the player's allowed modes, intensity and duration caps, cooldown and time window. The emergency stop will take priority during play.
+The `games` field in a grant controls whether the web app allows a member or guest to open and play games on that device. Every command sent during a round still calls `POST /api/v1/devices/{deviceId}/commands`, so the Worker enforces the player's allowed modes, intensity and duration caps, cooldown, weekly schedule, and expiry on every round. Emergency stop always takes priority during play.
+
+Note: `grant.games` is checked in the web client rather than on a dedicated server-side game endpoint; the Worker enforces all output limits on each command.
 
 See [the grant fields](../concepts/#what-a-grant-allows) for the full set of limits.

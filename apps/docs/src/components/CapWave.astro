@@ -48,7 +48,7 @@ const capY = y(CAP);
 <figure class="capwave">
 	<svg viewBox={`0 0 ${W} ${H}`} role="img" aria-labelledby="capwave-title">
 		<title id="capwave-title">
-			Example of a planned intensity limit. The dashed trace shows requests, and the solid trace stays at or below {CAP}.
+			Example of an intensity limit. The dashed trace shows requests, and the solid trace stays at or below {CAP}.
 		</title>
 		<defs>
 			<linearGradient id="capwave-cut" x1="0" y1="0" x2="0" y2="1">
@@ -64,7 +64,7 @@ const capY = y(CAP);
 		{clamps.map((c) => <line class="clamp" x1={c.x1} x2={c.x2} y1={capY} y2={capY}></line>)}
 	</svg>
 	<figcaption>
-		<strong>Example of a planned intensity limit</strong>
+		<strong>Example of an intensity limit</strong>
 		<span class="key key--requested">Requested</span>
 		<span class="key key--delivered">Within limit</span>
 		<span class="key key--cap"><code>maxIntensity: {CAP}</code></span>

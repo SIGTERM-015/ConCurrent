@@ -32,11 +32,14 @@ export async function startWorker() {
     /** Every request that reached a provider: { at, mode, intensity, ms } for output, { at, mode: 'stop' } for stops. */
     calls: [],
     delay: 0,
+    /** Return { before } or { after } to delay a call before or after it arrives. */
+    delayOf: null,
+    jwksDown: false,
     /** Return a status code to refuse a call. */
     refuse: () => undefined,
     jwksReads: 0,
     reset() {
-      Object.assign(provider, { calls: [], delay: 0, refuse: () => undefined });
+      Object.assign(provider, { calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
     },
     modes: () => provider.calls.map((c) => c.mode),
   };
@@ -44,6 +47,7 @@ export async function startWorker() {
     const url = new URL(request.url);
     if (request.url === issuer + '/.well-known/jwks.json') {
       provider.jwksReads++;
+      if (provider.jwksDown) return new Response(null, { status: 503 });
       return Response.json({ keys: [jwk] });
     }
     let call;
@@ -64,9 +68,12 @@ export async function startWorker() {
     else if (url.pathname === '/1/shockers/' + uuid) return Response.json({ data: { device: uuid } });
     else if (url.pathname.endsWith('/lcg')) return Response.json({});
     else throw new Error('Unexpected outbound request ' + request.url);
+    call.target = url.host === 'api.pishock.com' ? url.pathname.split('/').at(-1) : 'openshock';
     const status = provider.refuse(call, provider.calls);
+    const late = provider.delayOf?.(call);
+    if (late?.before) await sleep(late.before);
     provider.calls.push({ at: Date.now(), ...call, ...(status && { refused: status }) });
-    if (provider.delay) await sleep(provider.delay);
+    if (provider.delay || late?.after) await sleep(provider.delay || late.after);
     return status ? new Response(null, { status }) : url.host === 'api.pishock.com' ? new Response(null, { status: 204 }) : Response.json({});
   }
   class TestLog extends Log {
@@ -75,7 +82,7 @@ export async function startWorker() {
     }
   }
   const bundle = await build({
-    entryPoints: ['src/index.ts'],
+    entryPoints: [new URL('./faults.ts', import.meta.url).pathname],
     bundle: true,
     write: false,
     format: 'esm',
@@ -174,7 +181,9 @@ export async function startWorker() {
       },
     };
   }
-  return { mf, db, log, provider, owner, call, json, fixture, linked, join, live, dispose: () => mf.dispose() };
+  /** Test-only control of the device session, see faults.ts. */
+  const faults = async (body) => (await mf.dispatchFetch(origin + '/__faults', { method: 'POST', body: JSON.stringify(body) })).json();
+  return { faults, mf, db, log, provider, owner, call, json, fixture, linked, join, live, dispose: () => mf.dispose() };
 }
 
 /** Resolves once `check` returns something truthy. */

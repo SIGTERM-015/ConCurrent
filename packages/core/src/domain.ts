@@ -130,7 +130,7 @@ export function checkCommand(
       allowed: true,
       clamped: { ...command, intensity: Math.min(100, command.intensity) },
     };
-  if (!grant[command.mode]) return { allowed: false, reason: 'mode_denied' };
+  if (!grant[command.mode] || grant.maxIntensity === 0) return { allowed: false, reason: 'mode_denied' };
   if (grant.expiresAt && now >= Date.parse(grant.expiresAt)) return { allowed: false, reason: 'expired' };
   if (grant.schedule && !inSchedule(grant.schedule, now))
     return { allowed: false, reason: 'outside_schedule' };

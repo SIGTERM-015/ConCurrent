@@ -22,7 +22,8 @@ export default defineConfig({
       VERSION: bindings.text(process.env.CONCURRENT_VERSION ?? '0.0.0-dev'),
       DB: bindings.d1({ name: 'concurrent' }),
       SESSIONS: bindings.durableObject({ worker: 'concurrent', exportName: 'DeviceSession' }),
-      CLERK_PUBLISHABLE_KEY: bindings.text(process.env.CLERK_PUBLISHABLE_KEY ?? ''),
+      // Public, but a secret so that an update keeps the deployed value instead of blanking it.
+      CLERK_PUBLISHABLE_KEY: bindings.secret(),
       PISHOCK_BASE_URL: bindings.text(process.env.PISHOCK_BASE_URL ?? ''),
       OPENSHOCK_BASE_URL: bindings.text(process.env.OPENSHOCK_BASE_URL ?? ''),
       CREDENTIALS_KEY: bindings.secret(),

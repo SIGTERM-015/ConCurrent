@@ -84,8 +84,11 @@ export class PiShockDriver implements DeviceDriver {
    * The HTTP API has no stop. This is the closest request it accepts, and nobody documents that it cuts a
    * running pulse. What bounds the output is that pulses are short and stop being renewed.
    */
-  stop(): Promise<DriverResult> {
-    return this.#operate(OPERATION.vibrate, 0, this.timing.minMs);
+  async stop(): Promise<DriverResult> {
+    const result = await this.#operate(OPERATION.vibrate, 0, this.timing.minMs);
+    if (!result.ok && result.error.includes('HTTP 405'))
+      return { ok: false, error: 'PiShock share must allow vibration, because stopping uses it (HTTP 405)' };
+    return result;
   }
 
   /** The HTTP API does not say whether a hub is connected. */
