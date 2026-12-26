@@ -12,6 +12,10 @@ export default defineConfig({
     compatibilityFlags: ['nodejs_compat'],
     entrypoint,
     exports: { DeviceSession: exports.durableObject({ storage: 'sqlite' }) },
+    // Hostnames on zones of the same Cloudflare account. DNS and certificates are created on deploy.
+    domains: process.env.CONCURRENT_DOMAINS?.split(','),
+    // Off by default once there is a domain, which would cut off whoever uses this address.
+    workersDev: true,
     assets: webBuilt
       ? {
           notFoundHandling: 'single-page-application',

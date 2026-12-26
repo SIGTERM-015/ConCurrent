@@ -30,21 +30,9 @@ it('Electro starts at the agreed level and sends exactly what it shows', async (
   for (let i = 0; i < 15; i++) await page.getByRole('button', { name: 'Subir un nivel' }).tap();
   expect(await number(page)).toContain('35');
   await page.getByRole('button', { name: 'Electro' }).tap();
-  await shot(page, 'electro-confirmar-phone');
-  const touch = await fingers(page);
-  const arm = await centre(page.locator('.arm'));
-  await touch.down(1, arm);
-  await page.waitForTimeout(300);
-  await touch.up(1);
-  await page.waitForTimeout(900);
-  expect(await page.locator('.arm').count()).toBe(1);
-  await touch.down(1, arm);
-  await page.locator('.arm').waitFor({ state: 'detached' });
-  await page.waitForTimeout(500);
-  expect(holds()).toEqual([]);
-  await touch.up(1);
   expect(await number(page)).toContain('20');
   await shot(page, 'electro-phone');
+  const touch = await fingers(page);
   await touch.down(1, await centre(page.locator('.touch')));
   await until(() => holds().length > 0);
   await touch.up(1);
@@ -81,4 +69,75 @@ it('shows why the provider refused a hold', async () => {
   expect(last()).toBe('release');
   await shot(page, 'motivo-del-proveedor-phone');
   await touch.up(1);
+});
+
+it('sends the ring under the finger, by touch and by sliding across', async () => {
+  w.seed();
+  const page = await open();
+  await linked(page);
+  await page.getByRole('button', { name: 'Anillos' }).tap();
+  const touch = await fingers(page);
+  const at = await centre(page.locator('.touch'));
+  const { height } = await page.locator('.touch').boundingBox();
+  await touch.down(1, at);
+  await touch.move(1, { x: at.x, y: at.y - height * 0.25 });
+  await until(() => holds().at(-1)?.level === 50);
+  await touch.move(1, { x: at.x, y: at.y - height * 0.45 });
+  await until(() => holds().at(-1)?.level === 100);
+  await touch.up(1);
+  await until(() => last() === 'release');
+  expect(holds()[0].level).toBe(20);
+});
+
+it('a tap sends its level for its time, and lets go by itself', async () => {
+  w.seed();
+  const page = await open();
+  await linked(page);
+  await page.getByRole('button', { name: 'Toque' }).tap();
+  await page.getByLabel('Duración').fill('800');
+  await page.locator('.touch').tap();
+  await until(() => last() === 'release');
+  const [first, end] = [holds()[0], w.messages.at(-1)];
+  expect(new Set(holds().map((m) => m.level))).toEqual(new Set([20]));
+  expect(end.at - first.at).toBeGreaterThan(700);
+  expect(end.at - first.at).toBeLessThan(1100);
+});
+
+it('a draw stays inside its range', async () => {
+  w.seed();
+  const page = await open();
+  await linked(page);
+  await page.getByRole('button', { name: 'Azar' }).tap();
+  await page.getByLabel('Nivel más alto').fill('35');
+  await page.getByLabel('Nivel más bajo').fill('30');
+  await page.locator('.touch').tap();
+  await until(() => last() === 'release');
+  expect(holds()[0].level).toBeGreaterThanOrEqual(30);
+  expect(holds()[0].level).toBeLessThanOrEqual(35);
+});
+
+it('a rhythm goes on after the finger lifts, takes changes while it plays, and ends on the next tap or on Parar', async () => {
+  w.seed();
+  const page = await open();
+  await linked(page);
+  await page.getByRole('button', { name: 'Electro' }).tap();
+  await page.getByRole('button', { name: 'Ritmo', exact: true }).tap();
+  await page.getByRole('button', { name: 'Pulso' }).tap();
+  await page.getByLabel('Nivel más alto').fill('60');
+  await page.locator('.touch').tap();
+  const levels = () => holds().map((m) => m.level).filter((l, i, all) => l !== all[i - 1]);
+  await until(() => levels().length >= 3);
+  expect(levels().slice(0, 3)).toEqual([60, 0, 60]);
+  expect(holds().every((m) => m.mode === 'shock')).toBe(true);
+  await page.getByLabel('Nivel más alto').fill('80');
+  await until(() => levels().includes(80));
+  await shot(page, 'ritmo-phone');
+  await page.locator('.touch').tap();
+  await until(() => last() === 'release');
+  await page.locator('.touch').tap();
+  await until(() => last() === 'hold');
+  await page.locator('.top .stop').tap();
+  await until(() => w.hits('POST', /stop$/).length === 1);
+  await page.waitForTimeout(700);
+  expect(last()).toBe('release');
 });

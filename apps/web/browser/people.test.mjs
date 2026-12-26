@@ -49,7 +49,7 @@ it('invites with everything off, and the guest opens the link and sees only what
   const guest = await open(PHONE, { user: null, path: new URL(url).pathname });
   await linked(guest);
   await guest.getByText('Con Ada').waitFor();
-  expect(await guest.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Juegos', 'Widgets']);
+  expect(await guest.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Juegos']);
   expect(await guest.locator('.mode-pill').allInnerTexts()).toEqual(['Vibración']);
   await shot(guest, 'invitado-phone');
   const touch = await fingers(guest);
@@ -75,7 +75,7 @@ it('a member sees no owner pages', async () => {
   w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: VERA } });
   const page = await open(PHONE, { user: 'vera', path: '/#/gente' });
   await page.getByText('Con Ada').waitFor();
-  expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Juegos', 'Conexiones', 'Widgets']);
+  expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Juegos', 'Conexiones']);
   await page.locator('.nav button', { hasText: 'Conexiones' }).tap();
   await page.getByText('Todavía no tienes ninguno propio.').waitFor();
   expect(await page.getByRole('button', { name: /Eliminar|Desvincular/ }).count()).toBe(0);

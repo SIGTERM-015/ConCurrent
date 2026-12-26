@@ -5,14 +5,14 @@ import type { ControlSession, Grip } from './session';
  * Press and hold on an element, with a finger or with Space and Enter. The session decides who holds, so
  * whatever ends the hold elsewhere leaves nothing behind here.
  */
-export function useHold(session: ControlSession) {
+export function useHold(session: ControlSession, begin: (grip: Grip) => boolean = (grip) => session.press(grip)) {
   const mine = useRef<Grip | null>(null);
   const lift = () => {
     if (mine.current !== null) session.release(mine.current);
   };
   useEffect(() => lift, [session]);
   const press = (grip: Grip) => {
-    if (!session.press(grip)) return false;
+    if (!begin(grip)) return false;
     mine.current = grip;
     return true;
   };

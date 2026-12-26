@@ -60,7 +60,7 @@ export function printCanvas(): HTMLCanvasElement {
   return master;
 }
 
-/** The print as an image URL, for small static uses (people rows, widgets). */
+/** The print as an image URL, for small static uses (people rows). */
 export function printURL(): string {
   return (url ||= printCanvas().toDataURL());
 }
@@ -81,20 +81,74 @@ function electroCanvas(): HTMLCanvasElement {
   return electro;
 }
 
-/** Draw the print, widening ridges in a band around the contact point like wet ink under a finger. */
-export function drawPressed(ctx: CanvasRenderingContext2D, contactY: number, load: number | null, shock: boolean) {
-  const src = shock ? electroCanvas() : printCanvas();
+export type Ink = {
+  /** Where the ink starts, as a fraction of the print. */
+  x: number;
+  y: number;
+  /** How far it has spread: 0 is dry, 1 is the whole print. */
+  level: number;
+  /** 0 at rest, 1 under a finger. */
+  press: number;
+  /** Rings running out from the finger, each by its age from 0 to 1. */
+  ripples: readonly number[];
+  mode: 'vibrate' | 'sound' | 'shock' | null;
+  /** Milliseconds, or null for a print that does not tremble. */
+  time: number | null;
+};
+
+let layer: HTMLCanvasElement | null = null;
+const STRIP = 3;
+
+/** The print as a gauge: ink spreads from the finger with the level, swells the ridges, warms up and trembles. */
+export function drawInk(ctx: CanvasRenderingContext2D, ink: Ink) {
+  layer ??= Object.assign(document.createElement('canvas'), { width: PRINT_W, height: PRINT_H });
+  const wet = layer.getContext('2d')!;
+  const { level, press, time } = ink;
+  const cx = ink.x * PRINT_W, cy = ink.y * PRINT_H;
+  const heat = ink.mode === 'shock' ? 1 : 0.75 * level ** 2;
+
   ctx.clearRect(0, 0, PRINT_W, PRINT_H);
-  if (load === null) {
-    ctx.drawImage(src, 0, 0);
-    return;
+  ctx.globalAlpha = 0.34 - 0.12 * press;
+  ctx.drawImage(ink.mode === 'shock' ? electroCanvas() : printCanvas(), 0, 0);
+  ctx.globalAlpha = 1;
+  if (level <= 0) return;
+
+  wet.globalCompositeOperation = 'source-over';
+  wet.clearRect(0, 0, PRINT_W, PRINT_H);
+  for (let y = 0; y < PRINT_H; y += STRIP) {
+    const far = (y - cy) / PRINT_H;
+    let swell = (0.03 + 0.12 * level) * press * Math.exp(-(far ** 2) / 0.05);
+    for (const age of ink.ripples) swell += 0.07 * (1 - age) * Math.exp(-((Math.abs(far) - age) ** 2) / 0.002);
+    const w = PRINT_W * (1 + swell);
+    const x = (PRINT_W - w) * ink.x + (time === null ? 0 : tremble(ink.mode, y, time) * level * press);
+    for (const [src, alpha] of [[printCanvas(), 1 - heat], [electroCanvas(), heat]] as const) {
+      if (alpha <= 0) continue;
+      wet.globalAlpha = alpha;
+      wet.drawImage(src, 0, y, PRINT_W, STRIP, x, y, w, STRIP);
+    }
   }
-  const cy = contactY * PRINT_H;
-  for (let y = 0; y < PRINT_H; y += 3) {
-    const spread = Math.exp(-((y - cy) ** 2) / (PRINT_H * PRINT_H * 0.042));
-    const w = PRINT_W * (1 + load * spread);
-    ctx.drawImage(src, 0, y, PRINT_W, 3, (PRINT_W - w) / 2, y, w, 3);
-  }
+  wet.globalAlpha = 1;
+  wet.globalCompositeOperation = 'destination-in';
+  const reach = PRINT_H * (0.14 + 0.92 * level ** 0.85);
+  const edge = wet.createRadialGradient(cx, cy, 0, cx, cy, reach);
+  edge.addColorStop(0, '#000');
+  edge.addColorStop(0.72, '#000');
+  edge.addColorStop(1, '#0000');
+  wet.fillStyle = edge;
+  wet.fillRect(0, 0, PRINT_W, PRINT_H);
+  ctx.globalAlpha = 0.72 + 0.28 * press;
+  ctx.drawImage(layer, 0, 0);
+  // Wet ink is darker. Past the middle it soaks in twice.
+  ctx.globalAlpha = press * clamp((level - 0.35) * 1.2);
+  ctx.drawImage(layer, 0, 0);
+  ctx.globalAlpha = 1;
+}
+
+/** How far a strip strays sideways at full level, in print pixels. */
+function tremble(mode: Ink['mode'], y: number, time: number) {
+  if (mode === 'shock') return (hash(y, Math.floor(time / 45)) - 0.5) * (hash(Math.floor(y / 40), Math.floor(time / 90)) > 0.6 ? 44 : 9);
+  if (mode === 'sound') return 7 * Math.sin(y * 0.03 - time * 0.012);
+  return 8 * Math.sin(y * 0.21 - time * 0.075) * Math.sin(time * 0.02 + y * 0.013);
 }
 
 /** Paper grain as a CSS variable on the root. */
