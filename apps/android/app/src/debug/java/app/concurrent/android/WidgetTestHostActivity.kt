@@ -1,17 +1,21 @@
 package app.concurrent.android
 
+import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.FrameLayout
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import app.concurrent.android.widget.WidgetConfigureActivity
 
-/** Debug-only activity used by instrumented tests to mount and tap a real AppWidgetHostView. */
-class WidgetTestHostActivity : AppCompatActivity() {
+/**
+ * Debug-only activity used by instrumented tests to mount and tap a real AppWidgetHostView.
+ *
+ * A plain Activity, as in a launcher: AppCompat swaps in its own ImageView, which widgets may not use.
+ */
+class WidgetTestHostActivity : Activity() {
     private lateinit var host: AppWidgetHost
 
     override fun onCreate(savedInstanceState: Bundle?) {
