@@ -146,7 +146,8 @@ it('retries a refused stop, and says so when none is accepted', async () => {
     error: 'stop_failed',
     detail: 'PiShock shocker or share is paused (HTTP 503)',
   });
-  expect(s.last()).toMatchObject({ stopUnconfirmed: true });
+  // The socket and the HTTP answer are separate channels, so the state can land just after it.
+  await until(() => s.last().stopUnconfirmed);
   s.close();
 });
 
