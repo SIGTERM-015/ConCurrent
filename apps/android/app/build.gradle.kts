@@ -44,7 +44,7 @@ val hasReleaseSigning = !keystoreFilePath.isNullOrBlank() &&
     !keyAliasProp.isNullOrBlank() &&
     !keyPasswordProp.isNullOrBlank()
 
-// Robolectric would download Android itself in the middle of a test, with no retry. Gradle retries and caches it.
+// Robolectric would download Android itself in the middle of a test. As a dependency it is cached, and CI can retry it.
 val robolectricAndroid: Configuration by configurations.creating { isTransitive = false }
 val robolectricJars = tasks.register<Sync>("robolectricJars") {
     from(robolectricAndroid)
