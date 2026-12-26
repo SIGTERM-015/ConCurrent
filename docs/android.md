@@ -30,6 +30,8 @@ Add the widget from the Android launcher's widget picker (**ConCurrent**). You c
 - Shows the device name, the last known state (`En reposo`, `En marcha · 20 %`, `Sin conexión`), and the timestamp of the last refresh (`Actualizado HH:mm`). Tapping the timestamp refreshes the state; Android also refreshes periodically via WorkManager (every 15 minutes, the platform minimum).
 - **Parar** sends `POST /api/v1/devices/:id/stop` directly from the widget, retries transient failures, and shows `Parado` or `No confirmado`.
 - If a fixed shot was configured, a second button labelled with the shot (for example `Electro 30 % · 1 s`, tinted `#a84423` for shock and `#421d37` otherwise) sends that exact one-shot on a single tap and shows `Enviado` or the refusal reason. A send is **never retried or queued**: one tap is at most one HTTP request, and a tap made offline fails immediately.
+- Each button opens an activity that shows nothing (`WidgetTapActivity`), sends the request and closes within 1.5 seconds, even when the answer takes longer. It is not a broadcast because some phones do not let a broadcast start an app that is not running, and then a tap does nothing.
+- A widget whose saved key cannot be read opens its configuration on the next tap.
 - Tapping the rest of the widget opens ConCurrent.
 
 Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` for that exact shot. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.

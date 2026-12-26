@@ -66,6 +66,14 @@
             </intent-filter>
         </activity>
 
+        <!-- An empty affinity keeps it out of the task of the web app, which would come to the front with it. -->
+        <activity
+            android:name=".widget.WidgetTapActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ConCurrent.Invisible" />
+
         <receiver
             android:name=".widget.DeviceWidgetReceiver"
             android:exported="true"
