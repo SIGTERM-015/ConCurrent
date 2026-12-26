@@ -109,6 +109,7 @@ export function createVerifier(fetcher: typeof fetch = fetch) {
         } catch (error) {
           // The last good keys keep a stop possible while new ones cannot be read.
           if (!entry) throw error;
+          entry.until = now + 10_000;
         }
       }
       const jwk = entry.keys.find(

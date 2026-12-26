@@ -6,6 +6,7 @@ const CODES: Record<string, string> = {
   unauthorized: 'Tu sesión ha terminado. Vuelve a entrar.',
   busy: 'Otra persona lo está usando ahora mismo.',
   release_required: 'Se ha parado. Levanta el dedo y vuelve a tocar.',
+  interrupted: 'El servidor se ha reiniciado y ha parado. Vuelve a tocar.',
   heartbeat_lost: 'Se ha perdido el contacto y se ha parado. Vuelve a tocar.',
   cancelled: 'Se ha parado antes de enviarlo.',
   state_unavailable: 'El servidor no ha podido comprobar el estado y ha parado. Vuelve a tocar.',

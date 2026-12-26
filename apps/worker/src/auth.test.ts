@@ -16,12 +16,18 @@ it('keeps accepting sign-ins with the last good keys while new ones cannot be re
   const token = input + '.' + encode(await crypto.subtle.sign(rsa.name, pair.privateKey, new TextEncoder().encode(input)));
 
   let answer: () => Response = () => Response.json({ keys: [jwk] });
-  const verify = createVerifier(async () => answer());
+  let reads = 0;
+  const verify = createVerifier(async () => (reads++, answer()));
   expect(await verify(token, env, now)).toMatchObject({ kind: 'member', id: 'ana' });
+  let at = now + 61_000;
   for (const broken of [() => new Response(null, { status: 503 }), () => new Response('oops'), () => { throw new Error('offline'); }]) {
     answer = broken;
-    expect(await verify(token, env, now + 61_000)).toMatchObject({ kind: 'member', id: 'ana' });
+    reads = 0;
+    // A key server that does not answer may delay one request, not every one.
+    for (const later of [0, 1000, 9000]) expect(await verify(token, env, at + later)).toMatchObject({ kind: 'member', id: 'ana' });
+    expect(reads).toBe(1);
+    at += 11_000;
   }
   answer = () => Response.json({ keys: [] });
-  expect(await verify(token, env, now + 61_000)).toBeNull();
+  expect(await verify(token, env, at)).toBeNull();
 });

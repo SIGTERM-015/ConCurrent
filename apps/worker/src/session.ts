@@ -12,7 +12,7 @@ import {
 } from '@concurrent/core';
 import { access, canView, type Access, type Env } from './access';
 import { createVerifier, type Actor } from './auth';
-import { connectedDriver, isLinked } from './connections';
+import { connectedDriver, isLinked, linkOf } from './connections';
 import { simulator } from './simulator';
 
 /** Someone acting on a device. `socket` is null for plain requests. */
@@ -32,7 +32,7 @@ type Output = {
   /** The clock starts with the first pulse, not while waiting for a stop or the database. */
   askedAt: number;
   /** The link the pulses go to. A relink ends the output instead of moving it. */
-  link?: string | null;
+  link: string | null;
   endsAt: number;
   heartbeatAt: number;
   /** When the next pulse is due. Infinity while one is being sent. */
@@ -74,11 +74,15 @@ export class DeviceSession extends DurableObject<Env> {
   };
   private lastCommandAt: number | null = null;
   private simulated = true;
+  /** What was running before a restart. It is ended, not taken up again. */
+  private interrupted: Output | null = null;
   private readonly starting = new Set<Start>();
   private sending: Promise<DriverResult> | null = null;
   private stopping: Promise<DriverResult> | null = null;
   /** Stops whose sender is still being checked. No pulse leaves meanwhile. */
   private readonly asked = new Set<Promise<unknown>>();
+  /** People whose last stop was refused. Their stops no longer hold pulses back. */
+  private readonly refused = new Set<string>();
   private readonly verify = createVerifier();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -86,8 +90,11 @@ export class DeviceSession extends DurableObject<Env> {
     void ctx.blockConcurrencyWhile(async () => {
       const saved = await ctx.storage.get<Saved>('state');
       if (saved) ({ output: this.output, shown: this.shown, lastCommandAt: this.lastCommandAt, simulated: this.simulated } = saved);
-      // A restart lost the pulse that was being sent. Take the chain up again at once.
-      if (this.output?.nextAt === Infinity) this.output.nextAt = 0;
+      if (!this.output) return;
+      this.interrupted = this.output;
+      // What last reached the device is not known for sure, so ending this always tells it to stop.
+      Object.assign(this.output, { nextAt: 0, sent: true });
+      await ctx.storage.setAlarm(Date.now()).catch((error) => console.error('alarm', error));
     });
   }
 
@@ -102,15 +109,22 @@ export class DeviceSession extends DurableObject<Env> {
   /** Stops everyone. A linked device is told to stop even when nothing seems to be running. */
   private async stopAll(client: Client): Promise<Reply> {
     const asked = access(this.env.DB, client.actor, client.device).catch(() => undefined);
-    this.asked.add(asked);
+    if (!this.refused.has(who(client))) this.asked.add(asked);
     const permission = await asked;
     this.asked.delete(asked);
-    if (permission === null) return { ok: false, error: 'device_not_found' };
+    if (permission === null) {
+      this.refused.add(who(client));
+      return { ok: false, error: 'device_not_found' };
+    }
     // The token was good. When the database cannot say more, stopping is the safe answer.
     if (permission) {
       const check = checkCommand(permission.grant, { mode: 'stop' }, Date.now(), null, permission.owner);
-      if (!check.allowed) return { ok: false, error: check.reason };
+      if (!check.allowed) {
+        this.refused.add(who(client));
+        return { ok: false, error: check.reason };
+      }
     }
+    this.refused.delete(who(client));
     const stopped = await this.cut(client.device, permission?.kind ?? 'pishock');
     await this.log(client, permission?.spaceId ?? '', { mode: 'stop' }, stopped.ok ? 'stopped' : 'stop_failed');
     await this.broadcast(client.device);
@@ -144,8 +158,9 @@ export class DeviceSession extends DurableObject<Env> {
     const { client } = start;
     this.starting.add(start);
     let permission: Access | null;
+    let link: string | null;
     try {
-      permission = await this.permissionOf(client);
+      [permission, link] = await Promise.all([this.permissionOf(client), linkOf(this.env.DB, client.device)]);
     } catch {
       return { error: this.starting.delete(start) ? 'state_unavailable' : 'cancelled' };
     }
@@ -177,6 +192,7 @@ export class DeviceSession extends DurableObject<Env> {
       // Starting again from another tab does not restart the time a member has left.
       startedAt: mine ? active.startedAt : now,
       askedAt: now,
+      link,
       endsAt: Math.min(now + durationMs, NEVER),
       heartbeatAt: now,
       nextAt: 0,
@@ -222,8 +238,7 @@ export class DeviceSession extends DurableObject<Env> {
     );
     if (!check.allowed) return this.finish(out, { error: check.reason });
     const command = check.clamped as DriverCommand;
-    if (out.sent && out.link !== link) return this.finish(out, { error: 'cancelled' });
-    out.link = link;
+    if (out.link !== link) return this.finish(out, { error: 'cancelled' });
     if (!out.sent) {
       out.endsAt = Math.min(out.endsAt + now - out.askedAt, NEVER);
       if (out.startedAt === out.askedAt) out.startedAt = now;
@@ -333,6 +348,7 @@ export class DeviceSession extends DurableObject<Env> {
   async alarm() {
     const out = this.output;
     if (!out) return;
+    if (out === this.interrupted) return void (await this.finish(out, { error: 'interrupted' }));
     const now = Date.now();
     if (out.client.socket !== null && now - out.heartbeatAt >= HEARTBEAT_MS) await this.finish(out, { error: 'heartbeat_lost' });
     else if (now >= out.nextAt) await this.pulse(out);

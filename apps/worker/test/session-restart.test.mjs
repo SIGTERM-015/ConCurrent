@@ -36,21 +36,18 @@ it('does not send again after a restart when the finger is up', async () => {
   expect(b.outputs().filter((c) => c.at > t0)).toEqual([]);
 });
 
-it('takes an output up again after a restart, and still stops it', async () => {
+it('ends an output after a restart', async () => {
   const { w } = b;
   const f = await w.linked();
   await w.json(f.device + '/commands', w.owner, 'POST', { mode: 'vibrate', intensity: 40, durationMs: 60_000 });
   await until(() => b.outputs().length === 2);
   await w.faults({ crash: f.id });
-  await until(() => b.outputs().length === 4, 9000);
-  await w.json(f.device + '/stop', w.owner, 'POST');
-  const t = Date.now();
+  await until(() => b.stops().length, 9000);
   await sleep(1500);
-  expect(b.outputs().filter((c) => c.at > t)).toEqual([]);
-  expect(b.stops().length).toBeGreaterThan(0);
+  expect(w.provider.modes()).toEqual(['vibrate', 'vibrate', 'stop']);
 });
 
-it('keeps a lowered level across a restart', async () => {
+it('does not bring a higher level back after a restart', async () => {
   const { w } = b;
   const f = await w.linked();
   const s = await w.live(f);
@@ -63,7 +60,7 @@ it('keeps a lowered level across a restart', async () => {
   await w.faults({ crash: f.id });
   await sleep(1500);
   s.close();
-  expect(b.outputs().slice(2).map((c) => c.intensity)).toEqual([5]);
+  expect(b.outputs().slice(2).map((c) => c.intensity)).toEqual([]);
 });
 
 it('waits for the old stop when the owner takes over after a restart', async () => {

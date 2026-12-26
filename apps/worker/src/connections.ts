@@ -37,6 +37,14 @@ export async function isLinked(db: D1Database, deviceId: string) {
   return (await db.prepare('SELECT 1 FROM device_connections WHERE deviceId=?').bind(deviceId).first()) !== null;
 }
 
+/** Changes whenever the device is linked again. Null without an account. */
+export async function linkOf(db: D1Database, deviceId: string) {
+  return db
+    .prepare("SELECT connectionId || '/' || remoteCiphertext AS link FROM device_connections WHERE deviceId=?")
+    .bind(deviceId)
+    .first<string>('link');
+}
+
 /** The provider driver of a linked device, or null when it has no account. */
 export async function connectedDriver(env: Env, deviceId: string): Promise<(DeviceDriver & { link: string }) | null> {
   const row = await env.DB.prepare(
