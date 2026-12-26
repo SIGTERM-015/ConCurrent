@@ -18,7 +18,8 @@ async function staysStopped() {
 	const count = world.sent().length;
 	assert.equal(world.sent().at(-1), 'stop');
 	await sleep(1500);
-	assert.equal(world.sent().length, count);
+	// Parar sends a release and a stop, so a second stop may follow the first.
+	assert.deepEqual(world.sent().slice(count).filter((c) => c !== 'stop'), []);
 }
 
 test('a first try: sign in, link a PiShock, hold, stop, invite someone and take it back', async (t) => {
