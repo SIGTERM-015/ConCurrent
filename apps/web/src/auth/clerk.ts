@@ -3,7 +3,7 @@
 import type { Auth } from './index';
 
 type ClerkGlobal = {
-  load(options: { ui: { ClerkUI: unknown } }): Promise<void>;
+  load(options: { ui: { ClerkUI: unknown }; localization: unknown }): Promise<void>;
   isSignedIn: boolean;
   user: { id: string } | null | undefined;
   session: { getToken(options?: { skipCache?: boolean }): Promise<string | null> } | null | undefined;
@@ -43,13 +43,19 @@ const who = (clerk: ClerkGlobal) => (clerk.isSignedIn ? (clerk.user?.id ?? null)
 
 export async function startClerk(publishableKey: string): Promise<Auth> {
   const npm = `https://${frontendApi(publishableKey)}/npm`;
-  await Promise.all([
+  const [spanish] = await Promise.all([
+    // Without it the form still works, in English.
+    import('@clerk/localizations/es-ES').then(({ esES }) => ({
+      ...esES,
+      // Their Spanish has no text for the combined form yet.
+      signIn: { ...esES.signIn, start: { ...esES.signIn?.start, titleCombined: 'Tu cuenta' } },
+    }), () => undefined),
     loadScript(`${npm}/@clerk/ui@1/dist/ui.browser.js`),
     loadScript(`${npm}/@clerk/clerk-js@6/dist/clerk.browser.js`, publishableKey),
   ]);
   const clerk = window.Clerk;
   if (!clerk) throw new Error('Clerk did not start');
-  await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+  await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor }, localization: spanish });
 
   // Another person, or nobody: start again so nothing of the last one stays on screen.
   const started = who(clerk);
