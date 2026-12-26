@@ -18,6 +18,8 @@ import { clampLevel, hapticFor, stepLevel, type Haptic } from './gesture';
 export const HEARTBEAT_MS = 400;
 /** At most ten level messages a second, however fast the finger moves. */
 export const LEVEL_GAP_MS = 100;
+/** How often a rhythm looks up its level. */
+const BEAT_MS = 50;
 /** The Worker answers every message. No answer for this long means the link is gone. */
 export const STALE_MS = 1500;
 /** A release is answered once the provider has confirmed the stop, retries included. */
@@ -40,8 +42,6 @@ export type ControlState = {
   acknowledged: number;
   ackAt: number | null;
   mode: Mode | null;
-  /** Electro was confirmed in this session. It never outlives it. */
-  electroArmed: boolean;
   simulated: boolean;
   /** How the last Parar went. */
   stop: 'idle' | 'sending' | 'done' | 'failed';
@@ -51,8 +51,9 @@ export type ControlState = {
   /** Why the last hold ended by itself. */
   notice: string | null;
 };
-/** What is holding the control: a pointer id or a key. */
+/** What is holding the control: a pointer id, a key, or PLAYING when it goes on by itself. */
 export type Grip = number | string;
+export const PLAYING = 'playing';
 type Listener = (state: ControlState) => void;
 
 export class ControlSession {
@@ -65,6 +66,8 @@ export class ControlSession {
   private link: LiveLink | null = null;
   private nextHold: ReturnType<typeof setTimeout> | undefined;
   private lastHoldAt = -Infinity;
+  private beat: ReturnType<typeof setInterval> | undefined;
+  private playEnd: ReturnType<typeof setTimeout> | undefined;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private retry: ReturnType<typeof setTimeout> | undefined;
   private stopShown: ReturnType<typeof setTimeout> | undefined;
@@ -89,7 +92,6 @@ export class ControlSession {
       acknowledged: 0,
       ackAt: null,
       mode: defaultMode(device),
-      electroArmed: false,
       simulated: !device.linked,
       stop: 'idle',
       stopReason: null,
@@ -113,14 +115,12 @@ export class ControlSession {
     for (const fn of this.listeners) fn(this._state);
   }
 
-  /** Electro has to be confirmed once per session. Every mode starts at the agreed level, never at another mode's. */
-  selectMode(mode: Mode, options?: { confirmElectro?: boolean }): boolean {
+  /** Every mode starts at the agreed level, never at another mode's. */
+  selectMode(mode: Mode): boolean {
     if (!this.modes.includes(mode)) return false;
-    const armed = this._state.electroArmed || (mode === 'shock' && options?.confirmElectro === true);
-    if (mode === 'shock' && !armed) return false;
     this.release();
     this.target = clampLevel(this.device.start, this.device.cap);
-    this.set({ mode, electroArmed: armed, notice: null, ...(this.frozen() ? {} : { level: this.target }) });
+    this.set({ mode, notice: null, ...(this.frozen() ? {} : { level: this.target }) });
     return true;
   }
 
@@ -239,25 +239,39 @@ export class ControlSession {
     return this.grip === grip;
   }
 
-  /** Begin a hold at the level on screen. False when it cannot be held or something already holds it. */
-  press(grip: Grip): boolean {
-    const { link, mode, electroArmed } = this._state;
-    if (link !== 'up' || this.grip !== null || mode === null || (mode === 'shock' && !electroArmed)) return false;
+  /** Begin a hold, at the level on screen unless told otherwise. False when it cannot be held or something already holds it. */
+  press(grip: Grip, from = this.target): boolean {
+    const { link, mode } = this._state;
+    if (link !== 'up' || this.grip !== null || mode === null) return false;
     this.grip = grip;
-    this.set({ holding: true, level: this.target, atCap: this.walled(this.target), notice: null });
+    const level = clampLevel(from, this.device.cap);
+    this.set({ holding: true, level, atCap: this.walled(level), notice: null });
     this.buzz(11);
     this.sendHold();
     this.watch(STALE_MS);
     return true;
   }
 
+  /** A hold whose level follows `levelAt`, by the time since it began. With `forMs` it lets go by itself. */
+  play(grip: Grip, levelAt: (ms: number) => number, forMs?: number): boolean {
+    if (!this.press(grip, levelAt(0))) return false;
+    const from = Date.now();
+    this.beat = setInterval(() => this.follow(levelAt(Date.now() - from)), BEAT_MS);
+    if (forMs !== undefined) this.playEnd = setTimeout(() => this.release(), forMs);
+    return true;
+  }
+
   /** The finger moved. The level goes out now, or as soon as the message rate allows. */
   move(level: number) {
     if (!this._state.holding) return;
-    const next = clampLevel(level, this.device.cap);
-    const pattern = hapticFor(this._state.level, next, this.device.cap);
-    if (next === this._state.level) return;
+    const pattern = hapticFor(this._state.level, clampLevel(level, this.device.cap), this.device.cap);
     if (pattern !== null) this.buzz(pattern);
+    this.follow(level);
+  }
+
+  private follow(level: number) {
+    const next = clampLevel(level, this.device.cap);
+    if (next === this._state.level) return;
     this.set({ level: next, atCap: this.walled(next) });
     this.scheduleHold(Math.max(0, this.lastHoldAt + LEVEL_GAP_MS - Date.now()));
   }
@@ -284,6 +298,8 @@ export class ControlSession {
   private endHold() {
     this.grip = null;
     clearTimeout(this.nextHold);
+    clearInterval(this.beat);
+    clearTimeout(this.playEnd);
     this.buzz(0);
     this.set({ holding: false, atCap: false });
   }

@@ -123,7 +123,6 @@ function Ruleta({
   const sent = useStopOnLeave(api, device);
   const [phase, setPhase] = useState<'brief' | 'play'>('brief');
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [electroConfirmed, setElectroConfirmed] = useState(false);
   const [intensity, setIntensity] = useState(() => boundIntensity(device.start, device));
   const [durationSec, setDurationSec] = useState(() => Math.min(1, maxDurationSec));
   const [round, setRound] = useState<RouletteRound>(() => createRouletteRound(randomChamber()));
@@ -131,7 +130,7 @@ function Ruleta({
   const [status, setStatus] = useState('Listo para girar');
   const [error, setError] = useState('');
 
-  const canStart = intensity > 0 && (mode !== 'shock' || electroConfirmed);
+  const canStart = intensity > 0;
 
   const startRound = () => {
     setRound(createRouletteRound(randomChamber()));
@@ -186,7 +185,6 @@ function Ruleta({
               value={mode}
               onChange={(e) => {
                 setMode(e.currentTarget.value as Mode);
-                setElectroConfirmed(false);
                 // No mode inherits the level chosen for another.
                 setIntensity(boundIntensity(device.start, device));
               }}
@@ -198,16 +196,6 @@ function Ruleta({
               ))}
             </select>
           </label>
-          {mode === 'shock' && (
-            <label class="formrow">
-              <span>Confirmo usar Electro en esta ronda</span>
-              <input
-                type="checkbox"
-                checked={electroConfirmed}
-                onChange={(e) => setElectroConfirmed(e.currentTarget.checked)}
-              />
-            </label>
-          )}
           <label class="formrow">
             <span>
               Intensidad · {intensity} % (máx. {maxIntensity} %)
@@ -300,7 +288,6 @@ function Adivina({
   const sent = useStopOnLeave(api, device);
   const [step, setStep] = useState<'partner' | 'guess' | 'result'>('partner');
   const [mode, setMode] = useState<Mode>(initialMode);
-  const [electroConfirmed, setElectroConfirmed] = useState(false);
   const [agreedCap, setAgreedCap] = useState(() => Math.min(maxIntensity, Math.max(20, device.start)));
   const [partnerLevel, setPartnerLevel] = useState(() => Math.min(agreedCap, Math.max(1, device.start)));
   const [sentLevel, setSentLevel] = useState<number | null>(null);
@@ -309,7 +296,7 @@ function Adivina({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const canSend = partnerLevel > 0 && partnerLevel <= agreedCap && (mode !== 'shock' || electroConfirmed);
+  const canSend = partnerLevel > 0 && partnerLevel <= agreedCap;
 
   const sendSecret = async () => {
     if (busy || !canSend) return;
@@ -361,7 +348,6 @@ function Adivina({
               value={mode}
               onChange={(e) => {
                 setMode(e.currentTarget.value as Mode);
-                setElectroConfirmed(false);
                 // No mode inherits the level chosen for another.
                 setPartnerLevel(Math.min(agreedCap, Math.max(1, device.start)));
               }}
@@ -373,16 +359,6 @@ function Adivina({
               ))}
             </select>
           </label>
-          {mode === 'shock' && (
-            <label class="formrow">
-              <span>Confirmo usar Electro en esta ronda</span>
-              <input
-                type="checkbox"
-                checked={electroConfirmed}
-                onChange={(e) => setElectroConfirmed(e.currentTarget.checked)}
-              />
-            </label>
-          )}
           <label class="formrow">
             <span>Tope acordado · {agreedCap} %</span>
             <input

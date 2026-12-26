@@ -72,12 +72,9 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await touch.up(1);
 	});
 
-	await t.test('shocks only after Electro is confirmed, and a refused stop is retried and told', async () => {
+	await t.test('shocks in Electro, and a refused stop is retried and told', async () => {
 		await owner.getByRole('button', { name: 'Electro', exact: true }).tap();
-		const arm = owner.getByRole('button', { name: 'Activar Electro' });
-		await touch.down(1, arm);
-		await arm.waitFor({ state: 'detached' });
-		await touch.up(1);
+		await sleep(200);
 		assert.equal(world.sent().at(-1), 'stop');
 		await touch.down(1, print(owner));
 		await until(() => world.sent().at(-1) === 'shock 20', 'a shock');

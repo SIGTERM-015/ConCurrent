@@ -11,13 +11,12 @@ import { Control } from './screens/Control';
 import { Gente } from './screens/Gente';
 import { Juegos } from './screens/Juegos';
 import { draftStore, Setup, type Draft } from './screens/Setup';
-import { Widgets } from './screens/Widgets';
 import { clockTime } from './ui/format';
 import { Brand, Icon } from './ui/icons';
 import { Sheet } from './ui/sheet';
 import { Parar, ShellContext, Toast } from './ui/shell';
 
-const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones', 'Widgets'] as const;
+const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones'] as const;
 type Page = (typeof PAGES)[number];
 
 /** Pages live in the hash so a static host never needs to know them, and /g/<token> keeps its path. */
@@ -215,7 +214,7 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
           <Gente api={api} device={device} onChange={() => void load()} />
         ) : page === 'Juegos' ? (
           <Juegos api={api} device={device} />
-        ) : page === 'Conexiones' ? (
+        ) : (
           <Conexiones
             api={api}
             devices={devices.filter((d) => d.owner)}
@@ -225,8 +224,6 @@ export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
             onLink={link}
             onChange={async () => void (await load())}
           />
-        ) : (
-          <Widgets device={device} live={live} open={() => go('Control')} />
         )}
       </main>
       {sheet === 'link' && session && live && (

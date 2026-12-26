@@ -1,7 +1,7 @@
 import type { Grant, LiveMessage, StateFrame } from '@concurrent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, toDevice, type ApiClient, type LiveHandlers } from '../api/client';
-import { ControlSession } from './session';
+import { ControlSession, PLAYING } from './session';
 
 const START = new Date('2026-12-13T20:15:00Z').getTime();
 beforeEach(() => {
@@ -131,13 +131,54 @@ describe('holding', () => {
   });
 });
 
+describe('playing by itself', () => {
+  it('follows a rhythm, rests at 0 without letting go, and stops on Parar', () => {
+    const { session, sent } = setup({ owner: true });
+    session.play(PLAYING, (ms) => (ms % 1000 < 500 ? 40 : 0));
+    vi.advanceTimersByTime(1100);
+    const rhythm = levels(sent);
+    expect(rhythm.filter((l, i) => l !== rhythm[i - 1])).toEqual([40, 0, 40]);
+    expect(session.state.holding).toBe(true);
+    void session.stop();
+    vi.advanceTimersByTime(3000);
+    expect(levels(sent).slice(rhythm.length)).toEqual(['release']);
+  });
+
+  it('lets go by itself after the time of a tap', () => {
+    const { session, sent, at } = setup({ owner: true });
+    session.play(PLAYING, () => 35, 300);
+    vi.advanceTimersByTime(2000);
+    expect(levels(sent)).toEqual([35, 'release']);
+    expect(at).toEqual([0, 300]);
+  });
+
+  it('goes on when a finger lifts, and never passes the cap', () => {
+    const { session, sent } = setup();
+    session.play(PLAYING, () => 90);
+    session.release(7);
+    vi.advanceTimersByTime(400);
+    expect(levels(sent)).toEqual([60, 60]);
+    session.release(PLAYING);
+    expect(levels(sent).at(-1)).toBe('release');
+  });
+
+  it('ends with the link', () => {
+    const { session, sent, links } = setup();
+    session.play(PLAYING, (ms) => (ms / 50) % 60);
+    links[0]!.onClose(1006);
+    const count = sent.length;
+    vi.advanceTimersByTime(5000);
+    expect(session.state.holding).toBe(false);
+    expect(sent).toHaveLength(count);
+  });
+});
+
 describe('the level on screen is the level sent', () => {
   it('starts Electro at the agreed level, whatever was chosen for another mode', () => {
     const { session, sent } = setup({ owner: true });
     session.step(60);
     expect(session.state.level).toBe(80);
-    expect(session.selectMode('shock')).toBe(false);
-    expect(session.selectMode('shock', { confirmElectro: true })).toBe(true);
+    expect(session.selectMode('shock')).toBe(true);
     expect(session.state.level).toBe(20);
     session.press(1);
     expect(sent).toEqual([{ type: 'hold', level: 20, mode: 'shock' }]);

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Device, Mode } from '../api/client';
-import { clamp, levelForTravel, levelWord, ownerLevelForTravel, ridgeLoad } from '../control/gesture';
-import type { ControlSession, ControlState } from '../control/session';
+import { clamp, levelForTravel, levelWord, ownerLevelForTravel } from '../control/gesture';
+import { PLAYING, type ControlSession, type ControlState, type Grip } from '../control/session';
+import { draw, heightAt, levelForRing, MAX_TAP_MS, MIN_TAP_MS, player, RHYTHMS, ringLevels, TOUCHES, type Rhythm, type Touch } from '../control/touch';
 import { useHold } from '../control/useHold';
-import { clockTime, modeLabel, pad } from '../ui/format';
+import { clockTime, modeLabel, pad, rhythmLabel, secondsText, touchLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
-import { drawPressed, PRINT_H, PRINT_W, printURL } from '../ui/ink';
-import { Sheet } from '../ui/sheet';
+import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
 
 type Props = {
   session: ControlSession;
@@ -32,43 +32,77 @@ function statusLine(state: ControlState, device: Device) {
   if (state.link === 'lost' || state.link === 'ended')
     return state.ackAt === null ? 'Todavía no he podido enlazar' : 'Último nivel confirmado';
   if (state.link === 'connecting') return 'Conectando…';
-  if (state.holding) return state.atCap ? 'En contacto · Tope' : 'En contacto';
+  if (state.holding) return state.atCap ? 'En contacto · Tope' : state.level === 0 ? 'Pausa' : 'En contacto';
   if (state.acknowledged > 0) return `En marcha ahora · ${state.acknowledged} %`;
   if (state.mode === null) return device.grant.shock ? 'Elige un modo' : 'Solo mirar';
-  return device.owner ? 'En reposo · Sin tope' : 'En reposo';
+  return 'En reposo';
 }
 
-function captionOf(state: ControlState, device: Device, online: boolean | null): [string, string] {
+function captionOf(state: ControlState, device: Device, online: boolean | null, how: How): [string, string] {
   const electro = state.mode === 'shock';
   if (state.link === 'ended') return ['Ya no tienes acceso', 'Pregunta a quien te invitó.'];
   if (state.link === 'lost') return ['Enlace interrumpido', 'Sigo intentándolo. Nada se enviará solo al volver.'];
   if (state.holding)
-    return [state.atCap ? capName(device) : electro ? 'Descargando' : `En contacto · ${modeLabel[state.mode!]}`, 'Suelta para parar.'];
+    return [
+      state.atCap ? capName(device) : electro ? 'Descargando' : modeLabel[state.mode!],
+      how.touch === 'ritmo' ? 'Toca otra vez para parar.' : how.touch === 'toque' || how.touch === 'azar' ? '' : 'Suelta para parar.',
+    ];
   if (state.notice) return ['No se envía nada', state.notice];
   if (state.mode === null)
     return device.grant.shock
       ? ['Elige un modo', 'Aquí solo puedes usar Electro.']
       : ['Puedes mirar, no tocar', `${device.ownerName ?? 'Quien te invitó'} decide qué puedes usar.`];
   if (online === false && !state.simulated) return ['El aparato está apagado', 'O se ha quedado sin red.'];
-  return [
-    electro ? 'Mantén para descargar' : 'Mantén la huella',
-    `Empieza en ${state.level} %. Suelta para parar.`,
-  ];
+  if (how.touch === 'toque') return ['Toca la huella', `${state.level} % durante ${secondsText(how.ms)}.`];
+  if (how.touch === 'azar') return ['Toca y a ver', `Hasta ${secondsText(how.ms)}.`];
+  if (how.touch === 'ritmo') return ['Toca para empezar', 'Sigue solo hasta que toques otra vez.'];
+  if (how.touch === 'anillos') return ['Mantén un anillo', 'Más fuera, más fuerte.'];
+  return ['Mantén la huella', `Empieza en ${state.level} %. Desliza para cambiar.`];
+}
+
+/** How the print answers a touch, and what each way needs to know. */
+type How = { touch: Touch; rhythm: Rhythm; low: number; high: number; ms: number; speed: number };
+const HOW_KEY = 'concurrent-toque';
+
+function savedHow(cap: number): How {
+  const first: How = { touch: 'arrastre', rhythm: 'ola', low: 10, high: 40, ms: 1000, speed: 100 };
+  try {
+    const saved = JSON.parse(localStorage.getItem(HOW_KEY) ?? '{}') as Partial<How>;
+    for (const k of ['low', 'high', 'ms', 'speed'] as const) if (typeof saved[k] === 'number') first[k] = saved[k];
+    if (TOUCHES.includes(saved.touch!)) first.touch = saved.touch!;
+    if (RHYTHMS.includes(saved.rhythm!)) first.rhythm = saved.rhythm!;
+  } catch {
+    /* Private mode, or something else wrote there. */
+  }
+  const high = Math.min(first.high, cap);
+  return { ...first, high, low: Math.min(first.low, high) };
 }
 
 export function Control({ session, state, online, devices, onDevice, onLink, onCheck }: Props) {
   const { device } = session;
-  const [confirming, setConfirming] = useState(false);
+  const [how, setHow] = useState(() => savedHow(device.cap));
+  const tune = (change: Partial<How>) => {
+    const next = { ...how, ...change };
+    setHow(next);
+    try {
+      localStorage.setItem(HOW_KEY, JSON.stringify(next));
+    } catch {
+      /* It lasts as long as the page. */
+    }
+  };
+  // A screen that turns off lifts the finger, and would cut a rhythm short.
+  useEffect(() => {
+    if (!state.holding) return;
+    const lock = navigator.wakeLock?.request('screen').catch(() => null);
+    return () => void lock?.then((l) => l?.release());
+  }, [state.holding]);
   const frozen = state.link === 'lost' || state.link === 'ended';
   const off = online === false && !state.simulated && !frozen;
   const word = levelWord(state.level, device.cap);
   const status = statusLine(state, device);
-  const [caption, hint] = captionOf(state, device, online);
-
-  const pickMode = (mode: Mode) => {
-    if (mode === 'shock' && !state.electroArmed) setConfirming(true);
-    else session.selectMode(mode);
-  };
+  /** At rest these ways have no single level to show. */
+  const ranged = !state.holding && !frozen && (how.touch === 'azar' || how.touch === 'ritmo');
+  const [caption, hint] = captionOf(state, device, online, how);
 
   return (
     <section
@@ -84,28 +118,25 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
     >
       <div class="identity">
         <div class="meta">
-          <span class="folio">{device.owner ? 'Tu aparato' : 'La huella'}</span>
+          <h1 class="name" id="who">
+            {device.owner ? (
+              device.name
+            ) : device.ownerName ? (
+              <>
+                Con <i>{device.ownerName}</i>
+              </>
+            ) : (
+              <>
+                Un mando <i>compartido</i>
+              </>
+            )}
+          </h1>
           <button class="chip" onClick={onLink} aria-label={`Estado del enlace: ${linkLabel(state, online)}`}>
             <i class="dot" />
             <span>{linkLabel(state, online)}</span>
             <Icon name="chevron" class="small" />
           </button>
         </div>
-        <h1 class="name" id="who">
-          {device.owner ? (
-            <>
-              Tu <i>huella</i>
-            </>
-          ) : device.ownerName ? (
-            <>
-              Con <i>{device.ownerName}</i>
-            </>
-          ) : (
-            <span class="long">
-              Un mando <i>compartido</i>
-            </span>
-          )}
-        </h1>
         {devices.length > 1 ? (
           <label class="device">
             <Icon name="band" class="small" />
@@ -120,10 +151,12 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
             <Icon name="chevron" class="small" />
           </label>
         ) : (
-          <p class="device">
-            <Icon name="band" class="small" />
-            {device.name}
-          </p>
+          !device.owner && (
+            <p class="device">
+              <Icon name="band" class="small" />
+              {device.name}
+            </p>
+          )
         )}
         {session.modes.length > 0 && (
           <div class="modes" role="group" aria-label="Modo">
@@ -133,7 +166,7 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
                 aria-pressed={state.mode === m}
                 class={'mode-pill' + (m === 'shock' ? ' mode-electro' : '') + (state.mode === m ? ' active' : '')}
                 disabled={state.holding}
-                onClick={() => pickMode(m)}
+                onClick={() => session.selectMode(m)}
               >
                 {modeLabel[m]}
               </button>
@@ -142,12 +175,12 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
         )}
         <div class="reading">
           <div class="number" aria-hidden="true">
-            {pad(state.level)}
+            {ranged ? `${how.low}–${how.high}` : pad(state.level)}
             <small>%</small>
           </div>
           <div>
             <div class="word" aria-hidden="true">
-              {word}
+              {ranged ? (how.touch === 'azar' ? 'Al azar' : rhythmLabel[how.rhythm]) : word}
             </div>
             <div class="read-state">{status}</div>
           </div>
@@ -176,7 +209,7 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
         </div>
       </div>
       <div class="plate">
-        <Print session={session} state={state} />
+        <Print session={session} state={state} how={how} tune={tune} />
         <div class="caption" role={state.notice ? 'alert' : undefined}>
           <strong>{caption}</strong>
           <span>{hint}</span>
@@ -186,135 +219,146 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
             Comprobar otra vez
           </button>
         ) : (
-          session.modes.length > 0 && <Stepper session={session} state={state} />
+          session.modes.length > 0 && (
+            <>
+              <div class="touches" role="group" aria-label="Forma de tocar">
+                {TOUCHES.map((touch) => (
+                  <button key={touch} aria-pressed={touch === how.touch} disabled={state.holding && touch !== how.touch} onClick={() => tune({ touch })}>
+                    {touchLabel[touch]}
+                  </button>
+                ))}
+              </div>
+              <div class="extra">
+                {(how.touch === 'arrastre' || how.touch === 'toque') && <Stepper session={session} state={state} how={how} />}
+                {how.touch === 'ritmo' && (
+                  <div class="rhythms" role="group" aria-label="Ritmo">
+                    {RHYTHMS.map((rhythm) => (
+                      <button key={rhythm} aria-pressed={rhythm === how.rhythm} onClick={() => tune({ rhythm })}>
+                        <Trace rhythm={rhythm} />
+                        {rhythmLabel[rhythm]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )
         )}
       </div>
-      {confirming && (
-        <ElectroSheet
-          device={device}
-          simulated={state.simulated}
-          onConfirm={() => {
-            session.selectMode('shock', { confirmElectro: true });
-            setConfirming(false);
-          }}
-          onClose={() => setConfirming(false)}
-        />
-      )}
     </section>
   );
 }
 
-const ARM_MS = 900;
-
-/** Electro asks to be held for a moment. It sends nothing: the next touch on the print does. */
-function ElectroSheet({ device, simulated, onConfirm, onClose }: { device: Device; simulated: boolean; onConfirm: () => void; onClose: () => void }) {
-  const [filling, setFilling] = useState(false);
-  const confirm = useRef(onConfirm);
-  confirm.current = onConfirm;
-  useEffect(() => {
-    if (!filling) return;
-    const cancel = () => setFilling(false);
-    const timer = setTimeout(() => {
-      navigator.vibrate?.(30);
-      confirm.current();
-    }, ARM_MS);
-    addEventListener('blur', cancel);
-    return () => {
-      clearTimeout(timer);
-      removeEventListener('blur', cancel);
-    };
-  }, [filling]);
-  return (
-    <Sheet title="Pasar a Electro" onClose={onClose}>
-      <p>
-        Es una descarga, no una vibración. Empieza en {device.start} %
-        {device.owner ? ' y puede llegar a 100 %.' : `. ${capName(device)}: ${device.cap} %.`}
-      </p>
-      {device.kind === 'pishock' && !simulated && <p>Al soltar puede tardar hasta un segundo en parar.</p>}
-      <button
-        class={'arm' + (filling ? ' filling' : '')}
-        aria-label="Activar Electro"
-        onPointerDown={(e) => e.button === 0 && setFilling(true)}
-        onPointerUp={() => setFilling(false)}
-        onPointerCancel={() => setFilling(false)}
-        onPointerLeave={() => setFilling(false)}
-        onContextMenu={(e) => e.preventDefault()}
-        // Keyboards and screen readers click without a pointer.
-        onClick={(e) => e.detail === 0 && onConfirm()}
-      >
-        <span class="arm-print" style={{ backgroundImage: `url(${printURL()})` }} />
-        <span class="arm-ink" style={{ maskImage: `url(${printURL()})` }} />
-      </button>
-      <p class="arm-caption">Mantén para activar</p>
-      <button class="plain big" autoFocus onClick={onClose}>
-        Seguir sin Electro
-      </button>
-    </Sheet>
-  );
+/** What a touch does. The settings of a rhythm can change while it plays. */
+function begin(session: ControlSession, how: { current: How }, grip: Grip, ring?: number): boolean {
+  const { touch, low, high, ms } = how.current;
+  const { cap } = session.device;
+  // A second tap ends what the first one started.
+  if (session.heldBy(PLAYING)) return session.release(PLAYING), false;
+  switch (touch) {
+    case 'arrastre':
+      return session.press(grip);
+    case 'anillos':
+      return session.press(grip, ring === undefined ? undefined : levelForRing(ring, cap));
+    case 'toque': {
+      const { level } = session.state;
+      return session.play(PLAYING, () => level, ms);
+    }
+    case 'azar': {
+      const one = draw([low, high], ms);
+      return session.play(PLAYING, () => one.level, one.ms);
+    }
+    case 'ritmo':
+      return session.play(
+        PLAYING,
+        player(() => ({ rhythm: how.current.rhythm, speed: how.current.speed, range: [how.current.low, how.current.high] })),
+      );
+  }
 }
 
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const RIPPLE_MS = 700;
 
-/** The print itself: hold and drag, or hold Space or Enter and use the arrows. */
-function Print({ session, state }: { session: ControlSession; state: ControlState }) {
+/** The print itself, the thing to touch and the gauge of what is being sent. Space and Enter hold it, the arrows move it. */
+function Print({ session, state, how, tune }: { session: ControlSession; state: ControlState; how: How; tune: (change: Partial<How>) => void }) {
   const { device } = session;
   const canvas = useRef<HTMLCanvasElement>(null);
-  const drag = useRef<{ id: number; startY: number; start: number; contactY: number; pressure: number } | null>(null);
-  const frame = useRef(0);
-  const hold = useHold(session);
+  const finger = useRef({ id: -1, startY: 0, start: 0, x: 0.5, y: 0.57 });
+  const settings = useRef(how);
+  settings.current = how;
+  const ring = useRef<number | undefined>(undefined);
+  const hold = useHold(session, (grip) => begin(session, settings, grip, ring.current));
 
-  const paint = () => {
-    frame.current = 0;
-    const ctx = canvas.current?.getContext('2d');
-    if (!ctx) return;
-    const { holding, level, mode } = session.state;
-    const d = drag.current && session.heldBy(drag.current.id) ? drag.current : null;
-    const load = holding && !reducedMotion() ? ridgeLoad(d?.pressure ?? 0.5, level, device.cap) : null;
-    drawPressed(ctx, d?.contactY ?? 0.57, load, mode === 'shock');
+  // One painter that runs while something moves, and rests when nothing does.
+  const wake = useRef(() => {});
+  useEffect(() => {
+    const ctx = canvas.current!.getContext('2d')!;
+    const still = reducedMotion();
+    let frame = 0, then = 0, level = 0, press = 0, shownStep = 0;
+    let ripples: number[] = [];
+    const paint = (now: number) => {
+      const { holding, level: asked, mode } = session.state;
+      const dt = Math.min(50, now - (then || now));
+      then = now;
+      const target = asked / 100;
+      // Up with the finger, down like ink drying.
+      const ease = (from: number, to: number) => (still ? to : from + (to - from) * (1 - Math.exp(-dt / (to > from ? 45 : 130))));
+      level = ease(level, target);
+      press = ease(press, holding ? 1 : 0);
+      const step = Math.floor(asked / 10);
+      if (holding && !still && step > shownStep) ripples.push(now);
+      shownStep = holding ? step : 0;
+      ripples = ripples.filter((at) => now - at < RIPPLE_MS);
+      const { x, y } = finger.current;
+      drawInk(ctx, { x, y, level, press, ripples: ripples.map((at) => (now - at) / RIPPLE_MS), mode, time: still ? null : now });
+      const moving = Math.abs(level - target) > 0.002 || press > 0.01 || ripples.length > 0;
+      frame = moving && !(still && !holding) ? requestAnimationFrame(paint) : 0;
+      if (!frame) then = 0;
+    };
+    wake.current = () => {
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    const off = session.subscribe(() => wake.current());
+    return () => {
+      off();
+      cancelAnimationFrame(frame);
+    };
+  }, [session]);
+
+  const place = (e: PointerEvent & { currentTarget: HTMLElement }) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const [x, y] = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    finger.current.x = clamp(x);
+    finger.current.y = clamp(y);
+    ring.current = Math.hypot(x - 0.5, y - 0.5) * 2;
+    return r;
   };
-  const redraw = () => {
-    if (!frame.current) frame.current = requestAnimationFrame(paint);
-  };
-  useEffect(redraw, [session, state.level, state.holding, state.mode]);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
 
   const frozen = state.link === 'lost' || state.link === 'ended';
   return (
     <div class="field">
-      <span aria-hidden="true" class="cross a">
-        +
-      </span>
-      <span aria-hidden="true" class="cross b">
-        +
-      </span>
       <button
         class="touch"
-        aria-label={`Huella. Mantén pulsado para enviar${state.simulated ? ' al simulador' : ''}; suelta para parar. Con teclado, mantén espacio y usa las flechas arriba y abajo.`}
+        aria-label={`Huella. ${touchLabel[how.touch]}${state.simulated ? ', con el simulador' : ''}. Con teclado, usa espacio y las flechas arriba y abajo.`}
         aria-pressed={state.holding}
         aria-disabled={state.link !== 'up' || state.mode === null}
         onPointerDown={(e) => {
-          if (!hold.pointerDown(e)) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          drag.current = {
-            id: e.pointerId,
-            startY: e.clientY,
-            start: session.state.level,
-            contactY: clamp((e.clientY - r.top) / r.height),
-            pressure: e.pressure || 0.5,
-          };
+          place(e);
           e.preventDefault();
+          if (!hold.pointerDown(e)) return;
+          Object.assign(finger.current, { id: e.pointerId, startY: e.clientY, start: session.state.level });
         }}
         onPointerMove={(e) => {
-          const d = drag.current;
-          if (!d || d.id !== e.pointerId || !session.heldBy(d.id)) return;
-          const r = e.currentTarget.getBoundingClientRect();
-          d.contactY = clamp((e.clientY - r.top) / r.height);
-          d.pressure = e.pressure || 0.5;
-          const travel = (d.startY - e.clientY) / r.height;
-          session.move(device.owner ? ownerLevelForTravel(travel, d.start) : levelForTravel(travel, d.start, device.cap));
-          redraw();
+          const f = finger.current;
+          if (f.id !== e.pointerId || !session.heldBy(f.id)) return;
+          const r = place(e);
+          if (how.touch === 'anillos') session.move(levelForRing(ring.current!, device.cap));
+          if (how.touch !== 'arrastre') return;
+          const travel = (f.startY - e.clientY) / r.height;
+          session.move(device.owner ? ownerLevelForTravel(travel, f.start) : levelForTravel(travel, f.start, device.cap));
         }}
         onKeyDown={(e) => {
+          ring.current = undefined;
           hold.keyDown(e);
           if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
           e.preventDefault();
@@ -323,8 +367,18 @@ function Print({ session, state }: { session: ControlSession; state: ControlStat
         {...hold.ends}
       >
         <canvas ref={canvas} aria-hidden="true" width={PRINT_W} height={PRINT_H} />
+        {how.touch === 'anillos' && (
+          <span class="rings" aria-hidden="true">
+            {ringLevels(device.cap).map((level, i, all) => (
+              <i key={i} class={state.holding && state.level === level ? 'on' : ''} style={{ inset: `${50 - (50 * (i + 1)) / all.length}%` }}>
+                <b>{level}</b>
+              </i>
+            ))}
+          </span>
+        )}
       </button>
-      {!device.owner && session.modes.length > 0 && (
+      <Dials cap={device.cap} how={how} tune={tune} />
+      {!device.owner && session.modes.length > 0 && (how.touch === 'arrastre' || how.touch === 'anillos') && (
         <div class="mark" aria-hidden="true">
           <span>{capName(device)}</span>
           <b>{device.cap} %</b>
@@ -339,10 +393,63 @@ function Print({ session, state }: { session: ControlSession; state: ControlStat
   );
 }
 
-/** The same control without the gesture: choose the level with − and +, then hold. */
-function Stepper({ session, state }: { session: ControlSession; state: ControlState }) {
+/** The numbers of a way to touch, standing at both sides of the print. They can move while it plays. */
+function Dials({ cap, how, tune }: { cap: number; how: How; tune: (change: Partial<How>) => void }) {
+  const { touch, low, high, ms, speed } = how;
+  return (
+    <>
+      {(touch === 'azar' || touch === 'ritmo') && (
+        <div class="dial left" style={{ '--from': low / cap, '--to': high / cap }}>
+          <b>{high} %</b>
+          <span>
+            <Slide label="Nivel más alto" text={`${high} %`} value={high} max={cap} onInput={(v) => tune({ high: v, low: Math.min(v, low) })} />
+            <Slide label="Nivel más bajo" text={`${low} %`} value={low} max={cap} onInput={(v) => tune({ low: v, high: Math.max(v, high) })} />
+          </span>
+          <b>{low} %</b>
+        </div>
+      )}
+      {(touch === 'azar' || touch === 'toque') && (
+        <div class="dial right" style={{ '--from': 0, '--to': (ms - MIN_TAP_MS) / (MAX_TAP_MS - MIN_TAP_MS) }}>
+          <b>{secondsText(ms)}</b>
+          <span>
+            <Slide label="Duración" text={secondsText(ms)} value={ms} min={MIN_TAP_MS} max={MAX_TAP_MS} step={100} onInput={(v) => tune({ ms: v })} />
+          </span>
+          <small>{touch === 'azar' ? 'Hasta' : 'Dura'}</small>
+        </div>
+      )}
+      {touch === 'ritmo' && (
+        <div class="dial right" style={{ '--from': 0, '--to': (speed - 25) / 175 }}>
+          <b>{speed} %</b>
+          <span>
+            <Slide label="Velocidad" text={`${speed} %`} value={speed} min={25} max={200} step={5} onInput={(v) => tune({ speed: v })} />
+          </span>
+          <small>Ritmo</small>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Slide({ label, text, onInput, ...range }: { label: string; text: string; value: number; min?: number; max: number; step?: number; onInput: (v: number) => void }) {
+  return <input type="range" min={1} {...range} aria-label={label} aria-valuetext={text} onInput={(e) => onInput(Number(e.currentTarget.value))} />;
+}
+
+/** One turn of a rhythm as a line. */
+function Trace({ rhythm }: { rhythm: Rhythm }) {
+  const points = Array.from({ length: 61 }, (_, i) => `${i},${19 - 16 * (heightAt(rhythm, Math.min(i / 60, 0.999)) ?? 0)}`);
+  return (
+    <svg aria-hidden="true" viewBox="0 0 60 22">
+      <polyline points={points.join(' ')} />
+    </svg>
+  );
+}
+
+/** The same control without the gesture: choose the level with − and +, then hold or tap. */
+function Stepper({ session, state, how }: { session: ControlSession; state: ControlState; how: How }) {
   const { device } = session;
-  const hold = useHold(session);
+  const settings = useRef(how);
+  settings.current = how;
+  const hold = useHold(session, (grip) => begin(session, settings, grip));
   const up = state.link === 'up' && state.mode !== null;
   return (
     <div class="stepper" role="group" aria-label="Control sin gesto">
@@ -353,7 +460,7 @@ function Stepper({ session, state }: { session: ControlSession; state: ControlSt
         +
       </button>
       <button class="hold" aria-pressed={state.holding} aria-disabled={!up} onPointerDown={hold.pointerDown} onKeyDown={hold.keyDown} {...hold.ends}>
-        Mantener al {state.level} %
+        {how.touch === 'toque' ? 'Enviar' : 'Mantener'} al {state.level} %
       </button>
     </div>
   );

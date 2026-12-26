@@ -69,7 +69,7 @@ it('labels a simulated device on every page and offers to link it', async () => 
   await shot(page, 'simulador-phone');
   const [hold, nav] = [await page.locator('.hold').boundingBox(), await page.locator('.nav').boundingBox()];
   expect(hold.y + hold.height).toBeLessThan(nav.y);
-  for (const p of ['Gente', 'Juegos', 'Conexiones', 'Widgets', 'Control']) {
+  for (const p of ['Gente', 'Juegos', 'Conexiones', 'Control']) {
     await page.locator('.nav button', { hasText: p }).tap();
     await page.locator('.strip', { hasText: 'Simulador.' }).waitFor();
   }

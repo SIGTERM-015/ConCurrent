@@ -273,7 +273,6 @@ function GrantFields({
       {check('vibrate', 'Vibración')}
       {check('sound', 'Sonido')}
       {check('shock', 'Electro')}
-      {grant.shock && <p class="warn">Podrá darte descargas de hasta {grant.maxIntensity} %.</p>}
       <h3>Hasta dónde</h3>
       <label class="formrow">
         <span>Tope · {grant.maxIntensity} %</span>

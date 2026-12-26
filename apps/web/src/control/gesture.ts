@@ -47,11 +47,6 @@ export const clampLevel = (level: number, cap: number) => clamp(Math.round(level
 /** Keyboard and stepper: one step from the current level, same clamp as the drag. */
 export const stepLevel = (level: number, delta: number, cap: number) => clampLevel(level + delta, cap);
 
-/** How much the ridges near the contact point widen: more pressure and more level, wider ink. */
-export function ridgeLoad(pressure: number, level: number, cap: number): number {
-  return 0.04 + 0.05 * clamp(pressure) + (cap > 0 ? 0.04 * clamp(level / cap) : 0);
-}
-
 export type Haptic = number | number[];
 
 /** Vibration pattern when the level moves from `prev` to `next`, or null for none. The cap gets a stronger double knock. */

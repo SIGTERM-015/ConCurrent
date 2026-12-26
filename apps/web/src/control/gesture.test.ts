@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hapticFor, levelForTravel, levelWord, ownerLevelForTravel, ridgeLoad, stepLevel } from './gesture';
+import { hapticFor, levelForTravel, levelWord, ownerLevelForTravel, stepLevel } from './gesture';
 
 describe('resistance curve', () => {
   it('starts at the agreed level with no travel', () => {
@@ -71,12 +71,5 @@ describe('haptics', () => {
     expect(hapticFor(49, 50, 60)).toBe(15);
     expect(hapticFor(25, 26, 60)).toBe(null);
     expect(hapticFor(30, 30, 60)).toBe(null);
-  });
-});
-
-describe('ridge load', () => {
-  it('widens with pressure and level', () => {
-    expect(ridgeLoad(0.5, 24, 60)).toBeCloseTo(0.081, 6);
-    expect(ridgeLoad(1, 60, 60)).toBeCloseTo(0.13, 6);
   });
 });
