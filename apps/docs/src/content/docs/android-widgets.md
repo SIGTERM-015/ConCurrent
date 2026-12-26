@@ -1,7 +1,6 @@
 ---
-title: Android app and home-screen widgets
-description: Installable Android app (Trusted Web Activity) and Jetpack Glance home-screen widget.
-status: partial
+title: Android app, widgets and iPhone button
+description: Installable Android app with a home-screen widget, and a one-tap button for iPhone through Shortcuts.
 ---
 
 ConCurrent's web client is a responsive Spanish progressive web app (PWA) served directly by the Worker, and **Android** ships as a native APK (`app.concurrent.android`) on every signed GitHub Release.
@@ -14,6 +13,13 @@ ConCurrent's web client is a responsive Spanish progressive web app (PWA) served
 
 See `docs/android.md` in the repository for installation, custom host builds, signing, and Digital Asset Links (`ANDROID_CERT_SHA256`).
 
-## iOS widgets (planned)
+## iPhone button
 
-Native home-screen widgets for **iOS** are still planned.
+There is no native iOS app. A button made with Apple's **Shortcuts** app does the same as the Android one, and also works from the Shortcuts widget, the Action button, Apple Watch and Siri.
+
+1. In ConCurrent, open your account and tap **Botón para el iPhone**. Choose the device, mode, level and time, or a button that only stops. You get an address such as `https://<host>/b/ck_...`, shown once.
+2. In Shortcuts, create a shortcut with the action **Get Contents of URL** and paste the address.
+3. Tap **Show More** and change the method from GET to **POST**. A GET does nothing, so that link previews never press the button.
+4. In the shortcut's details, tap **Add to Home Screen**.
+
+The address holds a per-device key: whoever has it can press that one button, within your current grant. Remove it on the same page, under **Botones que ya existen**. Any program that can send a POST can use it too.

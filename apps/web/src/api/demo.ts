@@ -217,6 +217,10 @@ export class DemoClient implements ApiClient {
     this.commandLog.push({ deviceId, command: clamped });
     return this.output(deviceId).run(clamped.mode, clamped.intensity, clamped.durationMs);
   }
+  async keys() {
+    return [];
+  }
+  async revokeKey() {}
   /** A key for the demo would open nothing. */
   async createKey(): Promise<DeviceKeyCreated> {
     throw new ApiError(403, 'mode_denied');

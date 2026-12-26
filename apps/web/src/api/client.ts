@@ -7,6 +7,7 @@ import {
   ConnectionViewSchema,
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
+  DeviceKeyViewSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceViewSchema,
@@ -28,6 +29,7 @@ import {
   type ConnectionView,
   type DeviceKeyCreated,
   type DeviceKeyInput,
+  type DeviceKeyView,
   type DeviceLink,
   type DeviceMemberView,
   type DeviceView,
@@ -113,7 +115,10 @@ export interface ApiClient {
   shockers(spaceId: string, connectionId: string): Promise<ShockerOption[]>;
   sendCommand(deviceId: string, command: Command): Promise<StateFrame>;
   /** A key that reads this device, stops it and sends one fixed shot. Its secret is only told here. */
+  /** The buttons of a device: an owner sees everybody's. */
+  keys(deviceId: string): Promise<DeviceKeyView[]>;
   createKey(deviceId: string, input: DeviceKeyInput): Promise<DeviceKeyCreated>;
+  revokeKey(deviceId: string, keyId: string): Promise<void>;
   /** Goes over plain HTTP so it works when the live socket does not. */
   stop(deviceId: string): Promise<StateFrame>;
   live(deviceId: string, handlers: LiveHandlers): LiveLink;
@@ -272,6 +277,12 @@ export class HttpClient implements ApiClient {
   sendCommand(deviceId: string, command: Command) {
     const body = CommandSchema.parse(command);
     return this.read(StateFrameSchema, 'POST', `/devices/${enc(deviceId)}/commands`, body, this.commands.signal);
+  }
+  keys(deviceId: string) {
+    return this.read(z.array(DeviceKeyViewSchema), 'GET', `/devices/${enc(deviceId)}/keys`);
+  }
+  async revokeKey(deviceId: string, keyId: string) {
+    await this.request('DELETE', `/devices/${enc(deviceId)}/keys/${enc(keyId)}`);
   }
   createKey(deviceId: string, input: DeviceKeyInput) {
     const body = DeviceKeyInputSchema.parse(input);

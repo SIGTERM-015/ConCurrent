@@ -44,3 +44,22 @@ it('offers what the grant allows on a device of somebody else, and says when the
   const nobody = await open(PHONE, { user: 'leo', path });
   await nobody.getByText('Todavía no tienes ningún aparato.').waitFor();
 });
+
+it('makes the address of a button for an iPhone, and takes it back', async () => {
+  w.seed();
+  const page = await open(PHONE);
+  await page.getByRole('button', { name: 'Tu cuenta' }).click();
+  await page.getByRole('link', { name: 'Botón para el iPhone' }).click();
+  await page.getByRole('button', { name: 'Electro', exact: true }).click();
+  await page.getByRole('button', { name: 'Crear el botón' }).click();
+  expect(await page.getByLabel('Dirección del botón').inputValue()).toMatch(new RegExp(`^${w.origin}/b/ck_[\\w-]{43}$`));
+  await shot(page, 'iphone-boton-phone');
+  expect(keys()).toEqual([{ name: 'iPhone · Electro 20 % · 1 s', shot: { mode: 'shock', intensity: 20, durationMs: 1000 } }]);
+  expect(w.hits('POST', /commands$/)).toEqual([]);
+  await page.goto(w.origin + '/?boton');
+  await page.getByText('Botones que ya existen').click();
+  await shot(page, 'iphone-botones-phone');
+  await page.getByRole('button', { name: 'Quitar iPhone · Electro 20 % · 1 s' }).click();
+  await page.getByText('Botones que ya existen').waitFor({ state: 'detached' });
+  expect(w.keys).toEqual([]);
+});

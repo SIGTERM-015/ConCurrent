@@ -227,6 +227,16 @@ function document() {
       default: error,
     },
   });
+  r.registerPath({
+    method: 'post',
+    path: '/b/{key}',
+    summary: 'Press the button of a per-device key: its fixed shot, or a stop when it has none',
+    request: { params: z.object({ key: z.string().min(1) }) },
+    responses: {
+      200: { description: 'What the device does now', content: { 'application/json': { schema: state } } },
+      default: error,
+    },
+  });
   webhookRoutes(route);
   return new OpenApiGeneratorV31(r.definitions).generateDocument({
     openapi: '3.1.0',

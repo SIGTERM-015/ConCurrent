@@ -56,8 +56,8 @@ export const FEATURES: Feature[] = [
 	},
 	{
 		name: 'Web app and widgets',
-		summary: 'Installable Spanish PWA is built; so is the Android home-screen widget. An iOS widget remains planned.',
-		status: 'partial',
+		summary: 'Installable Spanish web app, an Android app with a home-screen widget, and a one-tap button for iPhone through Shortcuts.',
+		status: 'built',
 		page: 'android-widgets',
 	},
 	{

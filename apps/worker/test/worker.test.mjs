@@ -346,6 +346,7 @@ it('documents all public operations and their successful responses', async () =>
     '/healthz': 'get:200',
     '/openapi.json': 'get:200',
     '/config': 'get:200',
+    '/b/{key}': 'post:200',
     '/devices/{deviceId}/link': 'delete:200 put:200',
     '/spaces/{spaceId}/connections/{connectionId}/shockers': 'get:200',
     '/me': 'get:200',

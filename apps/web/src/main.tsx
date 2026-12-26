@@ -13,7 +13,8 @@ const root = document.getElementById('app')!;
 const open = (auth: Auth, joined?: string) => {
   const api = new HttpClient(auth.token);
   const widget = auth.kind === 'clerk' ? widgetRequest(location.search) : null;
-  render(widget ? <Widget api={api} request={widget} /> : <App api={api} auth={auth} joined={joined} />, root);
+  const button = auth.kind === 'clerk' && new URLSearchParams(location.search).has('boton');
+  render(widget || button ? <Widget api={api} request={widget} /> : <App api={api} auth={auth} joined={joined} />, root);
 };
 const demo = () => render(<App api={new DemoClient()} auth={demoAuth} />, root);
 

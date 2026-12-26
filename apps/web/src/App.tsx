@@ -340,6 +340,11 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             >
               {auth.kind === 'clerk' ? 'Cerrar sesión' : 'Salir'}
             </button>
+            {auth.kind === 'clerk' && device && (
+              <a class="plain link" href="/?boton">
+                Botón para el iPhone
+              </a>
+            )}
           </div>
         </Sheet>
       )}

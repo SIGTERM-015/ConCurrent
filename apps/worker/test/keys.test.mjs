@@ -322,3 +322,26 @@ it('invalidates a key immediately when its creator loses access to the device', 
   expect((await call(f.device + '/state', key2.secret)).status).toBe(401);
   expect((await call(f.device + '/stop', key2.secret, 'POST')).status).toBe(401);
 });
+
+it('sends the shot of a key, or stops, with one POST to its address and nothing else', async () => {
+  const f = await fixture();
+  await json(f.space + '/members', owner, 'POST', { userId: 'member' }, 201);
+  await json(f.device + '/grants/member', owner, 'PUT', grant);
+  const shot = { mode: 'vibrate', intensity: 20, durationMs: 1500 };
+  const send = await json(f.device + '/keys', member, 'POST', { name: 'iPhone', shot }, 201);
+  const stop = await json(f.device + '/keys', member, 'POST', { name: 'iPhone stop' }, 201);
+  const press = async (secret, method = 'POST') => {
+    const response = await mf.dispatchFetch(origin + '/b/' + secret, { method });
+    return [response.status, await response.json()];
+  };
+  expect(await press(send.secret, 'GET')).toEqual([405, { error: 'post_required' }]);
+  expect(await json(f.device + '/state', member)).toMatchObject({ requestedLevel: 0 });
+  expect(await press(send.secret)).toEqual([200, expect.objectContaining({ mode: 'vibrate', requestedLevel: 20 })]);
+  expect(await press(stop.secret)).toEqual([200, expect.objectContaining({ mode: null, requestedLevel: 0 })]);
+  await json(f.device, owner, 'PATCH', { paused: true });
+  expect(await press(send.secret)).toEqual([403, { error: 'paused' }]);
+  await json(f.device, owner, 'PATCH', { paused: false });
+  expect((await call(f.device + '/keys/' + send.id, member, 'DELETE')).status).toBe(204);
+  expect(await press(send.secret)).toEqual([401, { error: 'unauthorized' }]);
+  expect((await press('ck_' + 'x'.repeat(43)))[0]).toBe(401);
+});

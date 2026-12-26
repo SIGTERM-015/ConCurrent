@@ -9,6 +9,7 @@ import {
   ConnectionViewSchema,
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
+  DeviceKeyViewSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceSchema,
@@ -64,7 +65,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       for (const s of w.sockets) s.ws.terminate();
       Object.assign(w, {
         dist, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
-        spaces: [], devices: [], connections: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
+        spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
       });
     },
     token: (sub) => jwt(sub, w.tokenLife),
@@ -305,8 +306,15 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       case 'POST devices/:id/keys': {
         const { name, shot = null } = read(DeviceKeyInputSchema);
         const secret = 'ck_' + randomUUID().replaceAll('-', '').padEnd(43, 'x');
-        return ok(DeviceKeyCreatedSchema, { id: randomUUID(), deviceId: id, userId: actor.id, name, shot, createdAt: new Date().toISOString(), secret }, 201);
+        const key = { id: randomUUID(), deviceId: id, userId: actor.id, name, shot, createdAt: new Date().toISOString() };
+        w.keys.push(key);
+        return ok(DeviceKeyCreatedSchema, { ...key, secret }, 201);
       }
+      case 'GET devices/:id/keys':
+        return ok(z.array(DeviceKeyViewSchema), w.keys.filter((k) => k.deviceId === id));
+      case 'DELETE devices/:id/keys/:id':
+        w.keys = w.keys.filter((k) => k.id !== subId);
+        return none;
       case 'POST devices/:id/stop':
         return stop(id) ? ok(StateFrameSchema, frameOf(id)) : fail(502, 'stop_failed', w.stopRefused);
     }
