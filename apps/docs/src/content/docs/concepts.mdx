@@ -7,9 +7,9 @@ import { Content as GrantFields } from '../../generated/grant-fields.md';
 
 ## Members and guests
 
-A space groups devices and the people invited to use them. An identified member signs in through Clerk using Discord, Google, email and password, or a passkey. The space owner gives each member ongoing access with separate limits per device.
+A space groups devices and the people invited to use them. Nobody needs a device of their own to have an account. To give someone ongoing access, the owner sends a link. The first person to open it and sign in through Clerk (Discord, Google, email and password, or a passkey) becomes a member, with separate limits per device. The owner can change those limits or remove the person at any time.
 
-For a short visit, the owner creates a guest invitation link carrying a signed token (`GUEST_TOKEN_SECRET`). The token identifies the space, the devices and the limits. Guests use the link without a Clerk account. The owner can revoke an invitation at any time; revocation immediately ends any active output from that guest and closes their live WebSocket.
+For a short visit, the owner creates a guest invitation link carrying a signed token (`GUEST_TOKEN_SECRET`). The token identifies the space, the devices and the limits. Guests use the link without a Clerk account. The owner can see the links in use, change what they allow and revoke them at any time; revocation immediately ends any active output from that guest and closes their live WebSocket.
 
 ## What a grant allows
 

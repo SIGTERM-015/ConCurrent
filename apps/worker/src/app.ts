@@ -7,7 +7,7 @@ import { guestInvitation, sessionOf, type AppEnv } from './access';
 import type { Client } from './session';
 import { body, reply } from './http';
 import { allowedForDeviceKey, commandMatchesShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
-import { resources } from './resources';
+import { previewInvitation, resources } from './resources';
 import { openapi } from './openapi';
 import { channelOf } from './version';
 import { mcp } from './mcp';
@@ -51,6 +51,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
       },
     ]);
   });
+  app.get('/api/v1/invitations/:invitationId', previewInvitation);
   app.use('/api/v1/*', async (c, next) => {
     const protocols =
       c.req

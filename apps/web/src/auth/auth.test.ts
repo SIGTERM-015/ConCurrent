@@ -1,22 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { frontendApi } from './clerk';
-import { guestToken } from './index';
+import { invitationIn, invitationPath } from './index';
 
-describe('guest links', () => {
+const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
+const guest = (token: string) => ({ kind: 'guest', token });
+
+describe('invitation links', () => {
   it('reads the token from /g/<token>', () => {
-    expect(guestToken('/g/abc123.def-456_x')).toBe('abc123.def-456_x');
-    expect(guestToken('/g/abc123.def-456_x/')).toBe('abc123.def-456_x');
+    expect(invitationIn('/g/abc123.def-456_x')).toEqual(guest('abc123.def-456_x'));
+    expect(invitationIn('/g/abc123.def-456_x/')).toEqual(guest('abc123.def-456_x'));
+  });
+  it('tells a link to accept with an account from one that needs none', () => {
+    expect(invitationIn('/g/' + ID)).toEqual({ kind: 'member', id: ID });
   });
   it('opens links as long as the ones the Worker signs, up to 4096 characters', () => {
-    expect(guestToken('/g/' + 'a'.repeat(573))).toBe('a'.repeat(573));
-    expect(guestToken('/g/' + 'a'.repeat(4096))).toBe('a'.repeat(4096));
-    expect(guestToken('/g/' + 'a'.repeat(4097))).toBe(null);
+    expect(invitationIn('/g/' + 'a'.repeat(4096))).toEqual(guest('a'.repeat(4096)));
+    expect(invitationIn('/g/' + 'a'.repeat(4097))).toBe(null);
   });
   it('ignores other paths and short tokens', () => {
-    expect(guestToken('/')).toBe(null);
-    expect(guestToken('/g/')).toBe(null);
-    expect(guestToken('/g/short')).toBe(null);
-    expect(guestToken('/g/abc123456/extra')).toBe(null);
+    for (const path of ['/', '/g/', '/g/short', '/g/abc123456/extra']) expect(invitationIn(path)).toBe(null);
+  });
+  it('takes a pasted link to this site only', () => {
+    expect(invitationPath(` https://here.test/g/${ID}\n`, 'https://here.test')).toBe('/g/' + ID);
+    for (const pasted of [`https://other.test/g/${ID}`, 'https://here.test/', ID, 'hola'])
+      expect(invitationPath(pasted, 'https://here.test')).toBe(null);
   });
 });
 

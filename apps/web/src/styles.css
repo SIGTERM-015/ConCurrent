@@ -40,13 +40,10 @@ h1, h2, h3 { font-weight: normal; font-family: var(--serif); }
 .top { height: 64px; padding: 0 max(5vw, env(safe-area-inset-right)) 0 max(5vw, env(safe-area-inset-left)); display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--hair); position: sticky; z-index: 6; top: 0; background: var(--paper); }
 .brand { font: 600 24px/1 var(--serif); letter-spacing: -1.6px; display: flex; align-items: center; gap: 8px; }
 .brand svg { width: 30px; height: 30px; stroke-width: 1.8; }
-.stop { background: var(--ink); color: var(--paper); border-radius: 26px; padding: 0 20px; min-height: 46px; font-weight: 600; display: inline-flex; align-items: center; gap: 9px; }
-.stop:hover:not(:disabled) { background: var(--ink-hover); color: var(--paper); }
-.stop { min-width: 122px; justify-content: center; touch-action: none; }
-.stop.failed { background: var(--accent); }
-.stop.failed:hover:not(:disabled) { background: var(--accent-deep); }
-.stop.done .square { border-radius: 50%; background: #cfe3bf; }
-.stop-failed { position: fixed; z-index: 7; top: var(--top-h); left: 0; right: 0; margin: 0; padding: 12px 5vw; background: var(--accent); color: #fff; font-size: 14px; }
+.stop-failed { position: sticky; z-index: 5; top: var(--top-h); margin: 0; padding: 12px 5vw; background: var(--accent); color: #fff; font-size: 14px; display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 68px; }
+.stop-failed.done { background: var(--ink); }
+.stop-failed p { margin: 0; color: inherit; }
+.stop-failed button { flex: none; min-height: 44px; padding: 0 18px; border-radius: 25px; background: #fff; color: var(--accent-deep); font-weight: 600; }
 .top-end { display: flex; align-items: center; gap: 4px; }
 .account { width: 44px; height: 44px; color: var(--muted); }
 :root:has(.strip) { --strip-h: 58px; }
@@ -221,10 +218,22 @@ details[open] > summary::before { content: '−'; }
 .by-hand .ink-field { margin: 6px 0 16px; }
 a { color: inherit; text-underline-offset: 3px; }
 
+.setup a.row { text-decoration: none; }
+.setup .row { min-height: 84px; }
+.choice { border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); margin-top: 24px; }
+.choice summary { padding: 15px 0; min-height: 84px; gap: 14px; font: inherit; list-style: none; }
+.choice summary .text { flex: 1; min-width: 0; }
+.choice summary::before { order: 1; margin: 0; font: 26px var(--serif); }
+.choice strong { display: block; font: normal 25px/1.2 var(--serif); letter-spacing: -0.035em; }
+.choice small { color: var(--muted); font-size: 13px; display: block; margin-top: 3px; }
+.choice form { padding-bottom: 24px; }
+.choice .ink-field { margin-top: 4px; }
+.offer { font: italic 24px/1.3 var(--serif); margin: 14px 0; }
+
 /* Sheets and forms */
 dialog { border: 1px solid var(--hair); padding: 0; inset: calc(var(--top-h) + 10px) 0 10px; background: var(--paper); color: var(--ink); width: min(430px, calc(100% - 28px)); border-radius: 16px; box-shadow: 0 20px 70px #32162733; max-height: calc(100svh - var(--top-h) - 20px); }
-.sheet-stop .stop { position: fixed; top: calc((var(--top-h) - 1px - 46px) / 2); right: max(5vw, env(safe-area-inset-right)); }
 dialog .toast { bottom: 24px; }
+dialog .stop-failed { position: fixed; left: 0; right: 0; }
 dialog:has(.stop-failed) { top: calc(var(--top-h) + 84px); max-height: calc(100svh - var(--top-h) - 94px); }
 dialog::backdrop { background: #29142566; }
 .sheet-inner { padding: 22px 24px 24px; }
@@ -232,8 +241,8 @@ dialog h2 { font-size: 34px; letter-spacing: -0.055em; }
 dialog .x { min-width: 44px; font-size: 26px; }
 dialog p { margin: 12px 0; color: var(--muted); }
 dialog p.error, dialog .warn { color: var(--accent); }
-dialog p.stop-failed { color: #fff; margin: 0; }
 dialog .says { font: italic 21px/1.3 var(--serif); color: var(--ink); }
+dialog .modes { margin: 14px 0 0; }
 dialog h3 { font-size: 20px; letter-spacing: -0.03em; margin: 20px 0 2px; }
 .formrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; border-bottom: 1px solid var(--hair); font-size: 14px; }
 .formrow input[type='checkbox'] { width: 22px; height: 22px; accent-color: var(--ink); margin: 0 11px; }

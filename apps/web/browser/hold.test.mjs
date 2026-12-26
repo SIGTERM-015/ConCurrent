@@ -116,7 +116,7 @@ it('a draw stays inside its range', async () => {
   expect(holds()[0].level).toBeLessThanOrEqual(35);
 });
 
-it('a rhythm goes on after the finger lifts, takes changes while it plays, and ends on the next tap or on Parar', async () => {
+it('a rhythm goes on after the finger lifts, takes changes while it plays, and ends on the next tap', async () => {
   w.seed();
   const page = await open();
   await linked(page);
@@ -134,10 +134,6 @@ it('a rhythm goes on after the finger lifts, takes changes while it plays, and e
   await shot(page, 'ritmo-phone');
   await page.locator('.touch').tap();
   await until(() => last() === 'release');
-  await page.locator('.touch').tap();
-  await until(() => last() === 'hold');
-  await page.locator('.top .stop').tap();
-  await until(() => w.hits('POST', /stop$/).length === 1);
   await page.waitForTimeout(700);
   expect(last()).toBe('release');
 });
