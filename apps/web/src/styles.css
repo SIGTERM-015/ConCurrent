@@ -135,6 +135,7 @@ p.device { margin: 0; }
 .electro .touches [aria-pressed='true'], .electro .rhythms [aria-pressed='true'] { color: var(--accent-deep); }
 .extra { width: 100%; min-height: 54px; margin-top: 6px; display: grid; justify-items: center; align-items: center; }
 .rhythms button { font-size: 14px; display: grid; justify-items: center; gap: 5px; padding: 4px 0; }
+.rules button { font-size: 16px; min-height: 40px; }
 .rhythms svg { width: 48px; height: 20px; opacity: 0.55; }
 .rhythms [aria-pressed='true'] svg { opacity: 1; stroke-width: 2.4; }
 .dial { position: absolute; inset-block: 2% 4%; width: 48px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; }
@@ -303,6 +304,9 @@ input[type='range'] { height: 44px; max-width: 45%; accent-color: var(--ink); }
   .number { font-size: 40px; }
   .modes, .reading { margin-top: 0; }
   .caption:not([role='alert']) { display: none; }
+}
+@media (max-width: 379px) {
+  .touches button { font-size: 15px; letter-spacing: -0.045em; }
 }
 @media (max-width: 359px) {
   :root:has(.strip) { --strip-h: 64px; }

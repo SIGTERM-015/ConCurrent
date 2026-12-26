@@ -47,4 +47,6 @@ Several devices can follow one print. The page keeps one live link per device: t
 
 `/?widget=<id>&state=<nonce>` is the page the Android widget opens to choose what its button sends. It creates a per-device key and hands it back to the app (see [Android](android.md)).
 
-Heart-rate band rules, iOS home-screen widgets, and verification against physical hardware remain planned.
+A heart-rate band can drive the print (`control/heart.ts`). The page reads the standard Bluetooth Heart Rate service through Web Bluetooth, which exists in Chrome and Edge on Android and desktop but not in Safari or Firefox, so the option only appears where it works. A rule turns each reading into a level: a beat per heartbeat, a level that grows with the pulse, or a fixed level above or below a limit. The result goes through the same hold as a finger. Readings stay in the page and are never sent to the Worker. With no reading for five seconds the output rests, and it goes on when readings return.
+
+iOS home-screen widgets and verification against physical hardware remain planned.

@@ -20,4 +20,17 @@ Built. An owner creates a [webhook](../webhooks/) for one device. Another servic
 
 ## Sports bands
 
-Planned. The plan includes heart-rate readings from sports bands, such as a Mi Band, as inputs to rules. A reading could trigger a vibration within an existing grant. Supported models and pairing steps have yet to be specified.
+Any band or chest strap that shares its pulse over the standard Bluetooth Heart Rate service can drive the print. On many wristbands you first turn on an option with a name like "share heart rate" or "heart rate broadcast".
+
+1. Open ConCurrent in Chrome or Edge, on Android or on a computer. Safari and Firefox have no Web Bluetooth, so the option is not shown there.
+2. On **Control**, choose **Corazón** and tap **Conectar pulsera**.
+3. Choose what the pulse does, and tap the print to start and to stop.
+
+| Rule | What it does |
+| --- | --- |
+| **Late** | One touch with each heartbeat, stronger the faster it beats |
+| **Sube** | A continuous level that grows with the pulse |
+| **Si pasa** | The chosen level while the pulse is above the limit |
+| **Si baja** | The chosen level while the pulse is below the limit |
+
+Everything stays within the grant, like any other touch. Readings stay in the page and are not sent or stored. It has been tested with a simulated band only.

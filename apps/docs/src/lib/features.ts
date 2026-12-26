@@ -62,8 +62,8 @@ export const FEATURES: Feature[] = [
 	},
 	{
 		name: 'Heart-rate rules',
-		summary: 'Readings from a heart-rate band trigger rules, such as a vibration above 140 bpm.',
-		status: 'planned',
+		summary: 'The pulse of a Bluetooth heart-rate band drives the print: with each beat, growing with it, or past a limit.',
+		status: 'built',
 		page: 'integrations',
 	},
 ];
