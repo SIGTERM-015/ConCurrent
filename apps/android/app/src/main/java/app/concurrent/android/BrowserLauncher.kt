@@ -1,5 +1,6 @@
 package app.concurrent.android
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -15,7 +16,17 @@ import com.google.androidbrowserhelper.trusted.TwaLauncher
  * Shared TWA launcher with Custom Tab fallback, styled with ConCurrent's ivory paper palette.
  */
 object BrowserLauncher {
+    /** Takes the place of the browser in tests, so none is needed on the emulator. Nothing sets it in a release. */
+    @Volatile
+    var testBrowser: Class<out Activity>? = null
+
     fun launch(context: Context, uri: Uri, onNoBrowser: (() -> Unit)? = null): TwaLauncher {
+        if (BuildConfig.ALLOW_DEBUG_OVERRIDES) {
+            testBrowser?.let {
+                context.startActivity(Intent(context, it).setData(uri))
+                return TwaLauncher(context)
+            }
+        }
         val paper = ContextCompat.getColor(context, R.color.paper)
         val colors = CustomTabColorSchemeParams.Builder()
             .setToolbarColor(paper)

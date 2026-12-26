@@ -430,7 +430,7 @@ function Dials({ cap, how, tune }: { cap: number; how: How; tune: (change: Parti
   );
 }
 
-function Slide({ label, text, onInput, ...range }: { label: string; text: string; value: number; min?: number; max: number; step?: number; onInput: (v: number) => void }) {
+export function Slide({ label, text, onInput, ...range }: { label: string; text: string; value: number; min?: number; max: number; step?: number; onInput: (v: number) => void }) {
   return <input type="range" min={1} {...range} aria-label={label} aria-valuetext={text} onInput={(e) => onInput(Number(e.currentTarget.value))} />;
 }
 

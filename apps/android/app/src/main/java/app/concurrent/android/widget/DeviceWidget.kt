@@ -49,6 +49,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -195,6 +196,9 @@ class DeviceWidget : GlanceAppWidget() {
                     this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
                     this[WidgetStateKeys.STATUS_LINE] = statusLine
                     this[WidgetStateKeys.UPDATED_AT] = nowMillis
+                    // What the last tap did is old news once there is a newer state.
+                    remove(WidgetStateKeys.FEEDBACK_KIND)
+                    remove(WidgetStateKeys.FEEDBACK_TEXT)
                     if (entry.shot != null) {
                         this[WidgetStateKeys.SHOT_MODE] = entry.shot.mode
                         this[WidgetStateKeys.SHOT_INTENSITY] = entry.shot.intensity
@@ -387,12 +391,6 @@ private suspend fun resolveEntryForGlance(context: Context, glanceId: GlanceId):
 class RefreshWidgetAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         val entry = resolveEntryForGlance(context, glanceId) ?: return
-        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-            prefs.toMutablePreferences().apply {
-                remove(WidgetStateKeys.FEEDBACK_KIND)
-                remove(WidgetStateKeys.FEEDBACK_TEXT)
-            }
-        }
         DeviceWidget.refreshWidget(context, glanceId, entry)
     }
 }
@@ -544,6 +542,12 @@ class WidgetRefreshWorker(
                     ExistingPeriodicWorkPolicy.KEEP,
                     request,
                 )
+            }
+        }
+
+        fun runNow(context: Context) {
+            runCatching {
+                WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<WidgetRefreshWorker>().build())
             }
         }
 

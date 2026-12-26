@@ -45,12 +45,17 @@
             android:name=".widget.WidgetConfigureActivity"
             android:exported="true"
             android:label="@string/widget_label"
-            android:launchMode="singleTask"
             android:theme="@style/Theme.ConCurrent">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
+        </activity>
 
+        <activity
+            android:name=".widget.WidgetReturnActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.ConCurrent.Invisible">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

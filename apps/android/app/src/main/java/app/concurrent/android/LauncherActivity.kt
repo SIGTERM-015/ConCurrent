@@ -14,30 +14,36 @@ import com.google.androidbrowserhelper.trusted.TwaLauncher
  */
 class LauncherActivity : AppCompatActivity() {
     private var twaLauncher: TwaLauncher? = null
-    private var launched = false
+    private var cameBack = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
-
-        val targetUri = resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST)
-        launched = true
-        twaLauncher = BrowserLauncher.launch(this, targetUri) { finish() }
+        // Made again under a browser that is already open: there is nothing to launch, only to leave.
+        if (savedInstanceState != null) cameBack = true else open(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        twaLauncher?.destroy()
-        launched = true
-        twaLauncher = BrowserLauncher.launch(this, resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST)) { finish() }
+        cameBack = false
+        open(intent)
     }
 
     override fun onRestart() {
         super.onRestart()
-        if (launched) {
-            finish()
-        }
+        cameBack = true
+    }
+
+    // Not in onRestart: a new intent for a stopped activity arrives between the two.
+    override fun onResume() {
+        super.onResume()
+        if (cameBack) finish()
+    }
+
+    private fun open(intent: Intent) {
+        twaLauncher?.destroy()
+        twaLauncher = BrowserLauncher.launch(this, resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST)) { finish() }
     }
 
     override fun onDestroy() {

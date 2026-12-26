@@ -5,5 +5,9 @@
             android:name=".WidgetTestHostActivity"
             android:exported="false"
             android:theme="@style/Theme.ConCurrent" />
+        <activity
+            android:name=".TestBrowserActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ConCurrent" />
     </application>
 </manifest>

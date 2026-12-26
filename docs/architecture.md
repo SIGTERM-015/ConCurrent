@@ -37,4 +37,6 @@ Owners store write-only PiShock or OpenShock credentials under a space. Connecti
 
 The Spanish Preact PWA (`apps/web`) builds with Vite and is bundled into the Worker's static assets. It loads `CLERK_PUBLISHABLE_KEY` from `GET /config` at runtime, connects to `/api/v1/*` and `/api/v1/devices/:id/live`, includes connection/shocker linking, member/guest grants, and both mini-games (*Ruleta rusa* and *Adivina la intensidad*), and keeps an offline `?demo` mode.
 
-Heart-rate band rules, grant-scoped API keys, native Android/iOS home-screen widgets, and verification against physical hardware remain planned.
+`/?widget=<id>&state=<nonce>` is the page the Android widget opens to choose what its button sends. It creates a per-device key and hands it back to the app (see [Android](android.md)).
+
+Heart-rate band rules, iOS home-screen widgets, and verification against physical hardware remain planned.

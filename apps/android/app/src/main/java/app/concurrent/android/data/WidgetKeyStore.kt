@@ -149,15 +149,22 @@ class WidgetKeyStore(
         pendingPrefs.edit()
             .remove(pendingNonceKey(appWidgetId))
             .remove(pendingAtKey(appWidgetId))
+            .putString(answeredKey(appWidgetId), state)
             .apply()
         return true
     }
+
+    /** Whether the page answered the configuration that was opened with this `state`. */
+    @Synchronized
+    fun wasAnswered(appWidgetId: Int, state: String?): Boolean =
+        state != null && pendingPrefs.getString(answeredKey(appWidgetId), null) == state
 
     @Synchronized
     fun clearPendingConfig(appWidgetId: Int) {
         pendingPrefs.edit()
             .remove(pendingNonceKey(appWidgetId))
             .remove(pendingAtKey(appWidgetId))
+            .remove(answeredKey(appWidgetId))
             .apply()
     }
 
@@ -278,6 +285,7 @@ class WidgetKeyStore(
         private val random = SecureRandom()
 
         private fun pendingNonceKey(appWidgetId: Int) = "nonce_$appWidgetId"
+        private fun answeredKey(appWidgetId: Int) = "answered_$appWidgetId"
         private fun pendingAtKey(appWidgetId: Int) = "at_$appWidgetId"
 
         private fun generateNonce(): String {

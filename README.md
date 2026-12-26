@@ -9,13 +9,14 @@
 
 ## What works today
 
-- **Remote control.** A Spanish Preact PWA served from the Worker with one-thumb hold control, presets, live WebSocket state, and an emergency stop that overtakes queued work and stops output for every actor on the device.
+- **Remote control.** A Spanish Preact PWA served from the Worker with one-thumb control in five ways (drag, rings, tap, random and rhythms), live WebSocket state, and an emergency stop that overtakes queued work and stops output for every actor on the device.
 - **Sharing with grants.** Spaces, Clerk sign-in (Discord, Google, email with password, and passkeys), expiring guest links without an account, and per-device grants (modes, intensity and duration caps, cooldown, weekly UTC schedule, and expiry).
 - **PiShock and OpenShock drivers.** Encrypted write-only provider connections in D1, shocker listing, and device linking. Unlinked devices run on a built-in simulator; linked devices send short renewed pulses to the provider API. Neither driver has been tested on physical hardware yet.
 - **Integrations.** OpenAPI REST API (`/openapi.json`, `/api/v1/*`), Streamable HTTP MCP server (`/mcp`), and signed inbound webhooks (`/hooks/*`), all behind the same grant check and device session.
+- **Android app.** A signed APK in every release, with a home-screen widget that shows a device, stops it, and sends one shot you chose, without opening the app. See [Android](docs/android.md).
 - **Mini-games.** Russian roulette and guess the intensity in the web app, operating within the player's grant.
 
-**Still planned:** heart-rate band rules, grant-scoped API keys, and native Android/iOS home-screen widgets.
+**Still planned:** heart-rate band rules and iOS home-screen widgets.
 
 ## Quick start
 

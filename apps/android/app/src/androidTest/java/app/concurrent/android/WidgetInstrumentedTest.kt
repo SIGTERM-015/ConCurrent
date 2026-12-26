@@ -1,5 +1,6 @@
 package app.concurrent.android
 
+import android.app.Activity
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -86,7 +87,7 @@ class WidgetInstrumentedTest {
     }
 
     @Test
-    fun enrollKeyThroughReturnIntentAndPressPararAndShotInRealWidgetHost() {
+    fun configuresFromTheLauncherAndPressesPararAndShotInARealWidgetHost() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val host = AppWidgetHost(context, 4242)
         val appWidgetId = host.allocateAppWidgetId()
@@ -103,7 +104,9 @@ class WidgetInstrumentedTest {
 
         try {
             val baseUrl = server.url("/").toString().trimEnd('/')
-            val nonce = store.beginPendingConfig(appWidgetId)
+            TestBrowserActivity.server = baseUrl
+            TestBrowserActivity.key = secret
+            BrowserLauncher.testBrowser = TestBrowserActivity::class.java
 
             // 1) Initial refresh after return intent
             server.enqueue(
@@ -124,20 +127,14 @@ class WidgetInstrumentedTest {
                 ),
             )
 
-            val returnIntent = Intent(Intent.ACTION_VIEW, Uri.parse("concurrent://widget")).apply {
-                setPackage(context.packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra("widget", appWidgetId.toString())
-                putExtra("state", nonce)
-                putExtra("server", baseUrl)
-                putExtra("device", "dev-emu")
-                putExtra("name", "Collar")
-                putExtra("key", secret)
-                putExtra("mode", "shock")
-                putExtra("intensity", 30)
-                putExtra("durationMs", 1000)
-            }
-            context.startActivity(returnIntent)
+            // As a launcher does it: start the configuration for a result, and keep the widget only on OK.
+            context.startActivity(
+                Intent(context, WidgetTestHostActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                    putExtra(WidgetTestHostActivity.EXTRA_CONFIGURE, true)
+                },
+            )
 
             val stateReq = server.takeRequest(10, TimeUnit.SECONDS)
             assertNotNull("Initial GET /state should fire after enrollment", stateReq)
@@ -149,15 +146,11 @@ class WidgetInstrumentedTest {
             assertNotNull(saved)
             assertEquals(WidgetShot("shock", 30, 1000), saved!!.shot)
 
-            // Mount the real AppWidgetHostView inside the debug-only host activity and tap Parar + Electro.
-            val hostIntent = Intent(context, WidgetTestHostActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-            }
-            context.startActivity(hostIntent)
-
+            // The browser is gone and the launcher is back in front, with nobody closing anything.
             val stopBtn = uiDevice.wait(Until.findObject(By.text("Parar")), 10_000)
             assertNotNull("Widget should display Parar button", stopBtn)
+            assertEquals(Activity.RESULT_OK, WidgetTestHostActivity.result)
+            assertNotNull(uiDevice.findObject(By.text("Collar azul")))
             saveScreenshot("widget")
 
             stopBtn!!.click()
@@ -184,6 +177,7 @@ class WidgetInstrumentedTest {
             uiDevice.wait(Until.hasObject(By.text("Enviado")), 5_000)
             saveScreenshot("widget-sent")
         } finally {
+            BrowserLauncher.testBrowser = null
             host.stopListening()
             host.deleteAppWidgetId(appWidgetId)
         }

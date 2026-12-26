@@ -1,15 +1,18 @@
 package app.concurrent.android
 
+import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
 import app.concurrent.android.widget.WidgetConfigureActivity
 import app.concurrent.android.widget.WidgetFormatting
+import app.concurrent.android.widget.WidgetReturnActivity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -123,7 +126,7 @@ class WidgetConfigAndRoutingTest {
             putExtra("name", "Collar")
             putExtra("key", validSecret)
         }
-        val unsolicitedController = Robolectric.buildActivity(WidgetConfigureActivity::class.java, unsolicited).create()
+        val unsolicitedController = Robolectric.buildActivity(WidgetReturnActivity::class.java, unsolicited).create()
         assertTrue(unsolicitedController.get().isFinishing)
         assertNull(store.getForWidget(42))
 
@@ -140,20 +143,40 @@ class WidgetConfigAndRoutingTest {
             putExtra("intensity", 30)
             putExtra("durationMs", 1000)
         }
-        val validController = Robolectric.buildActivity(WidgetConfigureActivity::class.java, validReturn).create()
-        val activity = validController.get()
+        assertFalse(store.wasAnswered(42, nonce))
+        val returned = Robolectric.buildActivity(WidgetReturnActivity::class.java, validReturn).create()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(returned.get().isFinishing)
+        assertTrue(store.wasAnswered(42, nonce))
         val saved = store.getForWidget(42)
         assertNotNull(saved)
         assertEquals("dev-42", saved!!.deviceId)
         assertEquals("Collar", saved.deviceName)
         assertEquals(WidgetShot("shock", 30, 1000), saved.shot)
-        assertEquals(android.app.Activity.RESULT_OK, shadowOf(activity).resultCode)
-        assertEquals(42, shadowOf(activity).resultIntent?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1))
 
         // Replaying the same nonce is ignored.
         val replay = Intent(validReturn).apply { putExtra("name", "Replay") }
-        Robolectric.buildActivity(WidgetConfigureActivity::class.java, replay).create()
+        Robolectric.buildActivity(WidgetReturnActivity::class.java, replay).create()
         assertEquals("Collar", store.getForWidget(42)?.deviceName)
+    }
+
+    /** The launcher keeps the widget only when this says OK. */
+    private fun resultAfterClosingBrowser(answered: Boolean): Int {
+        val ask = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 42)
+        val configure = Robolectric.buildActivity(WidgetConfigureActivity::class.java, ask).setup().pause().stop()
+        if (answered) {
+            val nonce = context.getSharedPreferences("concurrent_widget_pending", Context.MODE_PRIVATE).getString("nonce_42", null)
+            assertTrue(store.consumePendingConfig(42, nonce))
+        }
+        configure.restart().start().resume()
+        assertTrue(configure.get().isFinishing)
+        return shadowOf(configure.get()).resultCode
+    }
+
+    @Test
+    fun configureKeepsTheWidgetOnlyWhenThePageAnswered() {
+        assertEquals(Activity.RESULT_OK, resultAfterClosingBrowser(answered = true))
+        assertEquals(Activity.RESULT_CANCELED, resultAfterClosingBrowser(answered = false))
     }
 
     @Test

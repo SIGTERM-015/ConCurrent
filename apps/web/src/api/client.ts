@@ -5,6 +5,8 @@ import {
   ConfigViewSchema,
   ConnectionInputSchema,
   ConnectionViewSchema,
+  DeviceKeyCreatedSchema,
+  DeviceKeyInputSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceViewSchema,
@@ -21,6 +23,8 @@ import {
   type ConfigView,
   type ConnectionInput,
   type ConnectionView,
+  type DeviceKeyCreated,
+  type DeviceKeyInput,
   type DeviceLink,
   type DeviceMemberView,
   type DeviceView,
@@ -92,6 +96,8 @@ export interface ApiClient {
   /** The shockers of a stored account. It fails with the provider's reason when the credentials are wrong. */
   shockers(spaceId: string, connectionId: string): Promise<ShockerOption[]>;
   sendCommand(deviceId: string, command: Command): Promise<StateFrame>;
+  /** A key that reads this device, stops it and sends one fixed shot. Its secret is only told here. */
+  createKey(deviceId: string, input: DeviceKeyInput): Promise<DeviceKeyCreated>;
   /** Goes over plain HTTP so it works when the live socket does not. */
   stop(deviceId: string): Promise<StateFrame>;
   live(deviceId: string, handlers: LiveHandlers): LiveLink;
@@ -227,6 +233,10 @@ export class HttpClient implements ApiClient {
   sendCommand(deviceId: string, command: Command) {
     const body = CommandSchema.parse(command);
     return this.read(StateFrameSchema, 'POST', `/devices/${enc(deviceId)}/commands`, body, this.commands.signal);
+  }
+  createKey(deviceId: string, input: DeviceKeyInput) {
+    const body = DeviceKeyInputSchema.parse(input);
+    return this.read(DeviceKeyCreatedSchema, 'POST', `/devices/${enc(deviceId)}/keys`, body);
   }
   stop(deviceId: string) {
     // A command still waiting for its token must not leave after the stop.

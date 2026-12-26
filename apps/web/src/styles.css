@@ -190,6 +190,15 @@ p.device { margin: 0; }
 .row:disabled { opacity: 1; }
 .row:disabled strong, .row:disabled .mini, .row:disabled .arrow { opacity: 0.45; }
 
+/* What the button of a widget sends */
+.widget { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 480px; margin: auto; min-height: 100svh; padding: 26px 5vw max(22px, env(safe-area-inset-bottom)); text-align: center; }
+.widget h1 { font-size: clamp(36px, 10.5vw, 50px); letter-spacing: -0.055em; line-height: 1.04; }
+.widget .modes { justify-content: center; margin: 0; }
+.widget .device { align-self: center; }
+.widget .field canvas { position: absolute; top: 2%; left: 50%; translate: -50%; height: min(96%, 88cqw); aspect-ratio: 510 / 620; }
+.widget .big { margin-top: 0; }
+.action.link { display: grid; place-items: center; text-decoration: none; }
+
 /* First run: one question per page, written in ink */
 .setup { max-width: 620px; }
 .setup h1 { font-size: clamp(46px, 11.5vw, 76px); }

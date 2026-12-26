@@ -2,11 +2,13 @@ package app.concurrent.android
 
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetManager
+import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import app.concurrent.android.widget.WidgetConfigureActivity
 
 /** Debug-only activity used by instrumented tests to mount and tap a real AppWidgetHostView. */
 class WidgetTestHostActivity : AppCompatActivity() {
@@ -18,6 +20,14 @@ class WidgetTestHostActivity : AppCompatActivity() {
             AppWidgetManager.EXTRA_APPWIDGET_ID,
             AppWidgetManager.INVALID_APPWIDGET_ID,
         )
+        if (intent.getBooleanExtra(EXTRA_CONFIGURE, false)) {
+            result = null
+            val configure = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE)
+                .setClass(this, WidgetConfigureActivity::class.java)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+            @Suppress("DEPRECATION")
+            startActivityForResult(configure, 1)
+        }
         val container = FrameLayout(this).apply {
             setBackgroundColor(ContextCompat.getColor(this@WidgetTestHostActivity, R.color.plate))
             val pad = (24 * resources.displayMetrics.density).toInt()
@@ -40,8 +50,23 @@ class WidgetTestHostActivity : AppCompatActivity() {
         }
     }
 
+    @Deprecated("The launcher's own way to start a configuration")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        result = resultCode
+    }
+
     override fun onDestroy() {
         host.stopListening()
         super.onDestroy()
+    }
+
+    companion object {
+        /** Start the configuration first and wait for its result, as a launcher does. */
+        const val EXTRA_CONFIGURE = "configure"
+
+        @Volatile
+        var result: Int? = null
     }
 }

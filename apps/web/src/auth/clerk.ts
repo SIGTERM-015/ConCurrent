@@ -74,8 +74,9 @@ export async function startClerk(publishableKey: string): Promise<Auth> {
       clerk.mountSignIn(el, {
         routing: 'hash',
         withSignUp: true,
-        fallbackRedirectUrl: '/',
-        signUpFallbackRedirectUrl: '/',
+        // Back to where they were going, such as choosing what a widget sends.
+        fallbackRedirectUrl: location.pathname + location.search,
+        signUpFallbackRedirectUrl: location.pathname + location.search,
         appearance: {
           variables: {
             colorPrimary: '#421d37',
