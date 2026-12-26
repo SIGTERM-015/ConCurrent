@@ -1,0 +1,187 @@
+import { Hono, type Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import {
+  DeviceKeyInputSchema,
+  DeviceKeyShotSchema,
+  type Command,
+  type DeviceKeyCreated,
+  type DeviceKeyShot,
+  type DeviceKeyView,
+  type Grant,
+} from '@concurrent/core';
+import { access, type AppEnv } from './access';
+import type { Actor } from './auth';
+import { body } from './http';
+
+export const KEY_PREFIX = 'ck_';
+const encoder = new TextEncoder();
+
+type Row = {
+  id: string;
+  spaceId: string;
+  deviceId: string;
+  userId: string;
+  name: string;
+  shot: string | null;
+  secretHash: string;
+  createdAt: number;
+};
+
+function base64url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/=/g, '')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_');
+}
+
+export async function hashDeviceKey(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(secret));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function generateSecret(): string {
+  return KEY_PREFIX + base64url(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+function canStop(grant: Grant, owner: boolean): boolean {
+  if (owner) return true;
+  if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) return false;
+  return grant.view || grant.vibrate || grant.sound || grant.shock;
+}
+
+function canCreateShot(grant: Grant, owner: boolean, shot: DeviceKeyShot): string | null {
+  if (owner) return null;
+  if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) return 'expired';
+  if (!grant[shot.mode] || grant.maxIntensity === 0) return 'mode_denied';
+  if (shot.intensity > grant.maxIntensity) return 'intensity_exceeded';
+  if (shot.durationMs > Math.floor(grant.maxDuration * 1000)) return 'duration_exceeded';
+  return null;
+}
+
+function parseShot(raw: string | null): DeviceKeyShot | null {
+  return raw ? DeviceKeyShotSchema.parse(JSON.parse(raw)) : null;
+}
+
+/** Fail-closed allowlist of routes a per-device key may call. */
+export function allowedForDeviceKey(
+  method: string,
+  path: string,
+  actor: Extract<Actor, { kind: 'device_key' }>,
+): boolean {
+  const base = '/api/v1/devices/' + encodeURIComponent(actor.deviceId);
+  if (method === 'GET' && path === base + '/state') return true;
+  if (method === 'POST' && path === base + '/stop') return true;
+  if (method === 'POST' && path === base + '/commands' && actor.shot !== null) return true;
+  return false;
+}
+
+/** Checks that a command sent with a per-device key matches the key's fixed shot (same mode, not above intensity/duration). */
+export function commandMatchesShot(shot: DeviceKeyShot | null, command: Command): boolean {
+  if (!shot || command.mode === 'stop') return false;
+  return (
+    command.mode === shot.mode &&
+    command.intensity >= 1 &&
+    command.intensity <= shot.intensity &&
+    command.durationMs <= shot.durationMs
+  );
+}
+
+export async function verifyDeviceKey(
+  db: D1Database,
+  token: string,
+): Promise<Extract<Actor, { kind: 'device_key' }> | null> {
+  if (!token.startsWith(KEY_PREFIX) || token.length < KEY_PREFIX.length + 32 || token.length > 128) return null;
+  const secretHash = await hashDeviceKey(token);
+  const row = await db
+    .prepare('SELECT id, spaceId, deviceId, userId, shot FROM device_keys WHERE secretHash=?')
+    .bind(secretHash)
+    .first<Pick<Row, 'id' | 'spaceId' | 'deviceId' | 'userId' | 'shot'>>();
+  if (!row) return null;
+  return {
+    kind: 'device_key',
+    id: row.id,
+    userId: row.userId,
+    deviceId: row.deviceId,
+    shot: parseShot(row.shot),
+    expires: Number.MAX_SAFE_INTEGER,
+  };
+}
+
+function view(row: Pick<Row, 'id' | 'deviceId' | 'userId' | 'name' | 'shot' | 'createdAt'>): DeviceKeyView {
+  return {
+    id: row.id,
+    deviceId: row.deviceId,
+    userId: row.userId,
+    name: row.name,
+    shot: parseShot(row.shot),
+    createdAt: new Date(row.createdAt).toISOString(),
+  };
+}
+
+async function memberDeviceAccess(c: Context<AppEnv>) {
+  const actor = c.get('actor');
+  if (actor.kind !== 'member') throw new HTTPException(403, { message: 'member_required' });
+  const deviceId = c.req.param('deviceId')!;
+  const permission = await access(c.env.DB, actor, deviceId);
+  if (!permission || (!permission.owner && !canStop(permission.grant, false))) {
+    throw new HTTPException(404, { message: 'device_not_found' });
+  }
+  return { actor, deviceId, permission };
+}
+
+export const deviceKeys = new Hono<AppEnv>();
+const listPath = '/devices/:deviceId/keys';
+const onePath = listPath + '/:keyId';
+
+deviceKeys.get(listPath, async (c) => {
+  const { actor, deviceId, permission } = await memberDeviceAccess(c);
+  const query = permission.owner
+    ? c.env.DB.prepare(
+        'SELECT id, spaceId, deviceId, userId, name, shot, createdAt FROM device_keys WHERE deviceId=? ORDER BY createdAt, id',
+      ).bind(deviceId)
+    : c.env.DB.prepare(
+        'SELECT id, spaceId, deviceId, userId, name, shot, createdAt FROM device_keys WHERE deviceId=? AND userId=? ORDER BY createdAt, id',
+      ).bind(deviceId, actor.id);
+  const rows = await query.all<Omit<Row, 'secretHash'>>();
+  return c.json(rows.results.map(view));
+});
+
+deviceKeys.post(listPath, async (c) => {
+  const { actor, deviceId, permission } = await memberDeviceAccess(c);
+  const input = await body(c, DeviceKeyInputSchema);
+  const shot = input.shot ?? null;
+  if (shot) {
+    const refused = canCreateShot(permission.grant, permission.owner, shot);
+    if (refused) throw new HTTPException(403, { message: refused });
+  }
+  const secret = generateSecret();
+  const secretHash = await hashDeviceKey(secret);
+  const row = {
+    id: crypto.randomUUID(),
+    spaceId: permission.spaceId,
+    deviceId,
+    userId: actor.id,
+    name: input.name,
+    shot: shot ? JSON.stringify(shot) : null,
+    createdAt: Date.now(),
+  };
+  await c.env.DB.prepare(
+    'INSERT INTO device_keys(id, spaceId, deviceId, userId, name, shot, secretHash, createdAt) VALUES (?,?,?,?,?,?,?,?)',
+  )
+    .bind(row.id, row.spaceId, row.deviceId, row.userId, row.name, row.shot, secretHash, row.createdAt)
+    .run();
+  c.header('Cache-Control', 'no-store');
+  return c.json({ ...view(row), secret } satisfies DeviceKeyCreated, 201);
+});
+
+deviceKeys.delete(onePath, async (c) => {
+  const { actor, deviceId, permission } = await memberDeviceAccess(c);
+  const keyId = c.req.param('keyId')!;
+  const result = permission.owner
+    ? await c.env.DB.prepare('DELETE FROM device_keys WHERE id=? AND deviceId=?').bind(keyId, deviceId).run()
+    : await c.env.DB.prepare('DELETE FROM device_keys WHERE id=? AND deviceId=? AND userId=?')
+        .bind(keyId, deviceId, actor.id)
+        .run();
+  if (!result.meta.changes) throw new HTTPException(404, { message: 'key_not_found' });
+  return c.body(null, 204);
+});

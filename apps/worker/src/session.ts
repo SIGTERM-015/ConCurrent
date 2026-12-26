@@ -53,7 +53,12 @@ const STOP_RETRY_MS = [150, 400];
 const FALLBACK_ALARM_MS = 5000;
 export const TOKEN_EXPIRED = 4401;
 export const ACCESS_ENDED = 4403;
-const who = (client: Client) => client.actor.kind + ':' + client.actor.id;
+const who = (client: Client) =>
+  client.actor.kind === 'device_key' ? 'member:' + client.actor.userId : client.actor.kind + ':' + client.actor.id;
+const auditActor = (client: Client) =>
+  client.actor.kind === 'device_key'
+    ? 'device_key:' + client.actor.id + ':' + client.actor.userId
+    : who(client);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -99,6 +104,18 @@ export class DeviceSession extends DurableObject<Env> {
   }
 
   // Commands
+
+  async state(client: Client): Promise<Reply> {
+    const permission = await access(this.env.DB, client.actor, client.device);
+    if (!permission) return { ok: false, error: 'device_not_found' };
+    if (!canView(permission)) return { ok: false, error: 'view_required' };
+    try {
+      this.simulated = !(await isLinked(this.env.DB, client.device));
+    } catch {
+      /* Keep the last known answer. */
+    }
+    return { ok: true, state: this.frame() };
+  }
 
   async command(client: Client, command: Command): Promise<Reply> {
     if (command.mode === 'stop') return this.stopAll(client);
@@ -541,7 +558,7 @@ export class DeviceSession extends DurableObject<Env> {
       await this.env.DB.prepare(
         'INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome) VALUES (?,?,?,?,?,?)',
       )
-        .bind(Date.now(), spaceId, client.device, who(client), JSON.stringify(command), outcome)
+        .bind(Date.now(), spaceId, client.device, auditActor(client), JSON.stringify(command), outcome)
         .run();
     } catch (error) {
       console.error('audit_log', error);

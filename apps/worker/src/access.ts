@@ -6,6 +6,7 @@ export type Env = AuthEnv & {
   CREDENTIALS_KEY: string;
   PISHOCK_BASE_URL?: string;
   OPENSHOCK_BASE_URL?: string;
+  ANDROID_CERT_SHA256?: string;
   VERSION: string;
   DB: D1Database;
   SESSIONS: DurableObjectNamespace<DeviceSession>;
@@ -50,6 +51,15 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
     return invitation?.devices.includes(device)
       ? { kind: space.kind, spaceId: space.id, owner: false, grant: invitation.grant }
       : null;
+  }
+  if (actor.kind === 'device_key') {
+    if (actor.deviceId !== device) return null;
+    const exists = await db
+      .prepare('SELECT 1 FROM device_keys WHERE id=? AND deviceId=? AND userId=?')
+      .bind(actor.id, device, actor.userId)
+      .first();
+    if (!exists) return null;
+    return access(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device);
   }
   if (space.ownerId === actor.id)
     return { kind: space.kind, spaceId: space.id, owner: true, grant: ownerGrant };

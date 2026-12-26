@@ -1,4 +1,4 @@
-import { GuestGrantSchema } from '@concurrent/core';
+import { GuestGrantSchema, type DeviceKeyShot } from '@concurrent/core';
 import { z } from 'zod';
 
 export type AuthEnv = { CLERK_PUBLISHABLE_KEY: string; GUEST_TOKEN_SECRET: string };
@@ -25,7 +25,15 @@ const GuestClaims = z.object({
 export type Guest = z.infer<typeof GuestClaims>;
 export type Actor =
   | { kind: 'member'; id: string; expires: number }
-  | { kind: 'guest'; id: string; expires: number; space: string };
+  | { kind: 'guest'; id: string; expires: number; space: string }
+  | {
+      kind: 'device_key';
+      id: string;
+      userId: string;
+      deviceId: string;
+      shot: DeviceKeyShot | null;
+      expires: number;
+    };
 
 const encoder = new TextEncoder();
 const encode = (input: Uint8Array) =>

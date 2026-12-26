@@ -26,7 +26,7 @@ export function token(sub, claims = {}) {
 const openShockType = { Stop: 'stop', Shock: 'shock', Vibrate: 'vibrate', Sound: 'sound' };
 
 /** The built Worker in the real runtime, with a scripted provider behind it. */
-export async function startWorker() {
+export async function startWorker(extraBindings = {}) {
   const log = [];
   const provider = {
     /** Every request that reached a provider: { at, mode, intensity, ms } for output, { at, mode: 'stop' } for stops. */
@@ -103,6 +103,7 @@ export async function startWorker() {
         CREDENTIALS_KEY: randomBytes(32).toString('base64'),
         VERSION: 'dev',
         GUEST_TOKEN_SECRET: randomBytes(32).toString('hex'),
+        ...extraBindings,
       },
       outboundService: outbound,
     }),

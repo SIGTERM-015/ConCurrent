@@ -19,7 +19,15 @@ export default defineConfig({
     assets: webBuilt
       ? {
           notFoundHandling: 'single-page-application',
-          runWorkerFirst: ['/api/*', '/healthz', '/config', '/openapi.json', '/mcp', '/hooks/*'],
+          runWorkerFirst: [
+            '/api/*',
+            '/healthz',
+            '/config',
+            '/openapi.json',
+            '/.well-known/assetlinks.json',
+            '/mcp',
+            '/hooks/*',
+          ],
         }
       : undefined,
     env: {
@@ -30,6 +38,7 @@ export default defineConfig({
       CLERK_PUBLISHABLE_KEY: bindings.secret(),
       PISHOCK_BASE_URL: bindings.text(process.env.PISHOCK_BASE_URL ?? ''),
       OPENSHOCK_BASE_URL: bindings.text(process.env.OPENSHOCK_BASE_URL ?? ''),
+      ANDROID_CERT_SHA256: bindings.text(process.env.ANDROID_CERT_SHA256 ?? ''),
       CREDENTIALS_KEY: bindings.secret(),
       GUEST_TOKEN_SECRET: bindings.secret(),
       ASSETS: webBuilt ? bindings.assets() : undefined,
