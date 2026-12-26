@@ -49,4 +49,6 @@ Several devices can follow one print. The page keeps one live link per device: t
 
 A heart-rate band can drive the print (`control/heart.ts`). The page reads the standard Bluetooth Heart Rate service through Web Bluetooth, which exists in Chrome and Edge on Android and desktop but not in Safari or Firefox, so the option only appears where it works. A rule turns each reading into a level: a beat per heartbeat, a level that grows with the pulse, or a fixed level above or below a limit. The result goes through the same hold as a finger. Readings stay in the page and are never sent to the Worker. With no reading for five seconds the output rests, and it goes on when readings return.
 
-iOS home-screen widgets and verification against physical hardware remain planned.
+`/?boton` is the same page without the app. It ends in the address `/b/<key>`, where a `POST` sends the fixed shot of the key, or a stop when it has none. It is meant for Apple's Shortcuts, since there is no native iOS app. Other methods get `405`, so a link preview cannot press it.
+
+Verification against physical hardware remains planned.

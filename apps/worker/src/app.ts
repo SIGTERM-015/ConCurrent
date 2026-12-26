@@ -109,6 +109,16 @@ export function createApp(fetcher: typeof fetch = fetch) {
     return sessionOf(c.env, c.req.param('deviceId')).fetch('https://session.internal/', { headers });
   });
   app.route('/api/v1', api);
+  // The whole button in one address, for programs that can only call one, such as Apple's Shortcuts. Only a POST
+  // counts: apps that show a preview of an address read it with GET.
+  app.all('/b/:key', async (c) => {
+    c.header('Cache-Control', 'no-store');
+    if (c.req.method !== 'POST') return c.json({ error: 'post_required' }, 405, { Allow: 'POST' });
+    const actor = await verifyDeviceKey(c.env.DB, c.req.param('key'));
+    if (!actor) return c.json({ error: 'unauthorized' }, 401);
+    const client = { device: actor.deviceId, actor, socket: null };
+    return reply(c, await sessionOf(c.env, actor.deviceId).command(client, actor.shot ?? { mode: 'stop' }));
+  });
   app.route('/', webhooks);
   app.route('/mcp', mcp(app));
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));

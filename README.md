@@ -15,8 +15,7 @@
 - **Integrations.** OpenAPI REST API (`/openapi.json`, `/api/v1/*`), Streamable HTTP MCP server (`/mcp`), and signed inbound webhooks (`/hooks/*`), all behind the same grant check and device session.
 - **Android app.** A signed APK in every release, with a home-screen widget that shows a device, stops it, and sends one shot you chose, without opening the app. See [Android](docs/android.md).
 - **Mini-games.** Russian roulette and guess the intensity in the web app, operating within the player's grant.
-
-**Still planned:** iOS home-screen widgets.
+- **iPhone button.** An address for Apple's Shortcuts app that sends one shot you chose, or stops, from the home screen, the Action button or Siri.
 
 ## Quick start
 

@@ -27,6 +27,7 @@ export default defineConfig({
             '/.well-known/assetlinks.json',
             '/mcp',
             '/hooks/*',
+            '/b/*',
           ],
         }
       : undefined,

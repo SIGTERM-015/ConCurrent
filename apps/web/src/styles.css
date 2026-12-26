@@ -211,7 +211,11 @@ p.device { margin: 0; }
 .widget .device { align-self: center; }
 .widget .field canvas { position: absolute; top: 2%; left: 50%; translate: -50%; height: min(96%, 88cqw); aspect-ratio: 510 / 620; }
 .widget .big { margin-top: 0; }
-.action.link { display: grid; place-items: center; text-decoration: none; }
+.steps { text-align: left; padding-left: 1.4em; margin: 6px 0; width: 100%; font-size: 16px; line-height: 1.4; }
+.steps li { padding: 9px 0 9px 6px; border-bottom: 1px solid var(--hair); }
+.steps li::marker { font: italic 19px var(--serif); }
+.widget .buttons { width: 100%; text-align: left; }
+.action.link, .plain.link { display: grid; place-items: center; text-decoration: none; }
 
 /* First run: one question per page, written in ink */
 .setup { max-width: 620px; }

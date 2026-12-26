@@ -1,4 +1,4 @@
-import { longestMs, type DeviceKeyCreated, type DeviceKeyShot } from '@concurrent/core';
+import { longestMs, type DeviceKeyCreated, type DeviceKeyShot, type DeviceKeyView } from '@concurrent/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
@@ -29,8 +29,11 @@ const MAX_MS = 15_000;
 const longest = ({ owner, grant }: Device) => (owner ? MAX_MS : Math.min(MAX_MS, Math.floor(longestMs(grant) / 100) * 100));
 const modesOf = (device: Device) => (longest(device) < MIN_MS ? [] : allowedModes(device));
 
-/** One page, opened by the Android app: what the button of this widget sends. */
-export function Widget({ api, request }: { api: ApiClient; request: WidgetRequest }) {
+/**
+ * What a button outside the page sends. The Android app opens it with a request and takes the key back. Without one
+ * it ends in an address, for a shortcut on an iPhone.
+ */
+export function Widget({ api, request }: { api: ApiClient; request: WidgetRequest | null }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [device, setDevice] = useState<Device | null>(null);
   const [mode, setMode] = useState<Mode | null>(null);
@@ -39,6 +42,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [back, setBack] = useState('');
+  const [address, setAddress] = useState('');
 
   const pick = (next: Device) => {
     const modes = modesOf(next);
@@ -63,10 +67,13 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
     setBusy(true);
     setError('');
     try {
-      const name = shot ? `Widget · ${modeLabel[shot.mode]} ${shot.intensity} % · ${secondsText(shot.durationMs)}` : 'Widget · Parar';
-      const href = returnIntent(request, location.origin, device!, await api.createKey(device!.id, { name, shot }));
-      setBack(href);
-      location.href = href;
+      const what = shot ? `${modeLabel[shot.mode]} ${shot.intensity} % · ${secondsText(shot.durationMs)}` : 'Parar';
+      const key = await api.createKey(device!.id, { name: `${request ? 'Widget' : 'iPhone'} · ${what}`, shot });
+      if (request) {
+        const href = returnIntent(request, location.origin, device!, key);
+        setBack(href);
+        location.href = href;
+      } else setAddress(`${location.origin}/b/${key.secret}`);
     } catch (e) {
       setError(explain(e));
     }
@@ -84,6 +91,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
         </a>
       </main>
     );
+  if (address) return <Shortcut address={address} />;
   const modes = device ? modesOf(device) : [];
   return (
     <main id="main" class={'widget' + (mode === 'shock' ? ' electro' : '')}>
@@ -146,7 +154,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
       )}
       {device && mode && (
         <button class="action big" disabled={busy} onClick={() => create({ mode, intensity: level, durationMs: ms })}>
-          Poner en el widget
+          {request ? 'Poner en el widget' : 'Crear el botón'}
         </button>
       )}
       {device && (
@@ -154,7 +162,64 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
           Solo el botón de parar
         </button>
       )}
+      {device && !request && <Buttons key={device.id} api={api} device={device} />}
     </main>
+  );
+}
+
+/** The address of a new button, and how to turn it into one. */
+function Shortcut({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const copy = () => navigator.clipboard.writeText(address).then(() => setCopied(true), () => field.current!.select());
+  return (
+    <main id="main" class="widget">
+      <h1>
+        Ponlo en <i>tu iPhone</i>
+      </h1>
+      <input ref={field} class="ink-input" readOnly value={address} aria-label="Dirección del botón" onFocus={(e) => e.currentTarget.select()} />
+      <button class="action big" onClick={copy}>
+        {copied ? 'Copiada' : 'Copiar la dirección'}
+      </button>
+      <ol class="steps">
+        <li>Abre la app Atajos y crea un atajo nuevo.</li>
+        <li>Añade la acción «Obtener contenido de URL» y pega la dirección.</li>
+        <li>Toca «Mostrar más» y cambia GET por POST.</li>
+        <li>En los detalles del atajo, toca «Añadir a pantalla de inicio».</li>
+      </ol>
+      <p class="sub">También puedes usarlo desde el widget de Atajos, el botón de acción, el Apple Watch o Siri. Quien tenga la dirección puede usar el botón, y no la volverás a ver aquí.</p>
+      <a class="quiet" href="/">
+        Volver a ConCurrent
+      </a>
+    </main>
+  );
+}
+
+/** The buttons a device already has, widgets included, to take them back. */
+function Buttons({ api, device }: { api: ApiClient; device: Device }) {
+  const [keys, setKeys] = useState<DeviceKeyView[]>([]);
+  const [error, setError] = useState('');
+  const load = () => api.keys(device.id).then(setKeys, (e) => setError(explain(e)));
+  useEffect(() => void load(), []);
+  const revoke = (key: DeviceKeyView) => api.revokeKey(device.id, key.id).then(load, (e) => setError(explain(e)));
+  if (!keys.length && !error) return null;
+  return (
+    <details class="buttons">
+      <summary>Botones que ya existen</summary>
+      {keys.map((key) => (
+        <div class="formrow" key={key.id}>
+          <span>{key.name}</span>
+          <button class="quiet" aria-label={`Quitar ${key.name}`} onClick={() => void revoke(key)}>
+            Quitar
+          </button>
+        </div>
+      ))}
+      {error && (
+        <p class="error" role="alert">
+          {error}
+        </p>
+      )}
+    </details>
   );
 }
 
