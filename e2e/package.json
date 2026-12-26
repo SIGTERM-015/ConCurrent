@@ -1,0 +1,12 @@
+{
+  "name": "@concurrent/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:browser": "node --test --test-timeout=60000 browser/*.test.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "5.20261208.1",
+    "playwright": "1.66.0"
+  }
+}

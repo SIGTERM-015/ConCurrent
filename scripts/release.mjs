@@ -18,6 +18,7 @@ export const PATHS = [
 	':(exclude,glob)**/*.test.tsx',
 	':(exclude,glob)**/*.test.mjs',
 	':(exclude,glob)apps/worker/test/**',
+	':(exclude,glob)apps/web/browser/**',
 	':(exclude,glob)packages/*/test/**',
 	':(exclude,glob)**/*.md',
 ];

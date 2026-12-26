@@ -10,11 +10,12 @@ pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm test:browser
 ```
 
 For local development with a seeded D1 database and `.dev.vars`, run `pnpm setup:local` before `pnpm dev` (see [Quick start](../quick-start/)).
 
-The test suite covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider/Clerk harness in `e2e/`, and this docs site (build plus internal link check). The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing.
+The test suite covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider/Clerk harness in `e2e/`, and this docs site (build plus internal link check). `pnpm test:browser` needs Chromium (`pnpm --filter @concurrent/e2e exec playwright install chromium`). It drives the web app on its own, and then the built Worker and web app together with fake providers: sign in, link, hold, stop and invite. The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing.
 
 ## Edit the docs
 

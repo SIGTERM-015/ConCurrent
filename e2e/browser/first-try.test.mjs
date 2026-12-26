@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { DEFAULT_PISHOCK } from '../providers.mjs';
+import { fingers, sleep, startWorld, until } from './world.mjs';
+
+let world;
+before(async () => (world = await startWorld()));
+after(() => world?.close());
+
+const linked = (page) => page.getByRole('button', { name: 'Estado del enlace: Enlazado' }).waitFor();
+const print = (page) => page.getByRole('button', { name: /^Huella\./ });
+const parar = (page) => page.getByRole('button', { name: 'Parar', exact: true });
+const tab = (page, name) => page.locator('.nav button', { hasText: name });
+const shocker = DEFAULT_PISHOCK.owned[0];
+
+/** Nothing more reaches the shocker for longer than a pulse, and the last thing it heard was a stop. */
+async function staysStopped() {
+	const count = world.sent().length;
+	assert.equal(world.sent().at(-1), 'stop');
+	await sleep(1500);
+	assert.equal(world.sent().length, count);
+}
+
+test('a first try: sign in, link a PiShock, hold, stop, invite someone and take it back', async (t) => {
+	const owner = await world.person({ signsInAs: 'user_owner', ttlSeconds: 6 });
+
+	await t.test('signs in', async () => {
+		await owner.goto(world.origin);
+		await owner.getByRole('button', { name: 'Entrar' }).tap();
+		await owner.getByLabel('Nombre del aparato').waitFor();
+	});
+
+	await t.test('creates a device and links it to a shocker of the account', async () => {
+		await owner.getByLabel('Nombre del aparato').fill('Collar');
+		await owner.getByRole('button', { name: 'Seguir' }).tap();
+		await owner.getByRole('button', { name: /^PiShock/ }).tap();
+		await owner.getByLabel('Usuario').fill(DEFAULT_PISHOCK.username);
+		await owner.getByLabel('Clave de API').fill('wrong');
+		await owner.getByRole('button', { name: 'Conectar' }).tap();
+		await owner.getByText('PiShock no reconoce el usuario o la clave.').waitFor();
+		await owner.getByRole('button', { name: 'Corregir los datos' }).tap();
+		await owner.getByLabel('Usuario').fill(DEFAULT_PISHOCK.username);
+		await owner.getByLabel('Clave de API').fill(DEFAULT_PISHOCK.apiKey);
+		await owner.getByRole('button', { name: 'Conectar' }).tap();
+		await owner.getByRole('button', { name: new RegExp(`^${shocker.Name}`) }).tap();
+		await linked(owner);
+		assert.deepEqual(world.sent(), []);
+	});
+
+	const touch = await fingers(owner);
+
+	await t.test('sends while the finger is down and stops when it lifts', async () => {
+		await touch.down(1, print(owner));
+		await until(() => world.sent().length === 3, 'three pulses');
+		const lifted = Date.now();
+		await touch.up(1);
+		await until(() => world.sent().at(-1) === 'stop', 'the stop');
+		assert.deepEqual(world.sent().slice(0, 3), ['vibrate 20', 'vibrate 20', 'vibrate 20']);
+		const stop = world.providers.commands.find((c) => c.intensity === 0);
+		assert.ok(stop.at - lifted < 500, `the stop took ${stop.at - lifted} ms`);
+		assert.deepEqual([...new Set(world.providers.commands.map((c) => c.target))], [`shocker:${shocker.ShockerId}`]);
+		await staysStopped();
+	});
+
+	await t.test('stops with a second finger on Parar while the first still holds', async () => {
+		await touch.down(1, print(owner));
+		await until(() => world.sent().at(-1) === 'vibrate 20', 'a pulse');
+		await touch.down(2, parar(owner));
+		await until(() => world.sent().at(-1) === 'stop', 'the stop');
+		await touch.up(2);
+		await staysStopped();
+		await touch.up(1);
+	});
+
+	await t.test('shocks only after Electro is confirmed, and a refused stop is retried and told', async () => {
+		await owner.getByRole('button', { name: 'Electro', exact: true }).tap();
+		const arm = owner.getByRole('button', { name: 'Activar Electro' });
+		await touch.down(1, arm);
+		await arm.waitFor({ state: 'detached' });
+		await touch.up(1);
+		assert.equal(world.sent().at(-1), 'stop');
+		await touch.down(1, print(owner));
+		await until(() => world.sent().at(-1) === 'shock 20', 'a shock');
+		await touch.up(1);
+		await until(() => world.sent().at(-1) === 'stop', 'the stop');
+		await sleep(300);
+		world.providers.configure('pishock', { status: 500 });
+		await parar(owner).tap();
+		await owner.getByRole('button', { name: 'Reintentar' }).waitFor();
+		world.providers.configure('pishock', { status: null });
+		await owner.getByRole('button', { name: 'Reintentar' }).tap();
+		await owner.getByRole('button', { name: 'Parado' }).waitFor();
+		await staysStopped();
+	});
+
+	await t.test('keeps working after the sign-in token of the live link expired', async () => {
+		await sleep(7000);
+		await linked(owner);
+		const before = world.sent().length;
+		await touch.down(1, print(owner));
+		await until(() => world.sent().length > before, 'a pulse');
+		await touch.up(1);
+		await until(() => world.sent().at(-1) === 'stop', 'the stop');
+	});
+
+	await t.test('a guest sees only what was allowed, up to the cap, until the link is taken back', async () => {
+		await tab(owner, 'Gente').tap();
+		await owner.getByRole('button', { name: '+ Invitar' }).tap();
+		await owner.getByLabel('Vibración').check();
+		await owner.getByLabel(/^Tope/).fill('10');
+		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
+		const link = await owner.getByLabel('Enlace de invitación').inputValue();
+
+		const guest = await world.person();
+		await guest.goto(link);
+		await linked(guest);
+		assert.equal(await guest.getByRole('button', { name: 'Electro', exact: true }).count(), 0);
+		const before = world.sent().length;
+		const guestTouch = await fingers(guest);
+		await guestTouch.down(1, print(guest));
+		await until(() => world.sent().length > before, 'a pulse of the guest');
+		assert.equal(world.sent().at(-1), 'vibrate 10');
+
+		await owner.getByRole('button', { name: 'Anular' }).tap();
+		await owner.locator('.action.danger').tap();
+		await owner.getByText('Enlace anulado').waitFor();
+		await until(() => world.sent().at(-1) === 'stop', 'the stop');
+		await guest.getByText('Esta invitación terminó').waitFor({ timeout: 15_000 });
+		await staysStopped();
+		await guestTouch.up(1);
+	});
+
+	assert.deepEqual(world.errors, []);
+	assert.deepEqual(world.unexpected, []);
+	assert.deepEqual(world.urls.filter((url) => /bearer|token=/i.test(url)), []);
+});

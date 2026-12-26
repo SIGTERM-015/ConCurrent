@@ -143,6 +143,7 @@ test('PATHS watches everything that ships and ignores tests and docs', () => {
 		'apps/web/src/App.test.tsx',
 		'apps/worker/src/index.test.ts',
 		'apps/worker/test/worker.test.mjs',
+		'apps/web/browser/harness.mjs',
 		'packages/core/src/contracts.test.ts',
 		'packages/drivers/test/pishock.test.ts',
 		'packages/drivers/README.md',

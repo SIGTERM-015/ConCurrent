@@ -1,9 +1,9 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { linked, open, PHONE, until, w } from './harness.mjs';
 
 // Vitest says `test`, and Vite would take that for a development build.
@@ -12,6 +12,7 @@ process.env.NODE_ENV = 'production';
 /** The same app, released again with one line changed. */
 async function nextRelease() {
   const outDir = mkdtempSync(join(tmpdir(), 'concurrent-web-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true }));
   const change = {
     name: 'next-release',
     transform: (code, id) => (id.endsWith('/main.tsx') ? code + ';document.documentElement.dataset.release = "2";' : undefined),
