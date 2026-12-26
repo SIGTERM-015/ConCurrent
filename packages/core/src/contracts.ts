@@ -36,17 +36,17 @@ export const DeviceMemberViewSchema = z.object({
   grant: GrantSchema.nullable(),
 });
 
-/** An invitation that can still be used. The link is `/g/<token>`, and a guest's token is also their bearer token. */
+/** An invitation that can still be used. Its id is the code people share, the link is `/g/<id>`, and a guest's bearer token is `cg_<id>`. */
 export const InvitationViewSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(['member', 'guest']),
   name: z.string().nullable(),
   grant: GrantSchema,
   devices: z.array(z.string()),
-  token: z.string().min(1),
 });
-/** GET /api/v1/invitations/:id. Public: what the person with the link sees before they sign in. */
+/** GET /api/v1/invitations/:id. Public: what a link opens, for someone who may have no account. */
 export const InvitationPreviewSchema = z.object({
+  kind: z.enum(['member', 'guest']),
   ownerName: z.string().nullable(),
   devices: z.array(z.string()).min(1),
   grant: GrantSchema,

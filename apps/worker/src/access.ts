@@ -3,6 +3,8 @@ import type { Actor, AuthEnv } from './auth';
 import type { DeviceSession } from './session';
 
 export type Env = AuthEnv & {
+  /** Webhook secrets derive from it. */
+  GUEST_TOKEN_SECRET: string;
   CREDENTIALS_KEY: string;
   PISHOCK_BASE_URL?: string;
   OPENSHOCK_BASE_URL?: string;
@@ -26,6 +28,18 @@ export const ownerGrant: Grant = {
   webhooks: true,
 };
 
+export const GUEST_PREFIX = 'cg_';
+/** A guest's token is the code of their link, and maybe `_` and an id their browser made up. */
+const GUEST_TOKEN = /^cg_([0-9A-Z]{4}(?:-[0-9A-Z]{4}){2})(?:_([\w-]{1,64}))?$/;
+export async function verifyGuest(db: D1Database, token: string): Promise<Extract<Actor, { kind: 'guest' }> | null> {
+  const [, id, visitor = ''] = GUEST_TOKEN.exec(token) ?? [];
+  if (!id) return null;
+  const space = await db.prepare('SELECT spaceId FROM invitations WHERE id=?').bind(id).first<string>('spaceId');
+  if (!space) return null;
+  // The invitation says when it ends, and the owner can change that.
+  const actor = { kind: 'guest', id, visitor, space, expires: Number.MAX_SAFE_INTEGER } as const;
+  return (await guestInvitation(db, actor)) ? actor : null;
+}
 export async function guestInvitation(db: D1Database, actor: Extract<Actor, { kind: 'guest' }>) {
   const row = await db
     .prepare('SELECT payload FROM invitations WHERE id=? AND spaceId=? AND revoked=0')
@@ -33,9 +47,8 @@ export async function guestInvitation(db: D1Database, actor: Extract<Actor, { ki
     .first<string>('payload');
   if (!row) return null;
   const invitation = InvitationSchema.parse(JSON.parse(row));
-  return invitation.kind === 'guest' && Date.parse(invitation.grant.expiresAt) > Date.now()
-    ? invitation
-    : null;
+  const { expiresAt } = invitation.grant;
+  return invitation.kind === 'guest' && (!expiresAt || Date.parse(expiresAt) > Date.now()) ? invitation : null;
 }
 
 export async function access(db: D1Database, actor: Actor, device: string): Promise<Access | null> {

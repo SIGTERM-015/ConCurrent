@@ -44,7 +44,7 @@ cf d1 create --name concurrent
 
 Note the **database UUID** printed by `cf d1 create` (you can always find it again with `cf d1 list`).
 
-Apply every migration in `apps/worker/migrations/` (`0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, `0004_keys.sql`, `0005_invitation_links.sql`):
+Apply every migration in `apps/worker/migrations/` (`0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, `0004_keys.sql`, `0005_invitation_links.sql`, `0006_invitation_codes.sql`):
 
 ```sh
 cd apps/worker
@@ -57,7 +57,7 @@ cf d1 migrations apply <DATABASE_UUID> --dir migrations
 
 ConCurrent needs two cryptographic secrets and your Clerk publishable key:
 
-- `GUEST_TOKEN_SECRET` — at least 32 random bytes, used to sign guest invitation tokens and derive webhook signing secrets.
+- `GUEST_TOKEN_SECRET` — at least 32 random bytes, used to derive webhook signing secrets.
 - `CREDENTIALS_KEY` — standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials and device links in D1.
 - `CLERK_PUBLISHABLE_KEY` — the `pk_test_...` or `pk_live_...` key from Clerk.
 
@@ -74,7 +74,7 @@ CREDENTIALS_KEY=$(openssl rand -base64 32)
 
 > **Back up `CREDENTIALS_KEY` before storing any provider connection.** Store a copy in your password manager. If you lose `CREDENTIALS_KEY` or rotate it without re-encrypting rows, existing connection and device-link records in D1 cannot be decrypted; owners will have to delete and recreate their provider connections and re-link their devices.
 >
-> Rotating `GUEST_TOKEN_SECRET` invalidates active guest links and changes derived webhook signing secrets (each webhook will need a new secret generated).
+> Rotating `GUEST_TOKEN_SECRET` changes derived webhook signing secrets (each webhook will need a new secret generated).
 
 Create a temporary `secrets.env` file (never commit it, and delete it after deploying):
 

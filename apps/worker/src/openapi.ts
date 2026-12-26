@@ -38,7 +38,7 @@ function document() {
   const r = new OpenAPIRegistry();
   for (const [name, description, bearerFormat] of [
     ['ClerkBearer', 'Clerk session JWT', 'JWT'],
-    ['GuestToken', 'Expiring invitation token', 'JWT'],
+    ['GuestToken', 'cg_ and the code of a public link', 'opaque'],
     ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, and optionally sending one fixed shot on one device', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {
@@ -220,7 +220,7 @@ function document() {
   r.registerPath({
     method: 'get',
     path: '/api/v1/invitations/{invitationId}',
-    summary: 'Read what a member invitation offers, without signing in',
+    summary: 'Read what an invitation offers, without signing in',
     request: { params: z.object({ invitationId: z.string().min(1) }) },
     responses: {
       200: { description: 'The invitation', content: { 'application/json': { schema: InvitationPreviewSchema } } },

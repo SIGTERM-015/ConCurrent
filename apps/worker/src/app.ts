@@ -3,7 +3,7 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { CommandSchema, type ConfigView } from '@concurrent/core';
 import { clerkIssuer, createVerifier } from './auth';
-import { guestInvitation, sessionOf, type AppEnv } from './access';
+import { GUEST_PREFIX, sessionOf, verifyGuest, type AppEnv } from './access';
 import type { Client } from './session';
 import { body, reply } from './http';
 import { allowedForDeviceKey, commandMatchesShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
@@ -72,10 +72,11 @@ export function createApp(fetcher: typeof fetch = fetch) {
     const actor = token
       ? token.startsWith(KEY_PREFIX)
         ? await verifyDeviceKey(c.env.DB, token)
-        : await verify(token, c.env)
+        : token.startsWith(GUEST_PREFIX)
+          ? await verifyGuest(c.env.DB, token)
+          : await verify(token, c.env)
       : null;
-    if (!actor || (actor.kind === 'guest' && !(await guestInvitation(c.env.DB, actor))))
-      return c.json({ error: 'unauthorized' }, 401);
+    if (!actor) return c.json({ error: 'unauthorized' }, 401);
     if (actor.kind === 'device_key' && !allowedForDeviceKey(c.req.method, c.req.path, actor))
       return c.json({ error: 'forbidden' }, 403);
     c.set('actor', actor);

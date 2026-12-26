@@ -117,7 +117,7 @@ export function Conexiones({
       <div class="between section-head">
         <h2 class="section-title">De otra persona</h2>
         <button class="plain" onClick={onInvited}>
-          Tengo una invitación
+          Tengo un código
         </button>
       </div>
 

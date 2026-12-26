@@ -4,7 +4,7 @@ ConCurrent runs on one Cloudflare Worker. Hono serves the REST API, WebSocket up
 
 ## Identity and access
 
-The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBLISHABLE_KEY`, and verifies HS256 guest tokens signed with `GUEST_TOKEN_SECRET`. D1 stores spaces, devices, memberships, per-device grants, invitations, encrypted provider connections, webhooks, and audit events. Owners manage a space. Members and guests see only devices they have permission to view.
+The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBLISHABLE_KEY`, and looks up guest tokens by their invitation code. D1 stores spaces, devices, memberships, per-device grants, invitations, encrypted provider connections, webhooks, and audit events. Owners manage a space. Members and guests see only devices they have permission to view.
 
 | Field | Meaning |
 | --- | --- |
@@ -14,7 +14,7 @@ The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBL
 | `cooldown` | Minimum seconds between the end of one output and the next command |
 | `schedule` | Weekly UTC time windows for output |
 | `games`, `webhooks` | `games` is checked by the web client's mini-games screen; `webhooks` is reserved in the grant schema |
-| `expiresAt` | End of access, required for guests |
+| `expiresAt` | End of access |
 
 Invitation modes default to off. The Worker checks grants before every command and rechecks access while a hold is active. Removing a member, reducing a grant, or revoking a guest invitation stops any output that actor is running and closes their live WebSocket (`4403`). [Worker API](api.md)
 

@@ -24,7 +24,6 @@ export const GrantSchema = z.strictObject({
   webhooks: z.boolean(),
   expiresAt: z.iso.datetime({ offset: true }).optional(),
 });
-export const GuestGrantSchema = GrantSchema.required({ expiresAt: true });
 export const CommandSchema = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('stop') }),
   z.strictObject({
@@ -41,27 +40,27 @@ export const DeviceSchema = z.strictObject({
 });
 export const SpaceSchema = z.strictObject({ id, name, ownerId: id });
 export const MemberSchema = z.strictObject({ spaceId: id, userId: id, name: name.nullable().optional() });
-const invitationGrant = GrantSchema.extend({
-  vibrate: z.boolean().default(false),
-  sound: z.boolean().default(false),
-  shock: z.boolean().default(false),
+/**
+ * `member` is a link for one person, who keeps the access in their own account. `guest` is a public link: anyone who
+ * has it gets in, without an account, for as long as it exists. `name` is what the owner calls the person or the link.
+ */
+export const InvitationSchema = z.strictObject({
+  kind: z.enum(['member', 'guest']),
+  name: name.optional(),
+  grant: GrantSchema.extend({
+    vibrate: z.boolean().default(false),
+    sound: z.boolean().default(false),
+    shock: z.boolean().default(false),
+  }),
+  devices: z.array(id).min(1).max(50),
 });
-/** `name` is what the owner calls the person. */
-export const InvitationSchema = z.discriminatedUnion('kind', [
-  /** A link for one person, who keeps the access in their own account. */
-  z.strictObject({
-    kind: z.literal('member'),
-    name: name.optional(),
-    grant: invitationGrant,
-    devices: z.array(id).min(1).max(50),
-  }),
-  z.strictObject({
-    kind: z.literal('guest'),
-    name: name.optional(),
-    grant: invitationGrant.required({ expiresAt: true }),
-    devices: z.array(id).min(1).max(50),
-  }),
-]);
+/** Letters and digits nobody confuses when they read a code aloud: no I, L, O or U. */
+export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** An invitation code as the Worker writes it, XXXX-XXXX-XXXX, from what someone typed. Null when it cannot be one. */
+export function invitationCode(typed: string): string | null {
+  const code = typed.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{12}$/.test(code) ? code.replace(/(.{4})(?=.)/g, '$1-') : null;
+}
 export type Grant = z.infer<typeof GrantSchema>;
 export type Command = z.infer<typeof CommandSchema>;
 export type Device = z.infer<typeof DeviceSchema>;

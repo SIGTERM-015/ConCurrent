@@ -9,7 +9,7 @@ When a device is linked to a PiShock or OpenShock connection, MCP commands reach
 
 ## Connect
 
-Use the Streamable HTTP transport with the URL `https://<your worker>/mcp`. Send the same bearer token as the REST API in the `Authorization` header: a Clerk session token or a guest invitation token. A request without a valid token gets HTTP 401.
+Use the Streamable HTTP transport with the URL `https://<your worker>/mcp`. Send the same bearer token as the REST API in the `Authorization` header: a Clerk session token or the token of a public link (`cg_<code>`). A request without a valid token gets HTTP 401.
 
 The server speaks protocol revision `2026-07-28`, where every request carries its version, and answers `server/discover`. Older clients that open with `initialize` (revisions `2025-03-26` to `2025-11-25`) work too. The server keeps no session and returns every response as one JSON object. `GET` and `DELETE` on `/mcp` return HTTP 405.
 

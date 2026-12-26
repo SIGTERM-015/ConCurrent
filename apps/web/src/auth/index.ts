@@ -1,4 +1,5 @@
 // Who is using the app, and the bearer token the API client sends.
+import { invitationCode } from '@concurrent/core';
 
 export interface Auth {
   readonly kind: 'clerk' | 'guest' | 'demo';
@@ -10,24 +11,15 @@ export interface Auth {
   signOut(): Promise<void>;
 }
 
-/** What an invitation link opens: a guest's own token, or the id of an invitation to accept with an account. */
-export type InvitationLink = { kind: 'guest'; token: string } | { kind: 'member'; id: string };
+/** The code of the invitation in a path like /g/<code>, or null. */
+export const invitationIn = (pathname: string): string | null => invitationCode(/^\/g\/([^/]+)\/?$/.exec(pathname)?.[1] ?? '');
 
-/** A guest token carries its grant, so it runs to several hundred characters. */
-const LINK_PATH = /^\/g\/([A-Za-z0-9._~-]{8,4096})\/?$/;
-const MEMBER_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-/** The invitation in a path like /g/<token>, or null. */
-export function invitationIn(pathname: string): InvitationLink | null {
-  const token = LINK_PATH.exec(pathname)?.[1];
-  if (!token) return null;
-  return MEMBER_ID.test(token) ? { kind: 'member', id: token } : { kind: 'guest', token };
-}
-
-/** The path of a pasted link to this same site, or null. */
-export function invitationPath(pasted: string, origin: string): string | null {
-  const url = URL.parse(pasted.trim());
-  return url?.origin === origin && invitationIn(url.pathname) ? url.pathname : null;
+/** Where a typed code or a pasted link to this same site leads, or null. */
+export function invitationPath(typed: string, origin: string): string | null {
+  const text = typed.trim();
+  const url = text.includes('/') ? URL.parse(text.includes('://') ? text : 'https://' + text) : null;
+  const code = url ? url.origin === origin && invitationIn(url.pathname) : invitationCode(typed);
+  return code ? '/g/' + code : null;
 }
 
 const leave = async () => location.assign('/');
@@ -39,7 +31,8 @@ export const demoAuth: Auth = {
   signOut: leave,
 };
 
-export const guestAuth = (token: string): Auth => ({
+/** Everyone with a public link has the same code, so each browser adds an id of its own. */
+export const guestAuth = (code: string, token = `cg_${code}_${crypto.randomUUID()}`): Auth => ({
   kind: 'guest',
   signedIn: () => true,
   token: async () => token,

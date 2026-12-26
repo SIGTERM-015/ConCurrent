@@ -167,7 +167,7 @@ export class DemoClient implements ApiClient {
   }
   /** Its link opens nothing: there is nobody on the other side of a demo. */
   async invite(deviceId: string, { kind, name = '', grant: next }: InvitationInput) {
-    const link: InvitationView = { id: id(), kind, name: name || null, grant: next, devices: [deviceId], token: 'demostracion' };
+    const link: InvitationView = { id: id(), kind, name: name || null, grant: next, devices: [deviceId] };
     this.links.unshift(link);
     return structuredClone(link);
   }

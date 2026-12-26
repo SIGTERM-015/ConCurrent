@@ -1,29 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { frontendApi } from './clerk';
-import { invitationIn, invitationPath } from './index';
+import { guestAuth, invitationIn, invitationPath } from './index';
 
-const ID = '0f8fad5b-d9cb-469f-a165-70867728950e';
-const guest = (token: string) => ({ kind: 'guest', token });
+const CODE = 'K7QF-2M0P-91BC';
 
-describe('invitation links', () => {
-  it('reads the token from /g/<token>', () => {
-    expect(invitationIn('/g/abc123.def-456_x')).toEqual(guest('abc123.def-456_x'));
-    expect(invitationIn('/g/abc123.def-456_x/')).toEqual(guest('abc123.def-456_x'));
+describe('invitations', () => {
+  it('reads the code from /g/<code>', () => {
+    for (const path of ['/g/' + CODE, `/g/${CODE}/`, '/g/k7qf2m0p91bc']) expect(invitationIn(path)).toBe(CODE);
+    for (const path of ['/', '/g/', '/g/short', `/g/${CODE}/extra`]) expect(invitationIn(path)).toBe(null);
   });
-  it('tells a link to accept with an account from one that needs none', () => {
-    expect(invitationIn('/g/' + ID)).toEqual({ kind: 'member', id: ID });
+  it('takes a typed code or a pasted link to this site only', () => {
+    for (const typed of [`https://here.test/g/${CODE}\n`, `here.test/g/${CODE}`, 'k7qf 2m0p 91bc'])
+      expect(invitationPath(typed, 'https://here.test')).toBe('/g/' + CODE);
+    for (const typed of [`https://other.test/g/${CODE}`, 'https://here.test/', 'hola', ''])
+      expect(invitationPath(typed, 'https://here.test')).toBe(null);
   });
-  it('opens links as long as the ones the Worker signs, up to 4096 characters', () => {
-    expect(invitationIn('/g/' + 'a'.repeat(4096))).toEqual(guest('a'.repeat(4096)));
-    expect(invitationIn('/g/' + 'a'.repeat(4097))).toBe(null);
-  });
-  it('ignores other paths and short tokens', () => {
-    for (const path of ['/', '/g/', '/g/short', '/g/abc123456/extra']) expect(invitationIn(path)).toBe(null);
-  });
-  it('takes a pasted link to this site only', () => {
-    expect(invitationPath(` https://here.test/g/${ID}\n`, 'https://here.test')).toBe('/g/' + ID);
-    for (const pasted of [`https://other.test/g/${ID}`, 'https://here.test/', ID, 'hola'])
-      expect(invitationPath(pasted, 'https://here.test')).toBe(null);
+  it('gives each browser an identity of its own behind the same public link', async () => {
+    const [a, b] = await Promise.all([guestAuth(CODE).token(), guestAuth(CODE).token()]);
+    expect(a).toMatch(/^cg_K7QF-2M0P-91BC_[\w-]{36}$/);
+    expect(a).not.toBe(b);
   });
 });
 

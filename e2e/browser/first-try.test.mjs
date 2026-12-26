@@ -27,7 +27,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	await t.test('signs in', async () => {
 		await owner.goto(world.origin);
 		await owner.getByRole('button', { name: 'Entrar' }).tap();
-		await owner.getByRole('button', { name: /^Tengo un aparato/ }).tap();
+		await owner.getByRole('button', { name: 'Añadir un aparato' }).tap();
 		await owner.getByLabel('Nombre del aparato').waitFor();
 	});
 
@@ -120,7 +120,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	await t.test('a guest sees only what was allowed, up to the cap, until the link is taken back', async () => {
 		await tab(owner, 'Gente').tap();
 		await owner.getByRole('button', { name: '+ Invitar' }).tap();
-		await owner.getByRole('button', { name: 'Por un rato' }).tap();
+		await owner.getByRole('button', { name: 'Enlace público' }).tap();
 		await owner.getByLabel('Vibración').check();
 		await owner.getByLabel(/^Tope/).fill('10');
 		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
@@ -170,7 +170,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await owner.getByRole('button', { name: 'Quitar acceso' }).tap();
 		await owner.getByRole('button', { name: 'Quitar', exact: true }).tap();
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');
-		await vera.getByText('¿Por dónde empiezas?').waitFor({ timeout: 15_000 });
+		await vera.getByText('Ya estás dentro').waitFor({ timeout: 15_000 });
 		await staysStopped();
 		await veraTouch.up(1);
 	});

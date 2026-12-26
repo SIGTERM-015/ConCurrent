@@ -36,7 +36,9 @@ export function summary(m: Pick<DeviceMemberView, 'kind' | 'grant'>): string {
 }
 
 const linkSummary = ({ kind, grant }: InvitationView) =>
-  `${summary({ kind: 'member', grant })} · ${kind === 'member' ? 'Sin usar' : `Hasta ${untilTime(grant.expiresAt!)}`}`;
+  `${summary({ kind: 'member', grant })} · ${kind === 'member' ? 'Sin usar' : grant.expiresAt ? `Hasta ${untilTime(grant.expiresAt)}` : 'Sin caducidad'}`;
+
+const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'guest' ? 'Enlace público' : 'Sin nombre');
 
 type Open = { sheet: 'invite' } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView };
 
@@ -113,7 +115,7 @@ export function Gente({ api, device, onChange }: { api: ApiClient; device: Devic
       )}
       {people && links.length > 0 && (
         <>
-          <h2 class="section-title">Enlaces enviados</h2>
+          <h2 class="section-title">Enlaces</h2>
           <div class="rows">
             {links.map((link) => (
               <button class="row" key={link.id} onClick={() => setOpen({ sheet: 'link', link, fresh: false })}>
@@ -121,7 +123,7 @@ export function Gente({ api, device, onChange }: { api: ApiClient; device: Devic
                   <Icon name="Conexiones" />
                 </span>
                 <span class="text">
-                  <strong>{link.name ?? 'Sin nombre'}</strong>
+                  <strong>{nameOfLink(link)}</strong>
                   <small>{linkSummary(link)}</small>
                 </span>
                 <span class="arrow" aria-hidden="true">
@@ -395,10 +397,10 @@ function GrantFields({
   );
 }
 
-/** An access that stays in the person's own account, or one that lasts a while and needs no account. */
+/** An access that stays in the person's own account, or a link that anyone can open without one. */
 const KINDS = {
-  member: { label: 'Acceso fijo', note: 'Entra con su cuenta, y se queda hasta que se lo quites. El enlace sirve para una sola persona.' },
-  guest: { label: 'Por un rato', note: 'Entra sin cuenta. Quien tenga el enlace puede usarlo hasta que caduque.' },
+  member: { label: 'Una persona', note: 'Entra con su cuenta, y se queda hasta que se lo quites. El enlace sirve una sola vez.' },
+  guest: { label: 'Enlace público', note: 'Sin cuenta. Entra cualquiera que tenga el enlace, de uno en uno a los mandos.' },
 } as const;
 
 function InviteSheet({
@@ -418,22 +420,17 @@ function InviteSheet({
   const [name, setName] = useState('');
   const [myName, setMyName] = useState('');
   const [grant, setGrant] = useState<Grant>(NO_ACCESS);
-  const [hours, setHours] = useState(4);
+  const [hours, setHours] = useState(0);
   const { busy, error, setError, run } = useSaving();
 
   const submit = () => {
     const checked = GrantSchema.safeParse(grant);
     if (!checked.success) return setError(BAD_SCHEDULE);
-    const expiresAt = new Date(Date.now() + hours * 3_600_000).toISOString();
+    const ends = kind === 'guest' && hours > 0 && { expiresAt: new Date(Date.now() + hours * 3_600_000).toISOString() };
     void run(async () => {
       if (owner && myName.trim()) await api.renameMember(device.spaceId, owner.userId, myName.trim());
       onMade(
-        await api.invite(
-          device.id,
-          kind === 'member'
-            ? { kind, name: name.trim(), grant: checked.data }
-            : { kind, name: name.trim() || undefined, grant: { ...checked.data, expiresAt } },
-        ),
+        await api.invite(device.id, { kind, name: name.trim() || undefined, grant: { ...checked.data, ...ends } }),
       );
     });
   };
@@ -459,7 +456,7 @@ function InviteSheet({
         </div>
         <p>{KINDS[kind].note}</p>
         <label class="ink-field">
-          <span>¿A quién invitas?</span>
+          <span>{kind === 'member' ? '¿A quién invitas?' : 'Nombre del enlace'}</span>
           <input
             class="ink-input"
             required={kind === 'member'}
@@ -486,6 +483,7 @@ function InviteSheet({
           <label class="formrow">
             <span>Dura</span>
             <select value={hours} onChange={(e) => setHours(Number(e.currentTarget.value))}>
+              <option value={0}>Hasta que lo anule</option>
               <option value={1}>1 hora</option>
               <option value={4}>4 horas</option>
               <option value={12}>12 horas</option>
@@ -543,13 +541,14 @@ function LinkSheet({
       />
     );
   return (
-    <Sheet title={fresh ? 'Enlace listo' : (link.name ?? 'Enlace')} onClose={onClose}>
+    <Sheet title={fresh ? 'Enlace listo' : nameOfLink(link)} onClose={onClose}>
       <p>
         {link.kind === 'member'
           ? `Envíaselo a ${link.name ?? 'esa persona'}. Al abrirlo entra con su cuenta, y saldrá en «Con acceso».`
-          : `Funciona hasta ${untilTime(link.grant.expiresAt!)}, sin cuenta.`}
+          : `Funciona hasta ${link.grant.expiresAt ? untilTime(link.grant.expiresAt) : 'que lo anules'}, sin cuenta.`}
       </p>
       <p class="says">{summary({ kind: 'member', grant })}.</p>
+      <p class="code">{link.id}</p>
       <input class="ink-input" readOnly value={url} aria-label="Enlace de invitación" onFocus={(e) => e.currentTarget.select()} />
       <div class="actions">
         {'share' in navigator && (
@@ -571,7 +570,7 @@ function LinkSheet({
       <details class="spaced">
         <summary>Cambiar lo que permite</summary>
         <GrantFields grant={grant} onChange={setGrant}>
-          {link.kind === 'member' && <Expiry grant={grant} onChange={setGrant} />}
+          <Expiry grant={grant} onChange={setGrant} />
         </GrantFields>
         <div class="actions">
           <button

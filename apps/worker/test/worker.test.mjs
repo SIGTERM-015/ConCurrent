@@ -69,32 +69,51 @@ it('limits members to their space, audits rejected commands and allows an emerge
   expect((await call(f.device, member)).status).toBe(404);
 });
 
+const as = ({ id }, visitor) => 'cg_' + id + (visitor ? '_' + visitor : '');
+
 it('scopes guest tokens by device and enforces revocation on HTTP and open sockets', async () => {
   const f = await fixture();
   const other = await fixture();
   const grant = { ...policy, expiresAt: new Date(Date.now() + 60000).toISOString() };
   const path = f.space + '/invitations';
-  expect((await call(path, owner, 'POST', { kind: 'guest', devices: [f.id], grant: policy })).status).toBe(
-    400,
-  );
   const inv = await json(path, owner, 'POST', { kind: 'guest', devices: [f.id], grant }, 201);
-  expect(await json(f.device, inv.token)).toMatchObject({ id: f.id });
-  expect((await call(other.device, inv.token)).status).toBe(404);
-  const s = await w.live(f, inv.token);
+  expect(await json(f.device, as(inv))).toMatchObject({ id: f.id });
+  expect((await call(other.device, as(inv))).status).toBe(404);
+  const s = await w.live(f, as(inv));
   await until(() => s.last()?.acknowledgedLevel === 0);
   expect((await call(path + '/' + inv.id, owner, 'DELETE')).status).toBe(204);
-  expect((await call(f.device, inv.token)).status).toBe(401);
+  expect((await call(f.device, as(inv))).status).toBe(401);
   s.send({ type: 'hold', level: 3 });
   expect(await until(() => s.closed())).toBe(4403);
+});
+
+it('lets several people in with one public link that does not end, one at a time on the device', async () => {
+  const f = await fixture();
+  const inv = await json(f.device + '/invitations', owner, 'POST', { kind: 'guest', grant: { ...policy, cooldown: 0 } }, 201);
+  const [ana, leo] = [await w.live(f, as(inv, 'ana')), await w.live(f, as(inv, 'leo'))];
+  ana.send({ type: 'hold', level: 3 });
+  await until(() => leo.last()?.acknowledgedLevel === 3);
+  leo.send({ type: 'hold', level: 9 });
+  await until(() => leo.frames.some((frame) => frame.error === 'busy'));
+  await json(f.space + '/invitations/' + inv.id + '/grant', owner, 'PUT', { ...policy, expiresAt: new Date(Date.now() + 500).toISOString() });
+  await until(async () => (await call(f.device, as(inv))).status === 401);
+  for (const s of [ana, leo]) {
+    s.send({ type: 'hold', level: 3 });
+    expect(await until(() => s.closed())).toBe(4403);
+  }
+  for (const wrong of ['cg_', 'cg_AAAA-AAAA-AAAA', inv.id, 'cg_' + inv.id.toLowerCase(), as(inv, '!')]) expect((await call('/me', wrong)).status).toBe(401);
+  const member = await json(f.device + '/invitations', owner, 'POST', { kind: 'member', grant: policy }, 201);
+  expect((await call('/me', as(member))).status).toBe(401);
 });
 
 it('gives a member link to the first person who accepts it, and to nobody else', async () => {
   const f = await fixture();
   await json(f.space + '/members/owner', owner, 'PATCH', { name: 'Ada' });
   const inv = await json(f.device + '/invitations', owner, 'POST', { kind: 'member', name: 'Vera', grant: policy }, 201);
-  expect(inv).toEqual({ id: inv.id, kind: 'member', name: 'Vera', grant: policy, devices: [f.id], token: inv.id });
+  expect(inv).toEqual({ id: inv.id, kind: 'member', name: 'Vera', grant: policy, devices: [f.id] });
+  expect(inv.id).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
   const preview = async () => (await mf.dispatchFetch(base + '/invitations/' + inv.id)).json();
-  expect(await preview()).toEqual({ ownerName: 'Ada', devices: ['Test'], grant: policy, used: false });
+  expect(await preview()).toEqual({ kind: 'member', ownerName: 'Ada', devices: ['Test'], grant: policy, used: false });
   const accept = '/invitations/' + inv.id + '/accept';
   expect(await json(accept, owner, 'POST', undefined, 409)).toEqual({ error: 'own_invitation' });
   const results = await Promise.all(['vera', 'leo'].map(async (id) => [id, (await call(accept, token(id), 'POST')).status]));
@@ -125,14 +144,15 @@ it('shows the owner the links still in use, changes what they allow and takes th
   await db.prepare('INSERT INTO invitations(id,spaceId,payload) VALUES (?,?,?)')
     .bind('old-' + f.id, f.space.split('/').pop(), JSON.stringify({ kind: 'guest', devices: [f.id], grant: { ...policy, expiresAt: '2020-01-01T00:00:00Z' } })).run();
   expect(await json(path)).toEqual([fixed, guest]);
-  expect((await call(path, guest.token)).status).toBe(404);
+  expect((await call(path, as(guest))).status).toBe(404);
   expect((await call(path, member)).status).toBe(404);
 
   const grantOf = (inv) => f.space + '/invitations/' + inv.id + '/grant';
   const wider = { ...policy, sound: true, expiresAt };
   await json(grantOf(guest), owner, 'PUT', wider);
-  expect((await json(f.device, guest.token)).grant).toEqual(wider);
-  expect(await json(grantOf(guest), owner, 'PUT', policy, 400)).toEqual({ error: 'fixed_expiry' });
+  expect((await json(f.device, as(guest))).grant).toEqual(wider);
+  await json(grantOf(guest), owner, 'PUT', policy);
+  expect((await json(f.device, as(guest))).grant).toEqual(policy);
   expect((await call(grantOf(guest), member, 'PUT', wider)).status).toBe(404);
   expect((await call((await fixture()).space + '/invitations/' + guest.id + '/grant', owner, 'PUT', wider)).status).toBe(404);
   await json(grantOf(fixed), owner, 'PUT', { ...policy, maxIntensity: 5 });
@@ -140,7 +160,7 @@ it('shows the owner the links still in use, changes what they allow and takes th
   expect((await call(f.space + '/invitations/' + fixed.id, owner, 'DELETE')).status).toBe(204);
   expect((await mf.dispatchFetch(base + '/invitations/' + fixed.id)).status).toBe(404);
   expect((await call('/invitations/' + fixed.id + '/accept', member, 'POST')).status).toBe(404);
-  expect((await mf.dispatchFetch(base + '/invitations/' + guest.id)).status).toBe(404);
+  expect(await (await mf.dispatchFetch(base + '/invitations/' + guest.id)).json()).toMatchObject({ kind: 'guest', devices: ['Test'] });
   expect((await call('/invitations/' + guest.id + '/accept', member, 'POST')).status).toBe(404);
   expect((await json(path)).map((i) => i.id)).toEqual([guest.id]);
 
@@ -215,13 +235,13 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
     (await call(f.device + '/invitations', owner, 'POST', { ...invite, devices: ['another'] })).status,
   ).toBe(400);
   const guest = await json(f.device + '/invitations', owner, 'POST', invite, 201);
-  expect(await json('/devices', guest.token)).toEqual([
+  expect(await json('/devices', as(guest))).toEqual([
     { ...entry, owner: false, grant: { ...grant, vibrate: false, sound: false, shock: false } },
   ]);
   expect(
     await json(
       f.device + '/commands',
-      guest.token,
+      as(guest),
       'POST',
       { mode: 'shock', durationMs: 500, intensity: 1 },
       403,

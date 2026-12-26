@@ -7,7 +7,7 @@ import { explain } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { ControlSession, type ControlState } from './control/session';
-import { Bienvenida, PasteLinkSheet } from './screens/Bienvenida';
+import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
 import { Conexiones } from './screens/Conexiones';
 import { Control } from './screens/Control';
 import { Gente, summary } from './screens/Gente';
@@ -21,7 +21,7 @@ import { ShellContext, StopFailed, Toast } from './ui/shell';
 const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones'] as const;
 type Page = (typeof PAGES)[number];
 
-/** Pages live in the hash so a static host never needs to know them, and /g/<token> keeps its path. */
+/** Pages live in the hash so a static host never needs to know them, and /g/<code> keeps its path. */
 function pageInHash(): Page | undefined {
   const name = location.hash.replace(/^#\/?/, '').toLowerCase();
   return PAGES.find((p) => p.toLowerCase() === name);
@@ -202,7 +202,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             }}
           />
         ) : firstTime ? (
-          <Bienvenida onSetup={() => setDraft({})} />
+          <Bienvenida onAdd={() => setDraft({})} />
         ) : !device || !session || !live ? (
           <Entry title="Nada que tocar" text="Esta invitación ya no tiene ningún aparato." retry={() => void load()} />
         ) : page === 'Control' ? (
@@ -264,7 +264,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           </div>
         </Sheet>
       )}
-      {sheet === 'invited' && <PasteLinkSheet onClose={() => setSheet(null)} />}
+      {sheet === 'invited' && <CodeSheet onClose={() => setSheet(null)} />}
       {sheet === 'account' && (
         <Sheet title={auth.kind === 'clerk' ? 'Tu cuenta' : auth.kind === 'guest' ? 'Tu invitación' : 'Demostración'} onClose={() => setSheet(null)}>
           <p>
@@ -352,6 +352,12 @@ export function SignIn({ auth, invitation }: { auth: Auth; invitation?: Invitati
         </>
       )}
       <div ref={el} />
+      {!invitation && (
+        <details class="by-hand">
+          <summary>Tengo un código de invitación</summary>
+          <CodeForm />
+        </details>
+      )}
       <p class="sub">
         ¿Solo quieres mirar? <a href="/?demo">Abre la demostración</a>.
       </p>
