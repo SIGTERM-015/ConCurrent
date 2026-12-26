@@ -59,6 +59,15 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+      # Maven Central answers 429 to busy runners, and Gradle does not try again after that.
+      - name: Download Android for the unit tests
+        working-directory: apps/android
+        run: |
+          for pause in 20 60 120 0; do
+            ./gradlew robolectricJars && exit 0
+            sleep "$pause"
+          done
+          exit 1
       - name: Lint, unit test and assemble APK
         working-directory: apps/android
         run: ./gradlew lint test assembleDebug assembleRelease
