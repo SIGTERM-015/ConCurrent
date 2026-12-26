@@ -21,7 +21,7 @@ A grant describes what one person may do with one device. Every output mode star
 
 Every command from the web app, REST API, MCP server, mini-games or inbound webhooks goes through the same grant check and `DeviceSession` Durable Object. One actor drives a device at a time (the owner can take over). An emergency stop overtakes queued work and ends output for every actor on the device.
 
-Linked devices receive chains of short, non-overlapping pulses (1000 ms for PiShock, 1200 ms for OpenShock). Because PiShock's HTTP API has no documented stop operation, PiShock output is bounded by sending ~1 second pulses and stopping renewal on release, heartbeat loss or stop. See [Architecture](../architecture/) for details.
+Linked devices receive chains of short pulses (1000 ms for PiShock, 1200 ms for OpenShock). Because PiShock's HTTP API has no documented stop operation, PiShock output is bounded by sending ~1 second pulses and stopping renewal on release, heartbeat loss or stop. See [Architecture](../architecture/) for details.
 
 ## Nightly and stable
 
