@@ -32,12 +32,49 @@ const buzz = (p: Haptic) => navigator.vibrate?.(p);
 /** Everything about a device that changes what its control may do. */
 const accessKey = ({ online: _, paused: __, ...rest }: Device) => JSON.stringify(rest);
 
+const CHOSEN_KEY = 'concurrent-aparatos';
+function savedChoice(): string[] {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(CHOSEN_KEY) ?? '[]');
+    return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keeps a session linked while the page is in use. */
+function attach(session: ControlSession, onState: (state: ControlState) => void) {
+  const off = session.subscribe(onState);
+  session.connect();
+  const release = () => session.release();
+  const visibility = () => (document.hidden ? session.release() : session.wake());
+  const wake = () => session.wake();
+  const lose = () => session.lose();
+  // Every way of leaving, hiding or turning the screen lifts the finger.
+  const leaving = ['blur', 'pagehide', 'hashchange', 'resize', 'orientationchange'] as const;
+  for (const event of leaving) addEventListener(event, release);
+  document.addEventListener('visibilitychange', visibility);
+  addEventListener('pageshow', wake);
+  addEventListener('online', wake);
+  addEventListener('offline', lose);
+  return () => {
+    for (const event of leaving) removeEventListener(event, release);
+    document.removeEventListener('visibilitychange', visibility);
+    removeEventListener('pageshow', wake);
+    removeEventListener('online', wake);
+    removeEventListener('offline', lose);
+    off();
+    session.close();
+  };
+}
+
 /** `joined` is the device of an invitation that was just accepted: the first thing to show. */
 export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?: string }) {
   const [asked, setAsked] = useState<Page>(() => pageInHash() ?? 'Control');
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  /** The devices in use. The first leads and the screens are about it, the others go along with the print. */
+  const [chosen, setChosen] = useState<string[]>(savedChoice);
   const [userId, setUserId] = useState<string | null>(null);
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
@@ -58,7 +95,11 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       setUserId(me.actor.kind === 'member' ? me.actor.id : null);
       if (me.actor.kind === 'member' && devices === null && !joined) setDraftState(draftStore.read(me.actor.id));
       setDevices(list);
-      setDeviceId((id) => [select, id].find((x) => list.some((d) => d.id === x)) ?? list[0]?.id ?? null);
+      setChosen((ids) => {
+        const here = ids.filter((id) => list.some((d) => d.id === id));
+        if (select && !here.includes(select) && list.some((d) => d.id === select)) return [select];
+        return here.length ? here : list.slice(0, 1).map((d) => d.id);
+      });
       return true;
     } catch (error) {
       // A bad moment on the network must not take the control away. Lost access must.
@@ -75,37 +116,38 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     if (userId) draftStore.write(userId, next);
   };
 
-  const device = devices?.find((d) => d.id === deviceId) ?? null;
+  const choose = (ids: string[]) => {
+    setChosen(ids);
+    try {
+      localStorage.setItem(CHOSEN_KEY, JSON.stringify(ids));
+    } catch {
+      /* It lasts as long as the page. */
+    }
+  };
+
+  const [device = null, ...along] = chosen.flatMap((id) => devices?.find((d) => d.id === id) ?? []);
   const key = device && accessKey(device);
   const session = useMemo(
     () => (device ? new ControlSession(api, device, buzz, () => void reload.current()) : null),
     [api, key],
   );
+  const others = useMemo(
+    () => along.map((d) => new ControlSession(api, d, () => {}, () => void reload.current())),
+    [api, along.map(accessKey).join()],
+  );
+  const [, redraw] = useState(0);
+  useEffect(() => (session ? attach(session, setLive) : setLive(null)), [session]);
   useEffect(() => {
-    if (!session) return setLive(null);
-    const off = session.subscribe(setLive);
-    session.connect();
-    const release = () => session.release();
-    const visibility = () => (document.hidden ? session.release() : session.wake());
-    const wake = () => session.wake();
-    const lose = () => session.lose();
-    // Every way of leaving, hiding or turning the screen lifts the finger.
-    const leaving = ['blur', 'pagehide', 'hashchange', 'resize', 'orientationchange'] as const;
-    for (const event of leaving) addEventListener(event, release);
-    document.addEventListener('visibilitychange', visibility);
-    addEventListener('pageshow', wake);
-    addEventListener('online', wake);
-    addEventListener('offline', lose);
+    const ends = others.map((other) => attach(other, () => redraw((n) => n + 1)));
+    session?.lead(others);
     return () => {
-      for (const event of leaving) removeEventListener(event, release);
-      document.removeEventListener('visibilitychange', visibility);
-      removeEventListener('pageshow', wake);
-      removeEventListener('online', wake);
-      removeEventListener('offline', lose);
-      off();
-      session.close();
+      session?.lead([]);
+      for (const end of ends) end();
     };
-  }, [session]);
+  }, [session, others]);
+  /** The one whose stop needs a word, if any. */
+  const unstopped = others.find(({ state }) => state.stop !== 'idle' || state.stopUnconfirmed);
+  const troubled = live && (live.stop !== 'idle' || live.stopUnconfirmed) ? session : (unstopped ?? session);
 
   useEffect(() => {
     const on = () => {
@@ -140,7 +182,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
 
   return (
-    <ShellContext.Provider value={{ live: session && live, stop: () => void session?.stop(), toast, message }}>
+    <ShellContext.Provider value={{ live: troubled === session ? session && live : troubled!.state, about: others.length ? troubled?.device.name : undefined, stop: () => void troubled?.stop(), toast, message }}>
       <a class="skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
         Ir al contenido
       </a>
@@ -224,7 +266,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             state={live}
             online={device.online}
             devices={devices}
-            onDevice={setDeviceId}
+            others={others}
+            onChoose={choose}
             onLink={() => setSheet('link')}
             onCheck={() => void load()}
           />

@@ -6,6 +6,8 @@ import type { ControlState } from '../control/session';
 export type Shell = {
   /** Null when there is no device. */
   live: ControlState | null;
+  /** The device `live` is about, when there are several. */
+  about?: string;
   stop: () => void;
   toast: (text: string) => void;
   message: string;
@@ -15,7 +17,7 @@ export const useShell = () => useContext(ShellContext);
 
 /** Lifting the finger is what stops. This only shows up when a stop failed, until one is confirmed. */
 export function StopFailed() {
-  const { live, stop } = useShell();
+  const { live, stop, about } = useShell();
   if (!live || (live.stop === 'idle' && !live.stopUnconfirmed)) return null;
   if (live.stop === 'done')
     return (
@@ -27,7 +29,7 @@ export function StopFailed() {
   return (
     <div class="stop-failed" role="alert">
       <p>
-        <strong>No he podido confirmar la parada.</strong> Si sigue, apaga o quita el aparato.
+        <strong>No he podido confirmar la parada{about && ` de ${about}`}.</strong> Si sigue, apaga o quita el aparato.
         {live.stopReason && <span> {live.stopReason}</span>}
       </p>
       <button onClick={stop} aria-disabled={sending}>

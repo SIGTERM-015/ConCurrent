@@ -78,6 +78,18 @@ p.device { margin: 0; }
 .device select { appearance: none; background: transparent; border: 0; min-height: 44px; padding: 0 22px 0 0; margin-right: -22px; color: var(--muted); cursor: pointer; text-overflow: ellipsis; max-width: calc(100vw - 80px); }
 .device select:disabled { cursor: default; opacity: 1; }
 .device svg:last-child { pointer-events: none; }
+.devices { display: flex; gap: 16px; max-width: 100%; }
+.devices label { min-width: 0; }
+.devices label select { max-width: 48vw; }
+.along { flex: 0 1 auto; min-width: 0; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.along:disabled { opacity: 1; }
+.along.trouble { color: var(--accent); }
+.together { display: flex; align-items: center; gap: 12px; min-height: 60px; border-bottom: 1px solid var(--hair); }
+.together span { flex: 1; min-width: 0; }
+.together b { display: block; font: 21px/1.2 var(--serif); letter-spacing: -0.03em; overflow: hidden; text-overflow: ellipsis; }
+.together small { display: block; color: var(--muted); font-size: 13px; }
+.together small.trouble { color: var(--accent); }
+.together input { width: 24px; height: 24px; accent-color: var(--ink); margin: 0 10px; }
 .modes { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 4px; }
 .mode-pill { min-height: 44px; padding: 0 15px; border-radius: 22px; border: 1px solid var(--hair); font-size: 13px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; gap: 7px; background: transparent; }
 .mode-pill.active { background: var(--ink); border-color: var(--ink); color: var(--paper); }

@@ -6,6 +6,7 @@ import { draw, heightAt, levelForRing, MAX_TAP_MS, MIN_TAP_MS, player, RHYTHMS, 
 import { useHold } from '../control/useHold';
 import { clockTime, modeLabel, pad, rhythmLabel, secondsText, touchLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
+import { Juntos, troubleOf } from './Juntos';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
 
 type Props = {
@@ -13,7 +14,10 @@ type Props = {
   state: ControlState;
   online: boolean | null;
   devices: Device[];
-  onDevice: (id: string) => void;
+  /** The ones that go along with this one. */
+  others: readonly ControlSession[];
+  /** The devices to use from now on, the one that leads first. */
+  onChoose: (ids: string[]) => void;
   onLink: () => void;
   onCheck: () => void;
 };
@@ -80,9 +84,10 @@ function savedHow(cap: number): How {
   return { ...first, high, low: Math.min(first.low, high) };
 }
 
-export function Control({ session, state, online, devices, onDevice, onLink, onCheck }: Props) {
+export function Control({ session, state, online, devices, others, onChoose, onLink, onCheck }: Props) {
   const { device } = session;
   const [how, setHow] = useState(() => savedHow(device.cap));
+  const [choosing, setChoosing] = useState(false);
   const tune = (change: Partial<How>) => {
     const next = { ...how, ...change };
     setHow(next);
@@ -105,6 +110,11 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
   /** At rest these ways have no single level to show. */
   const ranged = !state.holding && !frozen && (how.touch === 'azar' || how.touch === 'ritmo');
   const [caption, hint] = captionOf(state, device, online, how);
+  const names = others.map((o) => o.device.name);
+  const troubles = others.flatMap((o) => {
+    const trouble = troubleOf(o, devices.find((d) => d.id === o.device.id)?.online ?? null, state.mode);
+    return trouble ? [`${o.device.name}: ${trouble}`] : [];
+  });
 
   return (
     <section
@@ -140,18 +150,23 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
           </button>
         </div>
         {devices.length > 1 ? (
-          <label class="device">
-            <Icon name="band" class="small" />
-            <span class="visually-hidden">Aparato</span>
-            <select value={device.id} onChange={(e) => onDevice(e.currentTarget.value)} disabled={state.holding}>
-              {devices.map((d) => (
-                <option value={d.id} key={d.id}>
-                  {d.owner ? `${d.name} (tuyo)` : d.ownerName ? `${d.name} de ${d.ownerName}` : d.name}
-                </option>
-              ))}
-            </select>
-            <Icon name="chevron" class="small" />
-          </label>
+          <div class="devices">
+            <label class="device">
+              <Icon name="band" class="small" />
+              <span class="visually-hidden">Aparato</span>
+              <select value={device.id} onChange={(e) => onChoose([e.currentTarget.value])} disabled={state.holding}>
+                {devices.map((d) => (
+                  <option value={d.id} key={d.id}>
+                    {d.owner ? `${d.name} (tuyo)` : d.ownerName ? `${d.name} de ${d.ownerName}` : d.name}
+                  </option>
+                ))}
+              </select>
+              <Icon name="chevron" class="small" />
+            </label>
+            <button class={'device along' + (troubles.length ? ' trouble' : '')} disabled={state.holding} onClick={() => setChoosing(true)}>
+              {names.length === 0 ? '+ Otro a la vez' : names.length === 1 ? `y ${names[0]}` : `y ${names.length} más`}
+            </button>
+          </div>
         ) : (
           !device.owner && (
             <p class="device">
@@ -214,7 +229,7 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
         <Print session={session} state={state} how={how} tune={tune} />
         <div class="caption" role={state.notice ? 'alert' : undefined}>
           <strong>{caption}</strong>
-          <span>{hint}</span>
+          <span>{(!state.notice && troubles[0]) || hint}</span>
         </div>
         {off ? (
           <button class="plain spaced" onClick={onCheck}>
@@ -247,6 +262,16 @@ export function Control({ session, state, online, devices, onDevice, onLink, onC
           )
         )}
       </div>
+      {choosing && (
+        <Juntos
+          device={device}
+          devices={devices}
+          others={others}
+          mode={state.mode}
+          onChoose={(ids) => onChoose([device.id, ...ids])}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </section>
   );
 }
