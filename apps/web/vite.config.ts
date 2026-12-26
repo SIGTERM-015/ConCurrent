@@ -1,8 +1,45 @@
-import { defineConfig } from 'vite';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { defineConfig, type Plugin } from 'vite';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url));
+
+/** Writes /sw.js with the files of this build and a name that changes whenever any of them does. */
+function serviceWorker(): Plugin {
+  return {
+    name: 'service-worker',
+    apply: 'build',
+    generateBundle: {
+      order: 'post',
+      handler(_, bundle) {
+        const icons = readdirSync(new URL('public', import.meta.url));
+        const source = read('src/sw.js').toString();
+        const hash = createHash('sha256').update(source);
+        for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source);
+        for (const icon of icons) hash.update(read('public/' + icon));
+        const built = Object.keys(bundle).filter((name) => name !== 'index.html');
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sw.js',
+          source: source
+            .replace('__BUILD__', hash.digest('hex').slice(0, 12))
+            .replace('__FILES__', JSON.stringify(['/', ...[...built, ...icons].map((name) => '/' + name)])),
+        });
+      },
+    },
+  };
+}
 
 // Preact needs no plugin: the automatic JSX runtime is enough, and hooks need no refresh transform.
 export default defineConfig({
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   build: { outDir: 'dist', target: 'es2022' },
-  server: { proxy: { '/api': { target: 'http://localhost:8787', ws: true } } },
+  plugins: [serviceWorker()],
+  server: {
+    // `cf dev` takes Vite's default port, 5173. Point WORKER_URL at any other Worker.
+    port: 5174,
+    proxy: Object.fromEntries(
+      ['/api', '/config'].map((path) => [path, { target: process.env.WORKER_URL ?? 'http://localhost:5173', ws: true, changeOrigin: true }]),
+    ),
+  },
 });
