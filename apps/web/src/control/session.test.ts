@@ -64,6 +64,7 @@ function setup({ owner = false } = {}) {
     owner,
     ownerName: 'Inés',
     linked: true,
+    paused: false,
     online: null,
     grant,
   });

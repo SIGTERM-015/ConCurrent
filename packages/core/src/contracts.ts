@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DeviceSchema, GrantSchema, SpaceSchema } from './domain.ts';
+import { DeviceSchema, GrantSchema, InvitationSchema, SpaceSchema } from './domain.ts';
 
 // The HTTP and WebSocket shapes the Worker sends and the web client reads. Both import them from here.
 
@@ -25,6 +25,8 @@ export const DeviceViewSchema = DeviceSchema.extend({
   ownerName: z.string().nullable(),
   /** False when no provider account is linked and output goes to the simulator. */
   linked: z.boolean(),
+  /** The owner has paused everyone else. For them it also shows as `grant.paused`. */
+  paused: z.boolean(),
   online: z.boolean().nullable(),
 });
 
@@ -36,10 +38,10 @@ export const DeviceMemberViewSchema = z.object({
   grant: GrantSchema.nullable(),
 });
 
-/** An invitation that can still be used. Its id is the code people share, the link is `/g/<id>`, and a guest's bearer token is `cg_<id>`. */
+/** An invitation that can still be used. Its id is the code people share, the link is `/g/<id>`, and the bearer token of a guest or a program is `cg_<id>`. */
 export const InvitationViewSchema = z.object({
   id: z.string().min(1),
-  kind: z.enum(['member', 'guest']),
+  kind: InvitationSchema.shape.kind,
   name: z.string().nullable(),
   grant: GrantSchema,
   devices: z.array(z.string()),
@@ -111,7 +113,12 @@ export const StateFrameSchema = z.object({
 /** Error body of every route, and pushed on the socket. `detail` is safe to show and never holds credentials. */
 export const ErrorBodySchema = z.object({ error: z.string(), detail: z.string().optional() });
 export const ErrorFrameSchema = ErrorBodySchema.extend({ type: z.literal('error') });
-export const LiveFrameSchema = z.discriminatedUnion('type', [StateFrameSchema, ErrorFrameSchema]);
+export const LiveFrameSchema = z.discriminatedUnion('type', [
+  StateFrameSchema,
+  ErrorFrameSchema,
+  /** What someone may do here has changed. Read the device again. */
+  z.object({ type: z.literal('access') }),
+]);
 
 /** Optional fixed one-shot bound to a per-device key. */
 export const DeviceKeyShotSchema = z.strictObject({

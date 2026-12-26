@@ -1,6 +1,6 @@
 // Pure mini-game logic: Ruleta rusa (six chambers, one live) and Adivina la intensidad (scored by distance).
 // Both games respect the player's grant and send real commands through ApiClient.
-import type { Command, StateFrame } from '@concurrent/core';
+import { longestMs, type Command, type StateFrame } from '@concurrent/core';
 import { allowedModes, type ApiClient, type Device, type Mode } from '../api/client';
 import { clampLevel } from '../control/gesture';
 
@@ -23,7 +23,7 @@ export function boundIntensity(level: number, device: Device): number {
 
 /** Bound a requested game duration (ms) by the device's grant (or up to 15s for owner). */
 export function boundDurationMs(durationMs: number, device: Device): number {
-  const maxMs = device.owner ? 15_000 : Math.floor(device.grant.maxDuration * 1000);
+  const maxMs = device.owner ? 15_000 : Math.min(15_000, longestMs(device.grant));
   const clamped = Math.min(Math.max(Math.round(durationMs), 300), maxMs);
   return Math.max(0, clamped);
 }

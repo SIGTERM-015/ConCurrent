@@ -28,7 +28,7 @@ const OWNER_GRANT: Grant = {
   sound: true,
   shock: true,
   maxIntensity: 100,
-  maxDuration: 86_400,
+  maxDuration: null,
   cooldown: 0,
   games: true,
   webhooks: true,
@@ -70,6 +70,7 @@ export class DemoClient implements ApiClient {
       owner: false,
       ownerName: 'Inés',
       linked: false,
+      paused: false,
       online: null,
       grant: grant({ sound: true, maxIntensity: 60, games: true }),
     },
@@ -81,6 +82,7 @@ export class DemoClient implements ApiClient {
       owner: true,
       ownerName: 'Tú',
       linked: false,
+      paused: false,
       online: null,
       grant: OWNER_GRANT,
     },
@@ -125,10 +127,14 @@ export class DemoClient implements ApiClient {
     return toDevice(this.view(deviceId));
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
-    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: 'Tú', linked: false, online: null, grant: OWNER_GRANT };
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: 'Tú', linked: false, paused: false, online: null, grant: OWNER_GRANT };
     this.views.push(view);
     this.people.set(view.id, [{ userId: ME, name: 'Tú', kind: 'owner', grant: OWNER_GRANT }]);
     return toDevice(view);
+  }
+  async pauseDevice(deviceId: string, paused: boolean) {
+    this.view(deviceId).paused = paused;
+    return this.device(deviceId);
   }
   async deleteDevice(deviceId: string) {
     this.views = this.views.filter((d) => d.id !== deviceId);

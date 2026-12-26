@@ -1,3 +1,4 @@
+import { longestMs } from '@concurrent/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
@@ -117,7 +118,7 @@ function Ruleta({
 }) {
   const initialMode = defaultMode(device) ?? modes[0]!;
   const maxIntensity = device.owner ? 100 : device.grant.maxIntensity;
-  const maxDurationSec = Math.max(1, Math.min(15, Math.floor(device.owner ? 15 : device.grant.maxDuration)));
+  const maxDurationSec = Math.max(1, Math.min(15, Math.floor(device.owner ? 15 : longestMs(device.grant) / 1000)));
 
   const { toast } = useShell();
   const sent = useStopOnLeave(api, device);

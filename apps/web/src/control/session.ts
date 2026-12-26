@@ -148,6 +148,7 @@ export class ControlSession {
   private onFrame(frame: LiveFrame) {
     clearTimeout(this.watchdog);
     if (this._state.holding) this.watch(STALE_MS);
+    if (frame.type === 'access') return this.onAccessChange();
     if (frame.type === 'error') return this.onError(frame.error, frame.detail);
     if (this._state.link !== 'up') {
       this.upAt = Date.now();
@@ -242,7 +243,7 @@ export class ControlSession {
   /** Begin a hold, at the level on screen unless told otherwise. False when it cannot be held or something already holds it. */
   press(grip: Grip, from = this.target): boolean {
     const { link, mode } = this._state;
-    if (link !== 'up' || this.grip !== null || mode === null) return false;
+    if (link !== 'up' || this.grip !== null || mode === null || this.device.grant.paused) return false;
     this.grip = grip;
     const level = clampLevel(from, this.device.cap);
     this.set({ holding: true, level, atCap: this.walled(level), notice: null });

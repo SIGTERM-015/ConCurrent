@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import {
   DeviceKeyInputSchema,
   DeviceKeyShotSchema,
+  longestMs,
   type Command,
   type DeviceKeyCreated,
   type DeviceKeyShot,
@@ -54,7 +55,7 @@ function canCreateShot(grant: Grant, owner: boolean, shot: DeviceKeyShot): strin
   if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) return 'expired';
   if (!grant[shot.mode] || grant.maxIntensity === 0) return 'mode_denied';
   if (shot.intensity > grant.maxIntensity) return 'intensity_exceeded';
-  if (shot.durationMs > Math.floor(grant.maxDuration * 1000)) return 'duration_exceeded';
+  if (shot.durationMs > longestMs(grant)) return 'duration_exceeded';
   return null;
 }
 

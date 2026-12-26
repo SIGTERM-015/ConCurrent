@@ -34,6 +34,7 @@ function statusLine(state: ControlState, device: Device) {
   if (state.link === 'connecting') return 'Conectando…';
   if (state.holding) return state.atCap ? 'En contacto · Tope' : state.level === 0 ? 'Pausa' : 'En contacto';
   if (state.acknowledged > 0) return `En marcha ahora · ${state.acknowledged} %`;
+  if (device.grant.paused) return 'En pausa';
   if (state.mode === null) return device.grant.shock ? 'Elige un modo' : 'Solo mirar';
   return 'En reposo';
 }
@@ -47,6 +48,7 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
       state.atCap ? capName(device) : electro ? 'Descargando' : modeLabel[state.mode!],
       how.touch === 'ritmo' ? 'Toca otra vez para parar.' : how.touch === 'toque' || how.touch === 'azar' ? '' : 'Suelta para parar.',
     ];
+  if (device.grant.paused) return ['En pausa', `${device.ownerName ?? 'Quien te invitó'} lo ha pausado. Podrás seguir cuando lo reanude.`];
   if (state.notice) return ['No se envía nada', state.notice];
   if (state.mode === null)
     return device.grant.shock
@@ -341,7 +343,7 @@ function Print({ session, state, how, tune }: { session: ControlSession; state: 
         class="touch"
         aria-label={`Huella. ${touchLabel[how.touch]}${state.simulated ? ', con el simulador' : ''}. Con teclado, usa espacio y las flechas arriba y abajo.`}
         aria-pressed={state.holding}
-        aria-disabled={state.link !== 'up' || state.mode === null}
+        aria-disabled={state.link !== 'up' || state.mode === null || device.grant.paused}
         onPointerDown={(e) => {
           place(e);
           e.preventDefault();
@@ -450,7 +452,7 @@ function Stepper({ session, state, how }: { session: ControlSession; state: Cont
   const settings = useRef(how);
   settings.current = how;
   const hold = useHold(session, (grip) => begin(session, settings, grip));
-  const up = state.link === 'up' && state.mode !== null;
+  const up = state.link === 'up' && state.mode !== null && !device.grant.paused;
   return (
     <div class="stepper" role="group" aria-label="Control sin gesto">
       <button class="step" aria-label="Bajar un nivel" onClick={() => session.step(-1)} disabled={!up || state.level <= 0}>

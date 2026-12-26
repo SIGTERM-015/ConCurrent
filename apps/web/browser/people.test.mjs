@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PHONE, w, open, shot, linked, until, holds, fingers, centre } from './harness.mjs';
+import { PHONE, w, open, shot, linked, until, holds, holding, fingers, centre } from './harness.mjs';
 
 const VERA = { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 55, maxDuration: 12, cooldown: 3, schedule: [{ day: 5, start: '19:00', end: '22:30' }], games: true, webhooks: false };
 
@@ -179,4 +179,69 @@ it('a member sees no owner pages', async () => {
   await page.locator('.nav button', { hasText: 'Conexiones' }).tap();
   await page.getByText('Todavía no tienes ninguno propio.').waitFor();
   expect(await page.getByRole('button', { name: /Eliminar|Desvincular/ }).count()).toBe(0);
+});
+
+it('pauses everyone in one tap, and they see it at once', async () => {
+  const { space, device } = w.seed();
+  w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: VERA } });
+  const page = await open(PHONE, { path: '/#/gente' });
+  const vera = await open(PHONE, { user: 'vera' });
+  await linked(vera);
+  const { touch } = await holding(vera);
+  await page.getByRole('button', { name: 'Pausar a todos' }).tap();
+  await page.getByText('Solo tú puedes usar Collar.').waitFor();
+  await shot(page, 'pausa-gente-phone');
+  await vera.getByText('Ada lo ha pausado.').waitFor();
+  await touch.up(1);
+  await shot(vera, 'pausa-invitada-phone');
+  const before = holds().length;
+  await touch.down(1, await centre(vera.locator('.touch')));
+  await vera.waitForTimeout(500);
+  await touch.up(1);
+  expect(holds()).toHaveLength(before);
+  await page.getByRole('button', { name: 'Reanudar' }).tap();
+  await vera.getByText('Mantén la huella').waitFor();
+  expect(w.members.find((m) => m.userId === 'vera').grants[device.id]).toEqual(VERA);
+  await page.getByRole('button', { name: /^Vera/ }).tap();
+  await shot(page, 'pausa-vera-phone');
+  await page.getByRole('button', { name: 'Pausar', exact: true }).tap();
+  await vera.getByText('Ada lo ha pausado.').waitFor();
+  expect(w.members.find((m) => m.userId === 'vera').grants[device.id]).toEqual({ ...VERA, paused: true });
+});
+
+it('makes a key for an assistant, with its address', async () => {
+  w.seed();
+  const page = await open(PHONE, { path: '/#/gente' });
+  await page.getByRole('button', { name: '+ Invitar' }).tap();
+  await page.getByRole('button', { name: 'Una IA' }).tap();
+  await page.getByLabel('Vibración').check();
+  await shot(page, 'clave-nueva-phone');
+  await page.getByRole('button', { name: 'Crear clave' }).tap();
+  expect(await page.getByLabel('Dirección', { exact: true }).inputValue()).toBe(w.origin + '/mcp');
+  expect(await page.getByLabel('Clave', { exact: true }).inputValue()).toBe('cg_' + [...w.invitations.keys()][0]);
+  await shot(page, 'clave-lista-phone');
+  await page.getByRole('button', { name: 'Cerrar' }).tap();
+  await page.getByText('Vibración, hasta 20 % · Para un programa').waitFor();
+});
+
+it('gives everything without limits in one tap, and comes back to what was set by hand', async () => {
+  w.seed();
+  const page = await open(PHONE, { path: '/#/gente' });
+  await page.getByRole('button', { name: '+ Invitar' }).tap();
+  await page.getByRole('button', { name: 'Enlace público' }).tap();
+  await page.getByLabel('Sonido').check();
+  await page.getByLabel('Seguido, como mucho').selectOption('Sin límite');
+  await shot(page, 'permisos-a-medida-phone');
+  await page.getByRole('button', { name: 'Sin límites' }).tap();
+  await page.getByText('Todo, sin límites.').waitFor();
+  await shot(page, 'permisos-sin-limites-phone');
+  await page.getByRole('button', { name: 'A medida' }).tap();
+  await page.getByText('Sonido, hasta 20 %.').waitFor();
+  await page.getByRole('button', { name: 'Sin límites' }).tap();
+  await page.getByRole('button', { name: 'Crear enlace' }).tap();
+  const url = await page.getByLabel('Enlace de invitación').inputValue();
+  expect([...w.invitations.values()][0].grant).toEqual({ view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: null, cooldown: 0, games: true, webhooks: false });
+  const guest = await open(PHONE, { user: null, path: new URL(url).pathname });
+  await linked(guest);
+  expect(await guest.locator('.mode-pill').allInnerTexts()).toEqual(['Vibración', 'Sonido', 'Electro']);
 });

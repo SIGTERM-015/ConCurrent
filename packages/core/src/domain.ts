@@ -17,12 +17,15 @@ export const GrantSchema = z.strictObject({
   sound: z.boolean(),
   shock: z.boolean(),
   maxIntensity: z.int().min(0).max(100),
-  maxDuration: z.number().nonnegative(),
+  /** Seconds without a break. Null is no limit, and 0 lets nothing through. */
+  maxDuration: z.number().nonnegative().nullable(),
   cooldown: z.number().nonnegative(),
   schedule: z.array(windowSchema).optional(),
   games: z.boolean(),
   webhooks: z.boolean(),
   expiresAt: z.iso.datetime({ offset: true }).optional(),
+  /** The owner can hold all of this back for a while without changing it. */
+  paused: z.boolean().optional(),
 });
 export const CommandSchema = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('stop') }),
@@ -42,10 +45,11 @@ export const SpaceSchema = z.strictObject({ id, name, ownerId: id });
 export const MemberSchema = z.strictObject({ spaceId: id, userId: id, name: name.nullable().optional() });
 /**
  * `member` is a link for one person, who keeps the access in their own account. `guest` is a public link: anyone who
- * has it gets in, without an account, for as long as it exists. `name` is what the owner calls the person or the link.
+ * has it gets in, without an account, for as long as it exists. `key` is for a program, which sends it as its token.
+ * `name` is what the owner calls the person, the link or the program.
  */
 export const InvitationSchema = z.strictObject({
-  kind: z.enum(['member', 'guest']),
+  kind: z.enum(['member', 'guest', 'key']),
   name: name.optional(),
   grant: GrantSchema.extend({
     vibrate: z.boolean().default(false),
@@ -108,6 +112,9 @@ export interface DriverDependencies {
   baseUrl?: string;
 }
 
+/** How long someone may keep an output going, in milliseconds. */
+export const longestMs = ({ maxDuration }: Pick<Grant, 'maxDuration'>) => (maxDuration === null ? Infinity : Math.floor(maxDuration * 1000));
+
 function inSchedule(schedule: NonNullable<Grant['schedule']>, now: number): boolean {
   const utc = new Date(now);
   const day = utc.getUTCDay();
@@ -135,6 +142,7 @@ export function checkCommand(
       allowed: true,
       clamped: { ...command, intensity: Math.min(100, command.intensity) },
     };
+  if (grant.paused) return { allowed: false, reason: 'paused' };
   if (!grant[command.mode] || grant.maxIntensity === 0) return { allowed: false, reason: 'mode_denied' };
   if (grant.expiresAt && now >= Date.parse(grant.expiresAt)) return { allowed: false, reason: 'expired' };
   if (grant.schedule && !inSchedule(grant.schedule, now))
@@ -146,7 +154,7 @@ export function checkCommand(
     clamped: {
       ...command,
       intensity: Math.min(grant.maxIntensity, command.intensity),
-      durationMs: Math.min(command.durationMs, Math.floor(grant.maxDuration * 1000)),
+      durationMs: Math.min(command.durationMs, longestMs(grant)),
     },
   };
 }

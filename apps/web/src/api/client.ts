@@ -67,6 +67,8 @@ export function defaultMode(device: Pick<DeviceView, 'grant' | 'owner'>): Mode |
 }
 
 export const linkOf = ({ id }: Pick<InvitationView, 'id'>) => `${location.origin}/g/${id}`;
+/** What a program sends as its bearer token. */
+export const keyOf = ({ id }: Pick<InvitationView, 'id'>) => `cg_${id}`;
 /** Everything about a new invitation but the device, which the route names. */
 export type InvitationInput = Omit<Invitation, 'devices'>;
 
@@ -88,6 +90,8 @@ export interface ApiClient {
   devices(): Promise<Device[]>;
   device(deviceId: string): Promise<Device>;
   createDevice(spaceId: string, input: { name: string; kind: DriverKind }): Promise<Device>;
+  /** Holds everyone but the owner back, or lets them on again. */
+  pauseDevice(deviceId: string, paused: boolean): Promise<Device>;
   deleteDevice(deviceId: string, force?: boolean): Promise<void>;
   linkDevice(deviceId: string, link: DeviceLink, force?: boolean): Promise<Device>;
   unlinkDevice(deviceId: string, force?: boolean): Promise<Device>;
@@ -204,6 +208,9 @@ export class HttpClient implements ApiClient {
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
     return toDevice(await this.read(DeviceViewSchema, 'POST', `/spaces/${enc(spaceId)}/devices`, input));
+  }
+  async pauseDevice(id: string, paused: boolean) {
+    return toDevice(await this.read(DeviceViewSchema, 'PATCH', `/devices/${enc(id)}`, { paused }));
   }
   async deleteDevice(id: string, force = false) {
     await this.request('DELETE', `/devices/${enc(id)}${forced(force)}`);

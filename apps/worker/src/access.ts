@@ -22,7 +22,7 @@ export const ownerGrant: Grant = {
   sound: true,
   shock: true,
   maxIntensity: 100,
-  maxDuration: 86_400,
+  maxDuration: null,
   cooldown: 0,
   games: true,
   webhooks: true,
@@ -48,22 +48,21 @@ export async function guestInvitation(db: D1Database, actor: Extract<Actor, { ki
   if (!row) return null;
   const invitation = InvitationSchema.parse(JSON.parse(row));
   const { expiresAt } = invitation.grant;
-  return invitation.kind === 'guest' && (!expiresAt || Date.parse(expiresAt) > Date.now()) ? invitation : null;
+  return invitation.kind !== 'member' && (!expiresAt || Date.parse(expiresAt) > Date.now()) ? invitation : null;
 }
 
 export async function access(db: D1Database, actor: Actor, device: string): Promise<Access | null> {
   if (actor.expires <= Date.now()) return null;
   const space = await db
-    .prepare('SELECT s.*, d.kind FROM spaces s JOIN devices d ON s.id=d.spaceId WHERE d.id=?')
+    .prepare('SELECT s.*, d.kind, d.paused FROM spaces s JOIN devices d ON s.id=d.spaceId WHERE d.id=?')
     .bind(device)
-    .first<Space & Pick<Device, 'kind'>>();
+    .first<Space & Pick<Device, 'kind'> & { paused: number }>();
   if (!space) return null;
+  const lent = (grant: Grant): Access => ({ kind: space.kind, spaceId: space.id, owner: false, grant: held(grant, space.paused) });
   if (actor.kind === 'guest') {
     if (actor.space !== space.id) return null;
     const invitation = await guestInvitation(db, actor);
-    return invitation?.devices.includes(device)
-      ? { kind: space.kind, spaceId: space.id, owner: false, grant: invitation.grant }
-      : null;
+    return invitation?.devices.includes(device) ? lent(invitation.grant) : null;
   }
   if (actor.kind === 'device_key') {
     if (actor.deviceId !== device) return null;
@@ -80,10 +79,10 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
     .prepare('SELECT policy FROM grants WHERE deviceId=? AND userId=?')
     .bind(device, actor.id)
     .first<string>('policy');
-  return policy
-    ? { kind: space.kind, spaceId: space.id, owner: false, grant: GrantSchema.parse(JSON.parse(policy)) }
-    : null;
+  return policy ? lent(GrantSchema.parse(JSON.parse(policy))) : null;
 }
+/** A grant as it stands while its device may be paused for everyone but the owner. */
+export const held = (grant: Grant, devicePaused: number): Grant => (devicePaused ? { ...grant, paused: true } : grant);
 export const sessionOf = (env: Env, device: string) => env.SESSIONS.get(env.SESSIONS.idFromName(device));
 
 export function canView<T extends Pick<Access, 'grant'>>(a: T | null): a is T {

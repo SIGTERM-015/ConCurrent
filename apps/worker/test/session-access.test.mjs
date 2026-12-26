@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { sleep, startWorker, token, until } from './worker.mjs';
 
 // These run the built Worker in its real runtime, with real timers and a provider that can be slow or refuse.
@@ -8,6 +8,8 @@ beforeAll(async () => {
 });
 afterAll(() => w?.dispose());
 beforeEach(() => w.provider.reset());
+// The stop of a test must not arrive in the next one.
+afterEach(() => until(() => [undefined, 'stop'].includes(w.provider.modes().at(-1))));
 
 const grant = {
   view: true,
@@ -121,4 +123,67 @@ it('someone allowed to send but not to watch can still stop', async () => {
   const jwt = await w.join(f, 'blind', { ...grant, view: false });
   await w.json(f.device + '/commands', jwt, 'POST', { mode: 'vibrate', intensity: 10, durationMs: 9000 });
   expect(await w.json(f.device + '/stop', jwt, 'POST')).toMatchObject({ acknowledgedLevel: 0 });
+});
+
+it('pauses everyone at once, keeps what they may do, and never the owner', async () => {
+  const f = await w.linked();
+  const jwt = await w.join(f, 'held', grant);
+  const [s, o] = [await w.live(f, jwt), await w.live(f)];
+  s.hold(20);
+  await until(() => outputs().length);
+  const asked = Date.now();
+  expect(await w.json(f.device, w.owner, 'PATCH', { paused: true })).toMatchObject({ name: 'Test', paused: true });
+  await until(() => s.errors().includes('paused'));
+  expect(stops()[0].at - asked).toBeLessThan(500);
+  s.lift();
+  await until(() => s.frames.some((frame) => frame.type === 'access'));
+  expect(s.closed()).toBeUndefined();
+  const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
+  expect(await w.json(f.device + '/commands', jwt, 'POST', shot, 403)).toEqual({ error: 'paused' });
+  expect((await w.json(f.device, jwt)).grant).toEqual({ ...grant, paused: true });
+  expect(await w.json(f.device + '/grants/held')).toEqual(grant);
+  await w.json(f.device + '/stop', jwt, 'POST');
+  await w.json(f.device + '/commands', w.owner, 'POST', shot);
+  await w.json(f.device, w.owner, 'PATCH', { paused: false });
+  await w.json(f.device + '/stop', w.owner, 'POST');
+  expect(await w.json(f.device + '/commands', jwt, 'POST', shot)).toMatchObject({ requestedLevel: 10 });
+  expect((await w.call(f.device, jwt, 'PATCH', { paused: true })).status).toBe(404);
+  expect((await w.call(f.device, w.owner, 'PATCH', {})).status).toBe(400);
+  for (const x of [s, o]) x.close();
+});
+
+it('pauses one person and leaves the others alone', async () => {
+  const f = await w.linked();
+  const [one, two] = [await w.join(f, 'one', grant), await w.join(f, 'other', grant)];
+  await w.json(f.device + '/grants/one', w.owner, 'PUT', { ...grant, paused: true });
+  const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
+  expect(await w.json(f.device + '/commands', one, 'POST', shot, 403)).toEqual({ error: 'paused' });
+  await w.json(f.device + '/commands', two, 'POST', shot);
+});
+
+it('cuts a public link that is taken back without waiting for the next pulse', async () => {
+  const f = await w.linked();
+  const { id } = await w.json(f.device + '/invitations', w.owner, 'POST', { kind: 'guest', grant }, 201);
+  const s = await w.live(f, 'cg_' + id + '_phone');
+  s.hold(20);
+  await until(() => outputs().length);
+  const asked = Date.now();
+  expect((await w.call(f.space + '/invitations/' + id, w.owner, 'DELETE')).status).toBe(204);
+  expect(await until(() => s.closed())).toBe(4403);
+  s.freeze();
+  expect(stops()[0].at - asked).toBeLessThan(500);
+});
+
+it('lets a hold go on when the grant has no time limit, and not at all when it is 0', async () => {
+  const f = await w.linked();
+  const jwt = await w.join(f, 'free', { ...grant, maxDuration: null });
+  const s = await w.live(f, jwt);
+  s.hold(20);
+  await until(() => outputs().length >= 4, 7000);
+  expect(stops()).toEqual([]);
+  s.lift();
+  await w.json(f.device + '/grants/free', w.owner, 'PUT', { ...grant, maxDuration: 0 });
+  const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
+  expect((await w.call(f.device + '/commands', jwt, 'POST', shot)).status).toBeGreaterThanOrEqual(400);
+  s.close();
 });

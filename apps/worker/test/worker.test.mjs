@@ -81,10 +81,13 @@ it('scopes guest tokens by device and enforces revocation on HTTP and open socke
   expect((await call(other.device, as(inv))).status).toBe(404);
   const s = await w.live(f, as(inv));
   await until(() => s.last()?.acknowledgedLevel === 0);
+  // The local runtime delivers a close late to a client that never said anything.
+  s.send({ type: 'release' });
+  await until(() => s.frames.length > 1);
   expect((await call(path + '/' + inv.id, owner, 'DELETE')).status).toBe(204);
   expect((await call(f.device, as(inv))).status).toBe(401);
-  s.send({ type: 'hold', level: 3 });
   expect(await until(() => s.closed())).toBe(4403);
+  expect(s.frames.at(-1)).toEqual({ type: 'access' });
 });
 
 it('lets several people in with one public link that does not end, one at a time on the device', async () => {
@@ -219,7 +222,7 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
     },
     spaces: [{ id: spaceId, name: 'Local', ownerId: 'owner' }],
   });
-  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null };
+  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, paused: false };
   expect(await json('/devices', jwt)).toEqual([{ ...entry, owner: false, grant: policy }]);
   expect((await json('/devices')).find((d) => d.id === f.id)).toMatchObject({ ...entry, owner: true });
   expect(await json(f.device + '/members')).toEqual([

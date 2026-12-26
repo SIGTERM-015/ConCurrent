@@ -30,7 +30,7 @@ function pageInHash(): Page | undefined {
 const buzz = (p: Haptic) => navigator.vibrate?.(p);
 
 /** Everything about a device that changes what its control may do. */
-const accessKey = ({ online: _, ...rest }: Device) => JSON.stringify(rest);
+const accessKey = ({ online: _, paused: __, ...rest }: Device) => JSON.stringify(rest);
 
 /** `joined` is the device of an invitation that was just accepted: the first thing to show. */
 export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?: string }) {
@@ -121,6 +121,15 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     location.hash = p === 'Control' ? '' : `/${p.toLowerCase()}`;
     scrollTo(0, 0);
   };
+  const pause = async (d: Device, paused: boolean) => {
+    try {
+      const next = await api.pauseDevice(d.id, paused);
+      setDevices((list) => list && list.map((x) => (x.id === next.id ? next : x)));
+      toast(paused ? 'Todos en pausa' : 'Pueden seguir');
+    } catch (error) {
+      toast(explain(error));
+    }
+  };
   const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
   // Only the owner manages people, and a guest has no account to connect anything with.
@@ -157,15 +166,19 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         </div>
       </header>
       <StopFailed />
-      {api.kind === 'demo' ? (
+      {api.kind === 'demo' && !(device?.owner && device.paused) ? (
         <p class="strip">
           <b>Demostración.</b> Nada de lo que toques llega a un aparato.
         </p>
+      ) : !device || setup || loadError ? null : device.owner && device.paused ? (
+        <p class="strip">
+          <span>
+            <b>En pausa.</b> Solo tú puedes usar {device.name}.
+          </span>
+          <button onClick={() => void pause(device, false)}>Reanudar</button>
+        </p>
       ) : (
-        device &&
-        live?.simulated &&
-        !setup &&
-        !loadError && (
+        live?.simulated && (
           <p class="strip">
             <span>
               <b>Simulador.</b> {device.name} no está vinculado: aquí no llega nada.
@@ -216,7 +229,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             onCheck={() => void load()}
           />
         ) : page === 'Gente' ? (
-          <Gente api={api} device={device} onChange={() => void load()} />
+          <Gente api={api} device={device} onPause={() => void pause(device, true)} onChange={() => void load()} />
         ) : page === 'Juegos' ? (
           <Juegos api={api} device={device} />
         ) : (
