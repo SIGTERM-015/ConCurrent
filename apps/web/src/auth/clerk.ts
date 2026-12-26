@@ -1,79 +1,89 @@
-// Clerk through its hosted browser bundle. Loading it from the instance's Frontend API keeps it out of
-// our bundle and our lockfile, and it is the version Clerk pairs with that instance.
-import type { Auth, Identity } from './index';
+// Clerk through its hosted browser bundles, as its JavaScript quickstart loads them. Since v6 the forms ship
+// apart from the SDK. Both come from the instance's own address, which pairs their versions.
+import type { Auth } from './index';
 
-type ClerkUser = { firstName: string | null; username: string | null; primaryEmailAddress?: { emailAddress: string } | null };
 type ClerkGlobal = {
-  load(options?: Record<string, unknown>): Promise<void>;
-  user: ClerkUser | null | undefined;
-  session: { getToken(): Promise<string | null> } | null | undefined;
-  mountSignIn(el: HTMLElement, props?: Record<string, unknown>): void;
+  load(options: { ui: { ClerkUI: unknown } }): Promise<void>;
+  isSignedIn: boolean;
+  user: { id: string } | null | undefined;
+  session: { getToken(options?: { skipCache?: boolean }): Promise<string | null> } | null | undefined;
+  mountSignIn(el: HTMLDivElement, props: Record<string, unknown>): void;
   signOut(): Promise<void>;
   addListener(fn: () => void): void;
 };
 declare global {
   interface Window {
     Clerk?: ClerkGlobal;
+    __internal_ClerkUICtor?: unknown;
   }
 }
 
 /** The Frontend API host is the base64 payload of the publishable key, ending in `$`. */
 export function frontendApi(publishableKey: string): string {
-  const m = /^pk_(test|live)_(.+)$/.exec(publishableKey);
-  if (!m) throw new Error('VITE_CLERK_PUBLISHABLE_KEY is not a Clerk publishable key');
-  const host = atob(m[2]!).replace(/\$$/, '');
-  if (!/^[a-z0-9.-]+$/i.test(host)) throw new Error('VITE_CLERK_PUBLISHABLE_KEY does not encode a host');
+  const payload = /^pk_(?:test|live)_(.+)$/.exec(publishableKey)?.[1];
+  if (!payload) throw new Error('Not a Clerk publishable key');
+  const host = atob(payload).replace(/\$$/, '');
+  if (!/^[a-z0-9.-]+$/i.test(host)) throw new Error('The Clerk publishable key does not encode a host');
   return host;
 }
 
-function loadScript(src: string, key: string) {
+function loadScript(src: string, publishableKey?: string) {
   return new Promise<void>((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = src;
-    s.async = true;
-    s.crossOrigin = 'anonymous';
-    s.dataset.clerkPublishableKey = key;
-    s.onload = () => resolve();
-    s.onerror = () => reject(new Error('Clerk did not load'));
-    document.head.append(s);
+    const script = document.createElement('script');
+    script.src = src;
+    script.crossOrigin = 'anonymous';
+    if (publishableKey) script.dataset.clerkPublishableKey = publishableKey;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error(`${src} did not load`));
+    document.head.append(script);
   });
 }
 
-export class ClerkAuth implements Auth {
-  readonly kind = 'clerk';
-  private constructor(private readonly clerk: ClerkGlobal) {}
+const who = (clerk: ClerkGlobal) => (clerk.isSignedIn ? (clerk.user?.id ?? null) : null);
 
-  static async start(publishableKey: string): Promise<ClerkAuth> {
-    const host = frontendApi(publishableKey);
-    await loadScript(`https://${host}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, publishableKey);
-    const clerk = window.Clerk;
-    if (!clerk) throw new Error('Clerk did not start');
-    await clerk.load();
-    // Sign-in and sign-out change who we are: reload so every screen starts from the new identity.
-    let signedIn = !!clerk.user;
-    clerk.addListener(() => {
-      if (!!clerk.user !== signedIn) {
-        signedIn = !!clerk.user;
-        location.reload();
-      }
-    });
-    return new ClerkAuth(clerk);
-  }
+export async function startClerk(publishableKey: string): Promise<Auth> {
+  const npm = `https://${frontendApi(publishableKey)}/npm`;
+  await Promise.all([
+    loadScript(`${npm}/@clerk/ui@1/dist/ui.browser.js`),
+    loadScript(`${npm}/@clerk/clerk-js@6/dist/clerk.browser.js`, publishableKey),
+  ]);
+  const clerk = window.Clerk;
+  if (!clerk) throw new Error('Clerk did not start');
+  await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
 
-  identity(): Identity | null {
-    const u = this.clerk.user;
-    if (!u) return null;
-    return { name: u.firstName ?? u.username ?? u.primaryEmailAddress?.emailAddress ?? 'Tú', kind: 'member' };
-  }
-  async token() {
-    return (await this.clerk.session?.getToken()) ?? null;
-  }
-  mountSignIn(el: HTMLElement) {
-    this.clerk.mountSignIn(el, {
-      appearance: { variables: { colorPrimary: '#421d37', colorBackground: '#f6f0e2', colorText: '#421d37' } },
-    });
-  }
-  signOut() {
-    return this.clerk.signOut();
-  }
+  // Another person, or nobody: start again so nothing of the last one stays on screen.
+  const started = who(clerk);
+  clerk.addListener(() => {
+    if (who(clerk) === started) return;
+    // The sign-in form keeps its own steps in the hash.
+    if (started === null) history.replaceState(null, '', location.pathname + location.search);
+    location.reload();
+  });
+
+  return {
+    kind: 'clerk',
+    signedIn: () => started !== null,
+    token: async (fresh = false) => (await clerk.session?.getToken({ skipCache: fresh })) ?? null,
+    mountSignIn: (el) =>
+      clerk.mountSignIn(el, {
+        routing: 'hash',
+        withSignUp: true,
+        fallbackRedirectUrl: '/',
+        signUpFallbackRedirectUrl: '/',
+        appearance: {
+          variables: {
+            colorPrimary: '#421d37',
+            colorBackground: '#f6f0e2',
+            colorForeground: '#421d37',
+            colorMutedForeground: '#6a535c',
+            colorInput: '#f6f0e2',
+            colorInputForeground: '#421d37',
+            colorDanger: '#a84423',
+            fontFamily: "'Helvetica Neue', Arial, 'Liberation Sans', sans-serif",
+            borderRadius: '8px',
+          },
+        },
+      }),
+    signOut: () => clerk.signOut(),
+  };
 }

@@ -1,28 +1,29 @@
 // Pure mini-game logic: Ruleta rusa (six chambers, one live) and Adivina la intensidad (scored by distance).
 // Both games respect the player's grant and send real commands through ApiClient.
-import { allowedModes, type ApiClient, type Command, type Device, type Frame, type Mode } from '../api/client';
+import type { Command, StateFrame } from '@concurrent/core';
+import { allowedModes, type ApiClient, type Device, type Mode } from '../api/client';
 import { clampLevel } from '../control/gesture';
 
 export const ROULETTE_CHAMBERS = 6;
 export const DEFAULT_PULSE_MS = 1000;
 
 export function canPlayGames(device: Device): boolean {
-  return device.isOwner || device.grant.games;
+  return device.owner || device.grant.games;
 }
 
 export function gameModes(device: Device): Mode[] {
-  return allowedModes(device.grant, device.isOwner);
+  return allowedModes(device);
 }
 
 /** Bound a requested game intensity by the device's grant (or 100 for owner). */
 export function boundIntensity(level: number, device: Device): number {
-  const max = device.isOwner ? 100 : device.grant.maxIntensity;
+  const max = device.owner ? 100 : device.grant.maxIntensity;
   return clampLevel(level, max);
 }
 
 /** Bound a requested game duration (ms) by the device's grant (or up to 15s for owner). */
 export function boundDurationMs(durationMs: number, device: Device): number {
-  const maxMs = device.isOwner ? 15_000 : Math.floor(device.grant.maxDuration * 1000);
+  const maxMs = device.owner ? 15_000 : Math.floor(device.grant.maxDuration * 1000);
   const clamped = Math.min(Math.max(Math.round(durationMs), 300), maxMs);
   return Math.max(0, clamped);
 }
@@ -93,7 +94,7 @@ export async function runRoulettePull(
   device: Device,
   round: RouletteRound,
   config: { mode: Mode; intensity: number; durationMs?: number },
-): Promise<{ round: RouletteRound; hit: boolean; command: Command | null; frame: Frame | null }> {
+): Promise<{ round: RouletteRound; hit: boolean; command: Command | null; frame: StateFrame | null }> {
   if (!canPlayGames(device)) throw new Error('games_denied');
   if (!gameModes(device).includes(config.mode)) throw new Error('mode_denied');
   const step = pullRouletteChamber(round, device, config.mode, config.intensity, config.durationMs ?? DEFAULT_PULSE_MS);
@@ -137,7 +138,7 @@ export async function sendGuessPulse(
   api: ApiClient,
   device: Device,
   config: { mode: Mode; level: number; agreedCap: number; durationMs?: number },
-): Promise<{ command: Command; frame: Frame }> {
+): Promise<{ command: Command; frame: StateFrame }> {
   if (!canPlayGames(device)) throw new Error('games_denied');
   if (!gameModes(device).includes(config.mode)) throw new Error('mode_denied');
   const ceiling = Math.min(boundIntensity(config.agreedCap, device), boundIntensity(device.cap, device));

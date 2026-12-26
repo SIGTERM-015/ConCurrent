@@ -1,5 +1,8 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { DemoClient, type ApiClient, type Device } from './api/client';
+import { ApiError, type ApiClient, type Device } from './api/client';
+import { DemoClient } from './api/demo';
+import { explain } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { ControlSession, type ControlState } from './control/session';
@@ -7,186 +10,295 @@ import { Conexiones } from './screens/Conexiones';
 import { Control } from './screens/Control';
 import { Gente } from './screens/Gente';
 import { Juegos } from './screens/Juegos';
+import { draftStore, Setup, type Draft } from './screens/Setup';
 import { Widgets } from './screens/Widgets';
 import { clockTime } from './ui/format';
 import { Brand, Icon } from './ui/icons';
 import { Sheet } from './ui/sheet';
+import { Parar, ShellContext, Toast } from './ui/shell';
 
-export const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones', 'Widgets'] as const;
-export type Page = (typeof PAGES)[number];
+const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones', 'Widgets'] as const;
+type Page = (typeof PAGES)[number];
 
 /** Pages live in the hash so a static host never needs to know them, and /g/<token> keeps its path. */
-function pageFromHash(): Page {
-  const name = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
-  return PAGES.find((p) => p.toLowerCase() === name.toLowerCase()) ?? 'Control';
+function pageInHash(): Page | undefined {
+  const name = location.hash.replace(/^#\/?/, '').toLowerCase();
+  return PAGES.find((p) => p.toLowerCase() === name);
 }
 
 const buzz = (p: Haptic) => navigator.vibrate?.(p);
 
+/** Everything about a device that changes what its control may do. */
+const accessKey = ({ online: _, ...rest }: Device) => JSON.stringify(rest);
+
 export function App({ api, auth }: { api: ApiClient; auth: Auth }) {
-  const [page, setPage] = useState<Page>(pageFromHash);
+  const [asked, setAsked] = useState<Page>(() => pageInHash() ?? 'Control');
   const [devices, setDevices] = useState<Device[] | null>(null);
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [draft, setDraftState] = useState<Draft | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [linkOpen, setLinkOpen] = useState(false);
-  const [toastText, setToastText] = useState('');
+  const [sheet, setSheet] = useState<'link' | 'account' | null>(null);
+  const [message, setMessage] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  const toast = (t: string) => {
-    setToastText(t);
+  const toast = (text: string) => {
+    setMessage(text);
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastText(''), 2200);
+    toastTimer.current = setTimeout(() => setMessage(''), 2600);
   };
 
-  useEffect(() => {
-    const on = () => setPage(pageFromHash());
-    addEventListener('hashchange', on);
-    return () => removeEventListener('hashchange', on);
-  }, []);
-
-  const load = () => {
-    setLoadError(false);
-    api.devices().then(
-      (d) => {
-        setDevices(d);
-        setDeviceId((id) => (id && d.some((x) => x.id === id) ? id : (d[0]?.id ?? null)));
-      },
-      () => setLoadError(true),
-    );
+  const load = async (select?: string) => {
+    try {
+      const [me, list] = await Promise.all([api.me(), api.devices()]);
+      setLoadError(null);
+      setUserId(me.actor.kind === 'member' ? me.actor.id : null);
+      if (me.actor.kind === 'member' && devices === null) setDraftState(draftStore.read(me.actor.id));
+      setDevices(list);
+      setDeviceId((id) => [select, id].find((x) => list.some((d) => d.id === x)) ?? list[0]?.id ?? null);
+      return true;
+    } catch (error) {
+      // A bad moment on the network must not take the control away. Lost access must.
+      if (devices === null || (error instanceof ApiError && error.status === 401)) setLoadError(error);
+      return false;
+    }
   };
-  useEffect(load, [api]);
+  const reload = useRef(load);
+  reload.current = load;
+  useEffect(() => void load(), [api]);
+
+  const setDraft = (next: Draft | null) => {
+    setDraftState(next);
+    if (userId) draftStore.write(userId, next);
+  };
 
   const device = devices?.find((d) => d.id === deviceId) ?? null;
-  const session = useMemo(() => (device ? new ControlSession(api, device, buzz) : null), [api, device?.id]);
+  const key = device && accessKey(device);
+  const session = useMemo(
+    () => (device ? new ControlSession(api, device, buzz, () => void reload.current()) : null),
+    [api, key],
+  );
   useEffect(() => {
-    if (!session) return;
+    if (!session) return setLive(null);
     const off = session.subscribe(setLive);
     session.connect();
-    // The browser knows before the socket does: freeze at once rather than wait for a timeout.
+    const release = () => session.release();
+    const visibility = () => (document.hidden ? session.release() : session.wake());
+    const wake = () => session.wake();
     const lose = () => session.lose();
+    // Every way of leaving, hiding or turning the screen lifts the finger.
+    const leaving = ['blur', 'pagehide', 'hashchange', 'resize', 'orientationchange'] as const;
+    for (const event of leaving) addEventListener(event, release);
+    document.addEventListener('visibilitychange', visibility);
+    addEventListener('pageshow', wake);
+    addEventListener('online', wake);
     addEventListener('offline', lose);
     return () => {
-      off();
+      for (const event of leaving) removeEventListener(event, release);
+      document.removeEventListener('visibilitychange', visibility);
+      removeEventListener('pageshow', wake);
+      removeEventListener('online', wake);
       removeEventListener('offline', lose);
+      off();
       session.close();
     };
   }, [session]);
 
+  useEffect(() => {
+    const on = () => {
+      setAsked(pageInHash() ?? 'Control');
+      setSheet(null);
+    };
+    addEventListener('hashchange', on);
+    return () => removeEventListener('hashchange', on);
+  }, []);
+
   const go = (p: Page) => {
-    session?.release();
+    setDraft(null);
     location.hash = p === 'Control' ? '' : `/${p.toLowerCase()}`;
-    setPage(p);
     scrollTo(0, 0);
   };
+  const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
-  const stop = async () => {
-    setLinkOpen(false);
-    if (!session) return;
-    try {
-      await session.stop();
-      toast(session.state.link === 'up' ? 'Parado' : 'Parada enviada · Sin enlace en vivo');
-    } catch {
-      toast('No se pudo confirmar la parada. Vuelve a intentarlo.');
-    }
-  };
+  // Only the owner manages people, and a guest has no account to connect anything with.
+  const pages = PAGES.filter((p) => (p === 'Gente' ? device?.owner : p === 'Conexiones' ? auth.kind !== 'guest' : true));
+  const page = pages.includes(asked) ? asked : 'Control';
+  const firstTime = auth.kind !== 'guest' && devices?.length === 0;
+  const setup = !loadError && (firstTime ? (draft ?? {}) : draft);
+  const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
 
   return (
-    <>
-      <a class="skip" href="#main">
+    <ShellContext.Provider value={{ live: session && live, stop: () => void session?.stop(), toast, message }}>
+      <a class="skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
         Ir al contenido
       </a>
       <header class="top">
         <div class="brand">
           <Brand />
-          ConCurrent
+          <span>ConCurrent</span>
         </div>
-        <nav class="nav" aria-label="Pantallas">
-          {PAGES.map((p) => (
-            <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => go(p)}>
-              <Icon name={p} />
-              <span>{p}</span>
-            </button>
-          ))}
-        </nav>
-        <button class="stop" onPointerDown={() => session?.release()} onClick={stop} disabled={!session}>
-          <span class="square" aria-hidden="true" />
-          Parar
-        </button>
+        {device && !loadError && (
+          <nav class="nav" aria-label="Pantallas">
+            {pages.map((p) => (
+              <button key={p} aria-current={p === page && !setup ? 'page' : undefined} onClick={() => go(p)}>
+                <Icon name={p} />
+                <span>{p}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+        <div class="top-end">
+          <button class="account" aria-label="Tu cuenta" onClick={() => setSheet('account')}>
+            <Icon name="cuenta" />
+          </button>
+          <Parar />
+        </div>
       </header>
-      <main id="main">
-        {loadError ? (
-          <Empty title="Sin conexión con el servidor" text="No se pudieron cargar tus dispositivos." action={['Reintentar', load]} />
-        ) : !devices ? (
-          <Empty title="Cargando" text="Buscando tus dispositivos…" />
-        ) : !device || !session || !live ? (
-          <Empty
-            title="Nada que tocar todavía"
-            text={auth.kind === 'guest' ? 'Esta invitación no tiene dispositivos o ya caducó.' : 'Aún no tienes acceso a ningún dispositivo.'}
+      {api.kind === 'demo' ? (
+        <p class="strip">
+          <b>Demostración.</b> Nada de lo que toques llega a un aparato.
+        </p>
+      ) : (
+        device &&
+        live?.simulated &&
+        !setup &&
+        !loadError && (
+          <p class="strip">
+            <span>
+              <b>Simulador.</b> {device.name} no está vinculado: aquí no llega nada.
+            </span>
+            {device.owner && <button onClick={() => link(device)}>Vincular</button>}
+          </p>
+        )
+      )}
+      <main id="main" tabIndex={-1}>
+        {guestOver ? (
+          <Entry
+            title={
+              <>
+                Esta invitación <i>terminó</i>
+              </>
+            }
+            text="Pide un enlace nuevo a quien te invitó."
           />
+        ) : loadError ? (
+          <Entry title="No puedo cargar tus aparatos" text={explain(loadError)} retry={() => void load()} />
+        ) : !devices ? (
+          <Entry title="Un momento" text="Buscando tus aparatos…" />
+        ) : setup ? (
+          <Setup
+            api={api}
+            draft={setup}
+            first={firstTime}
+            onDraft={setDraft}
+            onLeave={devices.length ? () => setDraft(null) : undefined}
+            onDone={async (id) => {
+              // The steps stay up until the new device is really here. Repeating the last one is harmless.
+              if (!(await load(id))) throw new TypeError('offline');
+              go('Control');
+            }}
+          />
+        ) : !device || !session || !live ? (
+          <Entry title="Nada que tocar" text="Esta invitación ya no tiene ningún aparato." retry={() => void load()} />
         ) : page === 'Control' ? (
-          <Control session={session} state={live} devices={devices} onDevice={setDeviceId} onLink={() => setLinkOpen(true)} />
+          <Control
+            session={session}
+            state={live}
+            online={device.online}
+            devices={devices}
+            onDevice={setDeviceId}
+            onLink={() => setSheet('link')}
+            onCheck={() => void load()}
+          />
         ) : page === 'Gente' ? (
-          <Gente api={api} device={device} toast={toast} />
+          <Gente api={api} device={device} onChange={() => void load()} />
         ) : page === 'Juegos' ? (
-          <Juegos api={api} device={device} toast={toast} />
+          <Juegos api={api} device={device} />
         ) : page === 'Conexiones' ? (
-          <Conexiones api={api} device={device} live={live} onLink={() => setLinkOpen(true)} toast={toast} />
+          <Conexiones
+            api={api}
+            devices={devices.filter((d) => d.owner)}
+            live={live}
+            onLiveLink={() => setSheet('link')}
+            onAdd={() => setDraft({})}
+            onLink={link}
+            onChange={async () => void (await load())}
+          />
         ) : (
           <Widgets device={device} live={live} open={() => go('Control')} />
         )}
       </main>
-      {linkOpen && session && live && (
-        <Sheet title="Estado del enlace" onClose={() => setLinkOpen(false)}>
+      {sheet === 'link' && session && live && (
+        <Sheet title="Estado del enlace" onClose={() => setSheet(null)}>
           <p>
             {live.link === 'up'
-              ? session.device.isOwner
-                ? `Enlazado con tu ${session.device.name.toLowerCase()}.`
-                : `Enlazado con ${session.device.name.toLowerCase()} de ${session.device.ownerName}.`
-              : live.link === 'connecting'
-                ? 'Abriendo el enlace…'
-                : 'Enlace interrumpido. La huella conserva el último nivel confirmado.'}
+              ? live.simulated
+                ? 'Enlazado con el simulador. No llega a ningún aparato.'
+                : `Enlazado con ${session.device.name}.`
+              : live.link === 'ended'
+                ? 'Ya no tienes acceso a este aparato.'
+                : live.link === 'connecting'
+                  ? 'Abriendo el enlace…'
+                  : 'Se ha cortado. Sigo intentándolo.'}
           </p>
           <p>
-            Última confirmación: {live.acknowledged} % a las {clockTime(live.ackAt)}.
+            {live.ackAt === null
+              ? 'El aparato todavía no ha confirmado nada.'
+              : `Última confirmación: ${live.acknowledged} % a las ${clockTime(live.ackAt)}.`}
           </p>
-          {api.kind === 'demo' && <p class="sub">Modo demostración: el dispositivo es una simulación local.</p>}
           <div class="actions">
             {live.link !== 'up' && (
-              <button class="action" onClick={() => (session.connect(), setLinkOpen(false))}>
+              <button class="action" onClick={() => (session.connect(), setSheet(null))}>
                 Reconectar
               </button>
             )}
             {live.link === 'up' && api instanceof DemoClient && (
-              <button class="plain" onClick={() => (api.dropLink(), setLinkOpen(false))}>
+              <button class="plain" onClick={() => (api.dropLink(), setSheet(null))}>
                 Simular pérdida de enlace
-              </button>
-            )}
-            {auth.kind !== 'demo' && (
-              <button class="plain" onClick={() => void auth.signOut()}>
-                {auth.kind === 'guest' ? 'Salir' : 'Cerrar sesión'}
               </button>
             )}
           </div>
         </Sheet>
       )}
-      <div class="toast" role="status" aria-live="polite">
-        {toastText && <span>{toastText}</span>}
-      </div>
-    </>
+      {sheet === 'account' && (
+        <Sheet title={auth.kind === 'clerk' ? 'Tu cuenta' : auth.kind === 'guest' ? 'Tu invitación' : 'Demostración'} onClose={() => setSheet(null)}>
+          <p>
+            {auth.kind === 'clerk'
+              ? 'Al cerrar sesión se para lo que estés enviando.'
+              : auth.kind === 'guest'
+                ? 'Entras con un enlace, sin cuenta. Para volver necesitarás el mismo enlace.'
+                : 'Estás probando ConCurrent sin cuenta y sin aparato.'}
+          </p>
+          <div class="actions">
+            <button
+              class="action"
+              onClick={() => {
+                session?.release();
+                auth.signOut().catch((error) => toast(explain(error)));
+              }}
+            >
+              {auth.kind === 'clerk' ? 'Cerrar sesión' : 'Salir'}
+            </button>
+          </div>
+        </Sheet>
+      )}
+      <Toast />
+    </ShellContext.Provider>
   );
 }
 
-function Empty({ title, text, action }: { title: string; text: string; action?: [string, () => void] }) {
+/** A page with nothing but a sentence, and maybe one way on. */
+export function Entry({ title, text, retry }: { title: ComponentChildren; text: string; retry?: () => void }) {
   return (
-    <section class="side">
+    <section class="side entry">
       <div class="folio">La huella</div>
       <h1>{title}</h1>
       <p class="intro">{text}</p>
-      {action && (
+      {retry && (
         <div class="actions">
-          <button class="action" onClick={action[1]}>
-            {action[0]}
+          <button class="action" onClick={retry}>
+            Reintentar
           </button>
         </div>
       )}
@@ -198,6 +310,8 @@ function Empty({ title, text, action }: { title: string; text: string; action?: 
 export function SignIn({ auth }: { auth: Auth }) {
   const el = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    // The form routes in the hash too, and would take one of our pages for a step of its own.
+    if (pageInHash()) history.replaceState(null, '', location.pathname + location.search);
     if (el.current) auth.mountSignIn?.(el.current);
   }, []);
   return (
@@ -209,6 +323,9 @@ export function SignIn({ auth }: { auth: Auth }) {
       <h1>Entra</h1>
       <p class="intro">Un mando compartido. Soltar es parar.</p>
       <div ref={el} />
+      <p class="sub">
+        ¿Solo quieres mirar? <a href="/?demo">Abre la demostración</a>.
+      </p>
     </main>
   );
 }

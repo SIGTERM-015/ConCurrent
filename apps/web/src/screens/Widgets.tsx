@@ -6,8 +6,9 @@ import { printURL } from '../ui/ink';
 
 /** One line of state, never a live intensity. */
 export function widgetLine(s: ControlState) {
-  if (s.link === 'lost') return `Sin enlace · ${clockTime(s.ackAt)}`;
+  if (s.link === 'lost' || s.link === 'ended') return s.ackAt === null ? 'Sin enlace' : `Sin enlace · ${clockTime(s.ackAt)}`;
   if (s.link === 'connecting') return 'Conectando';
+  if (s.simulated) return 'Simulador';
   return s.acknowledged > 0 ? 'En contacto' : 'En reposo';
 }
 
@@ -17,7 +18,7 @@ type Size = '2x2' | '4x2';
 export function Widgets({ device, live, open }: { device: Device; live: ControlState; open: () => void }) {
   const [sizes, setSizes] = useState<Record<Size, boolean>>({ '2x2': true, '4x2': true });
   const [showTime, setShowTime] = useState(true);
-  const owner = device.ownerName;
+  const owner = device.owner ? device.name : (device.ownerName ?? device.name);
   const line = widgetLine(live);
   const now = new Date();
   const clock = now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false });
@@ -59,7 +60,7 @@ export function Widgets({ device, live, open }: { device: Device; live: ControlS
                   <strong>{owner}</strong>
                   <small>
                     {line}
-                    {showTime && live.ackAt && live.link === 'up' ? ` · ${clockTime(live.ackAt)}` : ''}
+                    {showTime && live.ackAt !== null && live.link === 'up' ? ` · ${clockTime(live.ackAt)}` : ''}
                   </small>
                 </span>
               </button>

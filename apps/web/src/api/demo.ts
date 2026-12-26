@@ -1,0 +1,251 @@
+// In-memory stand-in for the Worker, for `?demo` and for `vite dev` without a Worker.
+// It keeps the same rules (grant, cap, heartbeat) so the screens behave, and reaches no device.
+import {
+  checkCommand,
+  effectiveLevel,
+  HEARTBEAT_MS,
+  type Command,
+  type ConnectionInput,
+  type ConnectionView,
+  type DeviceLink,
+  type DeviceMemberView,
+  type DeviceView,
+  type DriverKind,
+  type Grant,
+  type LiveMessage,
+  type ShockerOption,
+  type Space,
+  type StateFrame,
+} from '@concurrent/core';
+import { ApiError, toDevice, type ApiClient, type LiveHandlers, type LiveLink } from './client';
+
+const ME = 'tu';
+const OWNER_GRANT: Grant = {
+  view: true,
+  vibrate: true,
+  sound: true,
+  shock: true,
+  maxIntensity: 100,
+  maxDuration: 86_400,
+  cooldown: 0,
+  games: true,
+  webhooks: true,
+};
+const grant = (change: Partial<Grant>): Grant => ({
+  ...OWNER_GRANT,
+  sound: false,
+  shock: false,
+  maxDuration: 15,
+  games: false,
+  webhooks: false,
+  ...change,
+});
+const quiet = (): StateFrame => ({
+  type: 'state',
+  simulated: true,
+  mode: null,
+  requestedLevel: 0,
+  acknowledgedLevel: 0,
+  lastAckAt: null,
+  stopUnconfirmed: false,
+});
+const id = () => crypto.randomUUID();
+
+export class DemoClient implements ApiClient {
+  readonly kind = 'demo';
+  /** Every one-shot that was accepted, after the grant check. */
+  readonly commandLog: Array<{ deviceId: string; command: Command }> = [];
+  private spaces: Space[] = [
+    { id: 'espacio-ines', name: 'Inés', ownerId: 'ines' },
+    { id: 'espacio-tuyo', name: 'Mi espacio', ownerId: ME },
+  ];
+  private views: DeviceView[] = [
+    {
+      id: 'banda-ines',
+      name: 'Banda',
+      kind: 'pishock',
+      spaceId: 'espacio-ines',
+      owner: false,
+      ownerName: 'Inés',
+      linked: false,
+      online: null,
+      grant: grant({ sound: true, maxIntensity: 60, games: true }),
+    },
+    {
+      id: 'collar-tuyo',
+      name: 'Collar',
+      kind: 'openshock',
+      spaceId: 'espacio-tuyo',
+      owner: true,
+      ownerName: 'Tú',
+      linked: false,
+      online: null,
+      grant: OWNER_GRANT,
+    },
+  ];
+  private people = new Map<string, DeviceMemberView[]>([
+    [
+      'collar-tuyo',
+      [
+        { userId: ME, name: 'Tú', kind: 'owner', grant: OWNER_GRANT },
+        { userId: 'vera', name: 'Vera', kind: 'member', grant: grant({ sound: true, maxIntensity: 55, games: true }) },
+        { userId: 'leo', name: 'Leo', kind: 'member', grant: null },
+      ],
+    ],
+  ]);
+  private accounts: Array<ConnectionView & { spaceId: string }> = [];
+  private readonly outputs = new Map<string, DemoOutput>();
+
+  private view(deviceId: string) {
+    const view = this.views.find((d) => d.id === deviceId);
+    if (!view) throw new ApiError(404, 'device_not_found');
+    return view;
+  }
+  private output(deviceId: string) {
+    let output = this.outputs.get(deviceId);
+    if (!output) this.outputs.set(deviceId, (output = new DemoOutput()));
+    return output;
+  }
+
+  async me() {
+    return { actor: { kind: 'member' as const, id: ME, expires: Date.now() + 86_400_000 }, spaces: this.spaces };
+  }
+  async createSpace(name: string) {
+    const space = { id: id(), name, ownerId: ME };
+    this.spaces.push(space);
+    return space;
+  }
+  async devices() {
+    return this.views.map(toDevice);
+  }
+  async device(deviceId: string) {
+    return toDevice(this.view(deviceId));
+  }
+  async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: 'Tú', linked: false, online: null, grant: OWNER_GRANT };
+    this.views.push(view);
+    this.people.set(view.id, [{ userId: ME, name: 'Tú', kind: 'owner', grant: OWNER_GRANT }]);
+    return toDevice(view);
+  }
+  async deleteDevice(deviceId: string) {
+    this.views = this.views.filter((d) => d.id !== deviceId);
+  }
+  /** The account is remembered but `linked` stays false: the demo never claims to reach a device. */
+  async linkDevice(deviceId: string, link: DeviceLink) {
+    for (const c of this.accounts) {
+      c.deviceIds = c.deviceIds.filter((d) => d !== deviceId);
+      if (c.id === link.connectionId) c.deviceIds.push(deviceId);
+    }
+    return this.device(deviceId);
+  }
+  async unlinkDevice(deviceId: string) {
+    for (const c of this.accounts) c.deviceIds = c.deviceIds.filter((d) => d !== deviceId);
+    return this.device(deviceId);
+  }
+
+  async members(deviceId: string) {
+    return structuredClone(this.people.get(deviceId) ?? []);
+  }
+  async renameMember(spaceId: string, userId: string, name: string) {
+    for (const v of this.views) if (v.spaceId === spaceId && v.owner) v.ownerName = name;
+    for (const people of this.people.values()) for (const p of people) if (p.userId === userId) p.name = name;
+    return { spaceId, userId, name };
+  }
+  async updateGrant(deviceId: string, userId: string, next: Grant) {
+    const person = this.people.get(deviceId)?.find((m) => m.userId === userId);
+    if (!person) throw new ApiError(404, 'member_not_found');
+    return (person.grant = structuredClone(next));
+  }
+  async inviteGuest(_deviceId: string, next: Grant & { expiresAt: string }) {
+    return { id: id(), url: `${location.origin}/?demo`, expiresAt: next.expiresAt };
+  }
+  async revokeInvitation() {}
+
+  async connections(spaceId: string) {
+    return this.accounts.filter((c) => c.spaceId === spaceId).map(({ spaceId: _, ...view }) => structuredClone(view));
+  }
+  async createConnection(spaceId: string, { label, account }: ConnectionInput) {
+    const view = { id: id(), kind: account.kind, label, createdAt: new Date().toISOString(), deviceIds: [] };
+    this.accounts.push({ ...view, spaceId });
+    return structuredClone(view) as ConnectionView;
+  }
+  async deleteConnection(_spaceId: string, connectionId: string) {
+    this.accounts = this.accounts.filter((c) => c.id !== connectionId);
+  }
+  async shockers(_spaceId: string, connectionId: string): Promise<ShockerOption[]> {
+    const pishock = this.accounts.find((c) => c.id === connectionId)?.kind === 'pishock';
+    return [
+      { remoteId: pishock ? 'shocker:1001' : '11111111-2222-4333-8444-555555555555', name: 'Aparato de muestra', shared: false, problem: null },
+    ];
+  }
+
+  async sendCommand(deviceId: string, command: Command) {
+    const view = this.view(deviceId);
+    const check = checkCommand(view.grant, command, Date.now(), null, view.owner);
+    if (!check.allowed) throw new ApiError(403, check.reason);
+    const { clamped } = check;
+    if (clamped.mode === 'stop') return this.stop(deviceId);
+    this.commandLog.push({ deviceId, command: clamped });
+    return this.output(deviceId).run(clamped.mode, clamped.intensity, clamped.durationMs);
+  }
+  async stop(deviceId: string) {
+    return this.output(deviceId).end();
+  }
+  live(deviceId: string, handlers: LiveHandlers): LiveLink {
+    return this.output(deviceId).join(this.view(deviceId), handlers);
+  }
+  /** Lose every live link, as a bad network would. */
+  dropLink() {
+    for (const output of this.outputs.values()) output.drop();
+  }
+}
+
+/** What one pretend device is doing, and who is watching. */
+class DemoOutput {
+  private frame = quiet();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private watchers = new Set<LiveHandlers>();
+
+  private publish(change: Partial<StateFrame>) {
+    this.frame = { ...this.frame, ...change, lastAckAt: Date.now() };
+    for (const w of [...this.watchers]) w.onFrame(this.frame);
+    return this.frame;
+  }
+  run(mode: StateFrame['mode'], level: number, ms: number) {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.end(), ms);
+    return this.publish({ mode, requestedLevel: level, acknowledgedLevel: level });
+  }
+  end() {
+    clearTimeout(this.timer);
+    return this.publish({ mode: null, requestedLevel: 0, acknowledgedLevel: 0 });
+  }
+  join(view: DeviceView, handlers: LiveHandlers): LiveLink {
+    this.watchers.add(handlers);
+    const later = (fn: () => void) => setTimeout(() => this.watchers.has(handlers) && fn(), 30);
+    later(() => handlers.onFrame(this.frame));
+    return {
+      send: (message: LiveMessage) => {
+        if (!this.watchers.has(handlers)) return false;
+        if (message.type === 'release') later(() => this.end());
+        if (message.type === 'hold') {
+          const { mode, level } = message;
+          const check = checkCommand(view.grant, { mode, intensity: level, durationMs: HEARTBEAT_MS }, Date.now(), null, view.owner);
+          const sent = check.allowed && check.clamped.mode !== 'stop' ? check.clamped.intensity : 0;
+          const at = Date.now();
+          later(() => this.run(mode, effectiveLevel({ requestedLevel: sent, lastHeartbeatAt: at }, Date.now()), HEARTBEAT_MS));
+        }
+        return true;
+      },
+      close: () => {
+        if (this.watchers.delete(handlers) && this.frame.requestedLevel > 0) this.end();
+      },
+    };
+  }
+  drop() {
+    const gone = [...this.watchers];
+    this.watchers.clear();
+    this.end();
+    for (const w of gone) w.onClose(1006);
+  }
+}

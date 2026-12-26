@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DemoClient } from '../api/client';
+import { DemoClient } from '../api/demo';
 import {
   canPlayGames,
   createRouletteRound,
@@ -11,7 +11,7 @@ import {
 
 describe('Ruleta rusa', () => {
   it('fires on the exact live chamber and clamps intensity and duration to the grant', async () => {
-    const api = new DemoClient(5);
+    const api = new DemoClient();
     const devices = await api.devices();
     const invited = devices.find((d) => d.id === 'banda-ines')!; // cap 60, maxDuration 15s, games: true
     expect(canPlayGames(invited)).toBe(true);
@@ -32,15 +32,16 @@ describe('Ruleta rusa', () => {
     expect(r3.hit).toBe(true);
     expect(r3.round.done).toBe(true);
     expect(r3.command).toEqual({ mode: 'vibrate', intensity: 60, durationMs: 15_000 });
-    expect(r3.frame?.acknowledged).toBe(60);
+    expect(r3.frame?.acknowledgedLevel).toBe(60);
     expect(api.commandLog).toHaveLength(1);
     expect(api.commandLog[0]?.command).toEqual({ mode: 'vibrate', intensity: 60, durationMs: 15_000 });
   });
 
   it('refuses to play when grant.games is false', async () => {
-    const api = new DemoClient(5);
+    const api = new DemoClient();
     const devices = await api.devices();
-    const noGames = devices.find((d) => d.id === 'collar-vera')!;
+    const banda = devices.find((d) => d.id === 'banda-ines')!;
+    const noGames = { ...banda, grant: { ...banda.grant, games: false } };
     expect(canPlayGames(noGames)).toBe(false);
     const round = createRouletteRound(0);
     await expect(
@@ -49,7 +50,7 @@ describe('Ruleta rusa', () => {
   });
 
   it('refuses a mode the grant does not allow', async () => {
-    const api = new DemoClient(5);
+    const api = new DemoClient();
     const devices = await api.devices();
     const invited = devices.find((d) => d.id === 'banda-ines')!; // shock: false
     const round = createRouletteRound(0);
@@ -59,18 +60,18 @@ describe('Ruleta rusa', () => {
   });
 
   it('allows the owner full range including Electro up to 100', async () => {
-    const api = new DemoClient(5);
+    const api = new DemoClient();
     const devices = await api.devices();
     const owned = devices.find((d) => d.id === 'collar-tuyo')!;
     const round = createRouletteRound(0);
     const res = await runRoulettePull(api, owned, round, { mode: 'shock', intensity: 95, durationMs: 2000 });
     expect(res.hit).toBe(true);
     expect(res.command).toEqual({ mode: 'shock', intensity: 95, durationMs: 2000 });
-    expect(res.frame?.acknowledged).toBe(95);
+    expect(res.frame?.acknowledgedLevel).toBe(95);
   });
 
   it('stops advancing after the live chamber fires', async () => {
-    const api = new DemoClient(5);
+    const api = new DemoClient();
     const [device] = await api.devices();
     const step1 = pullRouletteChamber(createRouletteRound(0), device!, 'vibrate', 30, 1000);
     expect(step1.hit).toBe(true);
@@ -90,7 +91,7 @@ describe('Adivina la intensidad', () => {
   });
 
   it('never sends output beyond the agreed level or the grant cap', async () => {
-    const api = new DemoClient(5);
+    const api = new DemoClient();
     const devices = await api.devices();
     const invited = devices.find((d) => d.id === 'banda-ines')!; // cap 60
     const res = await sendGuessPulse(api, invited, {
@@ -100,7 +101,7 @@ describe('Adivina la intensidad', () => {
       durationMs: 1000,
     });
     expect(res.command).toEqual({ mode: 'vibrate', intensity: 35, durationMs: 1000 });
-    expect(res.frame.acknowledged).toBe(35);
+    expect(res.frame.acknowledgedLevel).toBe(35);
     expect(api.commandLog[0]?.command).toEqual({ mode: 'vibrate', intensity: 35, durationMs: 1000 });
   });
 });
