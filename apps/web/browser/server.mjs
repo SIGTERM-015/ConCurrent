@@ -1,0 +1,339 @@
+// Serves the built web app next to a small Worker stand-in that keeps everything in memory. Every request and
+// live message is checked against the shared contract, and so is every answer. The provider is scripted.
+import {
+  AccountSchema,
+  checkCommand,
+  CommandSchema,
+  ConfigViewSchema,
+  ConnectionInputSchema,
+  ConnectionViewSchema,
+  DeviceLinkSchema,
+  DeviceMemberViewSchema,
+  DeviceSchema,
+  DeviceViewSchema,
+  ErrorBodySchema,
+  GrantSchema,
+  InvitationSchema,
+  LiveFrameSchema,
+  LiveMessageSchema,
+  MeViewSchema,
+  ShockerOptionSchema,
+  StateFrameSchema,
+} from '@concurrent/core';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { z } from 'zod';
+
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+export const CLERK_HOST = 'clerk.test';
+const OWNER_GRANT = { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: 86_400, cooldown: 0, games: true, webhooks: true };
+const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+const jwt = (sub, lifeSec, extra = {}) => {
+  const iat = Date.now() / 1000;
+  return `${b64({ alg: 'none' })}.${b64({ sub, iat, exp: iat + lifeSec, ...extra })}.sig`;
+};
+
+export async function startServer(port, dist = process.env.DIST ? pathToFileURL(process.env.DIST + '/') : new URL('../dist/', import.meta.url)) {
+  const w = {
+    dist,
+    /** Seconds a sign-in token lasts. */
+    tokenLife: 60,
+    /** What the provider says about an account, and about each stop. */
+    providerError: null,
+    stopRefused: null,
+    shockers: [
+      { remoteId: 'shocker:1001', name: 'Collar azul', shared: false, problem: null },
+      { remoteId: 'share:ABC123', name: 'Banda (Inés)', shared: true, problem: 'paused' },
+      { remoteId: 'shocker:1002', name: 'Viejo', shared: false, problem: 'old_firmware' },
+    ],
+    requests: [],
+    messages: [],
+    /** Anything that broke the contract. Tests expect it to stay empty. */
+    violations: [],
+    reset() {
+      for (const s of w.sockets) s.ws.terminate();
+      Object.assign(w, {
+        dist, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
+        spaces: [], devices: [], connections: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
+      });
+    },
+    token: (sub) => jwt(sub, w.tokenLife),
+    hits: (method, path) => w.requests.filter((r) => r.method === method && path.test(r.path)),
+    /** A person with a linked device, ready to use. */
+    seed({ linked = true, kind = 'pishock', online = null } = {}) {
+      const space = { id: randomUUID(), name: 'Mi espacio', ownerId: 'ada' };
+      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online };
+      w.spaces.push(space);
+      w.devices.push(device);
+      w.members.push({ spaceId: space.id, userId: 'ada', name: 'Ada', grants: {} });
+      if (linked) w.connections.push({ id: randomUUID(), spaceId: space.id, kind, label: 'Casa', createdAt: new Date().toISOString(), deviceIds: [device.id] });
+      return { space, device };
+    },
+    drop: (code) => {
+      for (const s of [...w.sockets]) code ? s.ws.close(code) : s.ws.terminate();
+    },
+    push: (frame) => {
+      for (const s of w.sockets) send(s, frame);
+    },
+    sockets: new Set(),
+  };
+  w.reset();
+
+  const checked = (schema, value, where) => {
+    const result = schema.safeParse(value);
+    if (!result.success) w.violations.push(`${where}: ${result.error.message}`);
+    return value;
+  };
+  const isLinked = (id) => w.connections.some((c) => c.deviceIds.includes(id));
+  const outputOf = (id) => {
+    if (!w.outputs.has(id)) w.outputs.set(id, { mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: false });
+    return w.outputs.get(id);
+  };
+  const frameOf = (id) => ({ type: 'state', simulated: !isLinked(id), ...outputOf(id) });
+  const send = (s, frame) => s.ws.send(JSON.stringify(checked(LiveFrameSchema, frame, 'frame')));
+  const broadcast = (id) => {
+    for (const s of w.sockets) if (s.device === id) send(s, frameOf(id));
+  };
+  /** When each one-shot is over. */
+  const ends = new Map();
+  function set(id, mode, level) {
+    clearTimeout(ends.get(id));
+    w.outputs.set(id, { mode, requestedLevel: level, acknowledgedLevel: level, lastAckAt: Date.now(), stopUnconfirmed: false });
+    broadcast(id);
+  }
+  function stop(id) {
+    for (const s of w.sockets) if (s.device === id && s.pressing) s.mustLift = true;
+    set(id, null, 0);
+    if (!w.stopRefused) return true;
+    w.outputs.get(id).stopUnconfirmed = true;
+    broadcast(id);
+    return false;
+  }
+
+  function actorOf(token) {
+    try {
+      const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+      if (claims.exp * 1000 <= Date.now()) return null;
+      const invitation = w.invitations.get(claims.sub);
+      if (claims.guest && !invitation) return null;
+      return { kind: claims.guest ? 'guest' : 'member', id: claims.sub, expires: Math.floor(claims.exp * 1000), invitation };
+    } catch {
+      return null;
+    }
+  }
+  /** What this person may do with a device, or null. */
+  function accessTo(actor, id) {
+    const device = w.devices.find((d) => d.id === id);
+    if (!device) return null;
+    const owner = w.spaces.find((s) => s.id === device.spaceId)?.ownerId === actor.id;
+    const grant = owner ? OWNER_GRANT : actor.invitation ? (actor.invitation.devices.includes(id) ? actor.invitation.grant : null) : w.members.find((m) => m.userId === actor.id)?.grants[id];
+    return grant ? { device, owner, grant } : null;
+  }
+  const viewOf = ({ device, owner, grant }) => {
+    const space = w.spaces.find((s) => s.id === device.spaceId);
+    const { id, name, spaceId, kind, online } = device;
+    const ownerName = w.members.find((m) => m.spaceId === spaceId && m.userId === space.ownerId)?.name ?? null;
+    return { id, name, spaceId, kind, owner, grant, ownerName, linked: isLinked(id), online: isLinked(id) ? online : null };
+  };
+
+  const fail = (status, error, detail) => ({ status, schema: ErrorBodySchema, body: { error, ...(detail && { detail }) } });
+  const ok = (schema, body, status = 200) => ({ status, schema, body });
+  const none = { status: 204 };
+
+  function route(method, path, query, body, actor) {
+    const [, collection, id, sub, subId, leaf] = path.split('/');
+    const read = (schema) => {
+      const parsed = schema.safeParse(body);
+      if (!parsed.success) w.violations.push(`${method} ${path}: ${parsed.error.message}`);
+      return parsed.data;
+    };
+    const key = `${method} ${collection}${id ? '/:id' : ''}${sub ? '/' + sub : ''}${subId ? '/:id' : ''}${leaf ? '/' + leaf : ''}`;
+    const access = collection === 'devices' && id ? accessTo(actor, id) : null;
+    if (collection === 'devices' && id && !access) return fail(404, 'device_not_found');
+    const space = collection === 'spaces' && id ? w.spaces.find((s) => s.id === id && s.ownerId === actor.id) : null;
+    if (collection === 'spaces' && id && !space) return fail(404, 'space_not_found');
+    const owned = /members|grants|invitations|link/.test(sub ?? '') || (method === 'DELETE' && collection === 'devices');
+    if (access && owned && !access.owner) return fail(404, 'device_not_found');
+    const unconfirmed = (ids) => ids.map(stop).includes(false) && query.get('force') !== 'true';
+
+    switch (key) {
+      case 'GET me': {
+        const mine = w.spaces.filter((s) => s.ownerId === actor.id || w.members.some((m) => m.spaceId === s.id && m.userId === actor.id));
+        return ok(MeViewSchema, { actor: { kind: actor.kind, id: actor.id, expires: actor.expires }, spaces: mine });
+      }
+      case 'POST spaces': {
+        const created = { id: randomUUID(), name: body.name, ownerId: actor.id };
+        w.spaces.push(created);
+        w.members.push({ spaceId: created.id, userId: actor.id, name: null, grants: {} });
+        return ok(z.any(), created, 201);
+      }
+      case 'GET devices':
+        return ok(z.array(DeviceViewSchema), w.devices.map((d) => accessTo(actor, d.id)).filter(Boolean).map(viewOf));
+      case 'GET devices/:id':
+        return ok(DeviceViewSchema, viewOf(access));
+      case 'POST spaces/:id/devices': {
+        const input = read(DeviceSchema.pick({ name: true, kind: true }));
+        const device = { id: randomUUID(), spaceId: id, online: null, ...input };
+        w.devices.push(device);
+        return ok(DeviceViewSchema, viewOf(accessTo(actor, device.id)), 201);
+      }
+      case 'DELETE devices/:id':
+        if (unconfirmed([id])) return fail(409, 'stop_unconfirmed');
+        w.devices = w.devices.filter((d) => d.id !== id);
+        return none;
+      case 'PUT devices/:id/link': {
+        const link = read(DeviceLinkSchema);
+        if (unconfirmed([id])) return fail(409, 'stop_unconfirmed');
+        for (const c of w.connections) c.deviceIds = c.deviceIds.filter((d) => d !== id);
+        w.connections.find((c) => c.id === link.connectionId).deviceIds.push(id);
+        broadcast(id);
+        return ok(DeviceViewSchema, viewOf(access));
+      }
+      case 'DELETE devices/:id/link':
+        if (unconfirmed([id])) return fail(409, 'stop_unconfirmed');
+        for (const c of w.connections) c.deviceIds = c.deviceIds.filter((d) => d !== id);
+        broadcast(id);
+        return ok(DeviceViewSchema, viewOf(access));
+      case 'GET devices/:id/members':
+        return ok(
+          z.array(DeviceMemberViewSchema),
+          w.members.filter((m) => m.spaceId === access.device.spaceId).map((m) => {
+            const owner = w.spaces.find((s) => s.id === m.spaceId).ownerId === m.userId;
+            return { userId: m.userId, name: m.name, kind: owner ? 'owner' : 'member', grant: owner ? OWNER_GRANT : (m.grants[id] ?? null) };
+          }),
+        );
+      case 'PUT devices/:id/grants/:id': {
+        const grant = read(GrantSchema);
+        w.members.find((m) => m.userId === subId).grants[id] = grant;
+        return ok(GrantSchema, grant);
+      }
+      case 'POST devices/:id/invitations': {
+        const invitation = read(InvitationSchema);
+        const guest = 'guest-' + randomUUID();
+        w.invitations.set(guest, invitation);
+        // The real token carries the whole grant, which makes it this long.
+        return ok(z.any(), { id: guest, token: jwt(guest, 3600, { guest: true, filler: 'x'.repeat(500) }) }, 201);
+      }
+      case 'DELETE spaces/:id/invitations/:id':
+        w.invitations.delete(subId);
+        return none;
+      case 'PATCH spaces/:id/members/:id': {
+        const member = w.members.find((m) => m.userId === subId);
+        member.name = body.name;
+        return ok(z.any(), { spaceId: id, userId: subId, name: body.name });
+      }
+      case 'GET spaces/:id/connections':
+        return ok(z.array(ConnectionViewSchema), w.connections.filter((c) => c.spaceId === id).map(({ spaceId: _, ...c }) => c));
+      case 'POST spaces/:id/connections': {
+        const { label, account } = read(ConnectionInputSchema);
+        checked(AccountSchema, account, 'account');
+        const view = { id: randomUUID(), kind: account.kind, label, createdAt: new Date().toISOString(), deviceIds: [] };
+        w.connections.push({ ...view, spaceId: id });
+        return ok(ConnectionViewSchema, view, 201);
+      }
+      case 'DELETE spaces/:id/connections/:id': {
+        const connection = w.connections.find((c) => c.id === subId);
+        if (unconfirmed(connection.deviceIds)) return fail(409, 'stop_unconfirmed');
+        w.connections = w.connections.filter((c) => c.id !== subId);
+        connection.deviceIds.forEach(broadcast);
+        return none;
+      }
+      case 'GET spaces/:id/connections/:id/shockers':
+        if (!w.connections.some((c) => c.id === subId)) return fail(404, 'not_found');
+        return w.providerError ? fail(502, 'provider_error', w.providerError) : ok(z.array(ShockerOptionSchema), w.shockers);
+      case 'POST devices/:id/commands': {
+        const command = read(CommandSchema);
+        const check = checkCommand(access.grant, command, Date.now(), null, access.owner);
+        if (!check.allowed) return fail(403, check.reason);
+        set(id, check.clamped.mode, check.clamped.intensity);
+        ends.set(id, setTimeout(() => set(id, null, 0), check.clamped.durationMs));
+        return ok(StateFrameSchema, frameOf(id));
+      }
+      case 'POST devices/:id/stop':
+        return stop(id) ? ok(StateFrameSchema, frameOf(id)) : fail(502, 'stop_failed', w.stopRefused);
+    }
+    w.violations.push(`No such route: ${key}`);
+    return fail(404, 'not_found');
+  }
+
+  const server = createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString();
+    const entry = { at: Date.now(), method: req.method, path: url.pathname, url: req.url, body: text ? JSON.parse(text) : undefined };
+    w.requests.push(entry);
+    const json = ({ status, schema, body }) => {
+      entry.status = status;
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(status === 204 ? undefined : JSON.stringify(checked(schema, body, req.method + ' ' + url.pathname)));
+    };
+    if (url.pathname === '/config')
+      return json(ok(ConfigViewSchema, { clerkPublishableKey: 'pk_test_' + btoa(CLERK_HOST + '$'), version: '0.0.0-dev', channel: 'dev' }));
+    if (url.pathname.startsWith('/api/v1/')) {
+      const actor = actorOf(req.headers.authorization?.replace(/^Bearer /, '') ?? '');
+      return json(actor ? route(req.method, url.pathname.slice(7), url.searchParams, entry.body, actor) : fail(401, 'unauthorized'));
+    }
+    // Assets, with the single-page fallback of the real deployment.
+    const asset = new URL('.' + url.pathname, w.dist);
+    const file = url.pathname !== '/' && existsSync(asset) ? asset : new URL('index.html', w.dist);
+    res.writeHead(200, { 'content-type': TYPES[extname(file.pathname)] });
+    res.end(readFileSync(file));
+  });
+
+  const sockets = new WebSocketServer({ noServer: true, handleProtocols: (offered) => (offered.has('concurrent.v1') ? 'concurrent.v1' : false) });
+  server.on('upgrade', (req, socket, head) => {
+    const bearer = req.headers['sec-websocket-protocol']?.split(', ').find((p) => p.startsWith('bearer.'))?.slice(7);
+    w.requests.push({ at: Date.now(), method: 'LIVE', path: req.url, url: req.url });
+    const actor = bearer && actorOf(bearer);
+    const device = req.url.split('/')[4];
+    if (!actor || !accessTo(actor, device)) return socket.end('HTTP/1.1 401 Unauthorized\r\n\r\n');
+    sockets.handleUpgrade(req, socket, head, (ws) => {
+      const s = { ws, device, actor, pressing: false, mustLift: false, silence: undefined, holding: false };
+      w.sockets.add(s);
+      send(s, frameOf(device));
+      const lift = () => {
+        clearTimeout(s.silence);
+        if (s.holding) set(device, null, 0);
+        s.holding = false;
+      };
+      ws.on('close', () => (lift(), w.sockets.delete(s)));
+      ws.on('message', (data) => {
+        const raw = JSON.parse(data.toString());
+        const message = LiveMessageSchema.safeParse(raw);
+        w.messages.push({ at: Date.now(), ...raw });
+        if (!message.success) return w.violations.push('live: ' + message.error.message);
+        if (message.data.type === 'auth') return (s.actor = actorOf(message.data.token)) ?? ws.close(4401);
+        if (s.actor.expires <= Date.now()) return ws.close(4401);
+        if (message.data.type === 'release') {
+          s.pressing = s.mustLift = false;
+          lift();
+          return send(s, frameOf(device));
+        }
+        s.pressing = true;
+        if (s.mustLift) return send(s, { type: 'error', error: 'release_required' });
+        const access = accessTo(s.actor, device);
+        const { mode, level } = message.data;
+        const check = access && checkCommand(access.grant, { mode, intensity: level, durationMs: 1000 }, Date.now(), null, access.owner);
+        if (!check?.allowed) return (s.mustLift = true), send(s, { type: 'error', error: check?.reason ?? 'device_not_found' });
+        s.holding = true;
+        clearTimeout(s.silence);
+        s.silence = setTimeout(lift, 1500);
+        set(device, mode, check.clamped.intensity);
+      });
+    });
+  });
+
+  await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+  w.close = () => {
+    w.drop();
+    server.closeAllConnections();
+    return new Promise((resolve) => server.close(resolve));
+  };
+  w.origin = `http://127.0.0.1:${port}`;
+  return w;
+}
