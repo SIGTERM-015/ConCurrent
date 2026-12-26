@@ -3,7 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { convertV4MiniflareOptions, Miniflare } from 'miniflare';
+import { convertV4MiniflareOptions, fetch as fetchSocket, Miniflare } from 'miniflare';
 import { chromium } from 'playwright';
 import { createClerkStandIn, encodePublishableKey } from '../clerk.mjs';
 import { createProvidersServer } from '../providers.mjs';
@@ -22,6 +22,7 @@ export async function startWorld() {
 	async function outbound(request) {
 		const url = new URL(request.url);
 		if (url.href === `https://${CLERK_HOST}/.well-known/jwks.json`) return Response.json({ keys: [clerk.jwk] });
+		if (url.host === 'broker.pishock.com') return fetchSocket(provider.url + url.pathname + url.search, { headers: { Upgrade: 'websocket' } });
 		if (url.host !== 'api.pishock.com' && url.host !== 'api.openshock.app') {
 			unexpected.push(request.url);
 			return new Response(null, { status: 502 });
@@ -107,7 +108,7 @@ export async function startWorld() {
 		errors,
 		urls,
 		unexpected,
-		/** What reached the shocker: `shock 20`, or `stop` for the vibration at 0 that stops a PiShock. */
+		/** What reached the shocker: `shock 20`, or `stop` for the end command and for the vibration at 0. */
 		sent: () => providers.commands.map((c) => (c.intensity === 0 ? 'stop' : `${c.mode} ${c.intensity}`)),
 		async close() {
 			await browser.close();

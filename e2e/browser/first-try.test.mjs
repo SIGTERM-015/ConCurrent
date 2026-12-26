@@ -56,6 +56,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await touch.up(1);
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');
 		assert.deepEqual(world.sent().slice(0, 3), ['vibrate 20', 'vibrate 20', 'vibrate 20']);
+		assert.equal(world.providers.commands[2].endpoint, 'broker');
 		const stop = world.providers.commands.find((c) => c.intensity === 0);
 		assert.ok(stop.at - lifted < 500, `the stop took ${stop.at - lifted} ms`);
 		assert.deepEqual([...new Set(world.providers.commands.map((c) => c.target))], [`shocker:${shocker.ShockerId}`]);

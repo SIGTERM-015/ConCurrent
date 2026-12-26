@@ -1,11 +1,13 @@
 // Local fake of both provider HTTP APIs:
 // - PiShock Public API v1 (https://api.pishock.com, swagger/v1/swagger.json)
+// - PiShock real-time broker (wss://broker.pishock.com/v2)
 // - OpenShock API (https://api.openshock.app, openapi.json)
 //
 // Usable programmatically from Playwright or Node tests via `createProvidersServer(...)`, or from the command line:
 //   node e2e/providers.mjs --port 4221
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -829,6 +831,45 @@ export function createProvidersServer(options = {}) {
 		}
 	});
 
+	// The broker, next to the HTTP API. `configure('pishock', { broker: false })` turns it off, and a forced status
+	// fails here too.
+	const broker = new WebSocketServer({ noServer: true });
+	server.on('upgrade', (req, socket, head) => {
+		const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+		if (url.pathname !== '/v2' || state.pishock.broker === false) return socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n');
+		broker.handleUpgrade(req, socket, head, (ws) => ws.on('message', (data) => ws.send(JSON.stringify(answerBroker(url, String(data))))));
+	});
+
+	function answerBroker(url, OriginalCommand) {
+		const failed = (ErrorCode, Message) => ({ ErrorCode, IsError: true, Message, OriginalCommand });
+		const done = (Message) => ({ ErrorCode: null, IsError: false, Message, OriginalCommand });
+		const { username, apiKey, userId, owned, shared, status } = state.pishock;
+		if (url.searchParams.get('Username') !== username || url.searchParams.get('ApiKey') !== apiKey)
+			return failed('AUTH_ERROR', 'Not authorized.');
+		const message = JSON.parse(OriginalCommand);
+		if (message.Operation === 'PING') return done('PONG');
+		if (message.Operation !== 'PUBLISH') return failed('UNKNOWN', 'Unknown operation.');
+		for (const { Target, Body } of message.PublishCommands) {
+			const own = owned.find((s) => Target === `c${s.HubId}-ops` && Body.id === s.ShockerId);
+			const share = shared.find((s) => Target === `c${s.ClientId}-sops-${s.ShareCode}` && Body.id === s.Id);
+			const mode = { s: 'shock', v: 'vibrate', b: 'sound', e: 'stop' }[Body.m];
+			const valid = mode && Number.isInteger(Body.i) && Number.isInteger(Body.d) && Body.r === true && Body.l?.u === userId;
+			const refused = status != null || !valid || !(own || share);
+			commands.push({
+				at: clock(),
+				provider: 'pishock',
+				endpoint: 'broker',
+				target: own ? `shocker:${own.ShockerId}` : share ? `share:${share.ShareCode}` : Target,
+				mode,
+				intensity: Body.i,
+				durationMs: Body.d,
+				status: refused ? 'error' : 'published',
+			});
+			if (refused) return failed('PERMISSION_DENIED', 'Not allowed.');
+		}
+		return done('Publish successful.');
+	}
+
 	return {
 		server,
 		commands,
@@ -854,6 +895,7 @@ export function createProvidersServer(options = {}) {
 			return { host, port: actualPort, url: baseUrl, pishockUrl: baseUrl, openshockUrl: baseUrl };
 		},
 		close() {
+			for (const ws of broker.clients) ws.terminate();
 			return new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve())));
 		},
 	};
