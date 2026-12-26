@@ -195,7 +195,6 @@ webhooks.post('/hooks/:webhookId', async (c) => {
       .bind(row.id, verified.nonce, (verified.timestamp + TOLERANCE_SECONDS) * 1000 + 1000),
   ]);
   if (!fresh!.meta.changes) return c.json({ error: 'replayed' }, 409);
-  if (!(await underLimit(db, 'hook:' + row.id, PER_WEBHOOK, now))) return c.json({ error: 'rate_limited' }, 429);
   let payload: unknown;
   try {
     payload = JSON.parse(raw);
@@ -203,6 +202,9 @@ webhooks.post('/hooks/:webhookId', async (c) => {
     return c.json({ error: 'invalid_json' }, 400);
   }
   const match = renderCommand(WebhookRulesSchema.parse(JSON.parse(row.rules)), payload);
+  const { mode } = match?.command ?? {};
+  if (mode !== 'stop' && !(await underLimit(db, 'hook:' + row.id, PER_WEBHOOK, now)))
+    return c.json({ error: 'rate_limited' }, 429);
   if (!match) return c.json({ matched: null });
   const actor = { kind: 'member', id: memberOf(row.id), expires: now + 60_000 } as const;
   const client = { device: row.deviceId, actor, socket: null };

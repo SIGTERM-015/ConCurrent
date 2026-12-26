@@ -11,7 +11,7 @@ The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBL
 | `view` | Read device state and request an emergency stop |
 | `vibrate`, `sound`, `shock` | Granted output modes. Every mode starts off for an invited member or guest. The owner has all three on their own device |
 | `maxIntensity`, `maxDuration` | Maximum intensity (0 to 100) and total duration (seconds) |
-| `cooldown` | Minimum seconds between commands |
+| `cooldown` | Minimum seconds between the end of one output and the next command |
 | `schedule` | Weekly UTC time windows for output |
 | `games`, `webhooks` | `games` is checked by the web client's mini-games screen; `webhooks` is reserved in the grant schema |
 | `expiresAt` | End of access, required for guests |

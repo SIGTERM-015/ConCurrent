@@ -29,6 +29,10 @@ type Output = {
   mode: DriverCommand['mode'];
   intensity: number;
   startedAt: number;
+  /** The clock starts with the first pulse, not while waiting for a stop or the database. */
+  askedAt: number;
+  /** The link the pulses go to. A relink ends the output instead of moving it. */
+  link?: string | null;
   endsAt: number;
   heartbeatAt: number;
   /** When the next pulse is due. Infinity while one is being sent. */
@@ -73,6 +77,8 @@ export class DeviceSession extends DurableObject<Env> {
   private readonly starting = new Set<Start>();
   private sending: Promise<DriverResult> | null = null;
   private stopping: Promise<DriverResult> | null = null;
+  /** Stops whose sender is still being checked. No pulse leaves meanwhile. */
+  private readonly asked = new Set<Promise<unknown>>();
   private readonly verify = createVerifier();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -95,12 +101,18 @@ export class DeviceSession extends DurableObject<Env> {
 
   /** Stops everyone. A linked device is told to stop even when nothing seems to be running. */
   private async stopAll(client: Client): Promise<Reply> {
-    const permission = await access(this.env.DB, client.actor, client.device);
-    if (!permission) return { ok: false, error: 'device_not_found' };
-    const check = checkCommand(permission.grant, { mode: 'stop' }, Date.now(), null, permission.owner);
-    if (!check.allowed) return { ok: false, error: check.reason };
-    const stopped = await this.cut(client.device, permission.kind);
-    await this.log(client, permission.spaceId, { mode: 'stop' }, stopped.ok ? 'stopped' : 'stop_failed');
+    const asked = access(this.env.DB, client.actor, client.device).catch(() => undefined);
+    this.asked.add(asked);
+    const permission = await asked;
+    this.asked.delete(asked);
+    if (permission === null) return { ok: false, error: 'device_not_found' };
+    // The token was good. When the database cannot say more, stopping is the safe answer.
+    if (permission) {
+      const check = checkCommand(permission.grant, { mode: 'stop' }, Date.now(), null, permission.owner);
+      if (!check.allowed) return { ok: false, error: check.reason };
+    }
+    const stopped = await this.cut(client.device, permission?.kind ?? 'pishock');
+    await this.log(client, permission?.spaceId ?? '', { mode: 'stop' }, stopped.ok ? 'stopped' : 'stop_failed');
     await this.broadcast(client.device);
     return stopped.ok
       ? { ok: true, state: this.frame() }
@@ -122,25 +134,21 @@ export class DeviceSession extends DurableObject<Env> {
   }
 
   /** Cancels everything received so far, makes everyone lift, and stops the device. */
-  private async cut(device: string, kind: DeviceDriver['kind']): Promise<DriverResult> {
+  private cut(device: string, kind: DeviceDriver['kind']): Promise<DriverResult> {
     this.starting.clear();
     for (const ws of this.ctx.getWebSockets()) if (this.attachment(ws).pressing) this.mark(ws, { mustLift: true });
-    const driver = this.output?.driver;
-    this.output = null;
-    if (driver) return this.halt(driver);
-    try {
-      const hardware = await connectedDriver(this.env, device);
-      this.simulated = hardware === null;
-      return await this.halt(hardware ?? simulator(kind));
-    } catch {
-      return this.stopFailed('Stored credentials cannot be read');
-    }
+    return this.halt(device, kind, this.take()?.driver);
   }
 
   private async start(start: Start): Promise<Failure | null> {
     const { client } = start;
     this.starting.add(start);
-    const permission = await this.permissionOf(client);
+    let permission: Access | null;
+    try {
+      permission = await this.permissionOf(client);
+    } catch {
+      return { error: this.starting.delete(start) ? 'state_unavailable' : 'cancelled' };
+    }
     if (!this.starting.delete(start)) return { error: 'cancelled' };
     if (!permission) return { error: 'device_not_found' };
     const now = Date.now();
@@ -156,7 +164,7 @@ export class DeviceSession extends DurableObject<Env> {
     }
     if (active) {
       if (active.client.socket !== client.socket) this.markSocket(active.client.socket, { mustLift: true });
-      this.output = null;
+      this.take();
       // The first pulse waits for this stop, so the two never cross.
       const ended = this.end(active);
       if (intensity === 0) await ended;
@@ -168,6 +176,7 @@ export class DeviceSession extends DurableObject<Env> {
       intensity,
       // Starting again from another tab does not restart the time a member has left.
       startedAt: mine ? active.startedAt : now,
+      askedAt: now,
       endsAt: Math.min(now + durationMs, NEVER),
       heartbeatAt: now,
       nextAt: 0,
@@ -189,14 +198,17 @@ export class DeviceSession extends DurableObject<Env> {
     while (this.stopping) await this.stopping;
     let permission: Access | null;
     let driver: DeviceDriver;
+    let link: string | null;
     try {
       const [allowed, hardware] = await Promise.all([this.permissionOf(client), connectedDriver(this.env, client.device)]);
       permission = allowed;
       this.simulated = hardware === null;
       driver = hardware ?? simulator(allowed?.kind ?? 'pishock');
+      link = hardware?.link ?? null;
     } catch {
       return this.output === out ? this.finish(out, { error: 'credentials_unavailable' }) : { error: 'cancelled' };
     }
+    for (const asked of this.asked) await asked;
     if (this.output !== out) return { error: 'cancelled' };
     const now = Date.now();
     if (!permission) return this.finish(out, { error: 'device_not_found' });
@@ -210,6 +222,12 @@ export class DeviceSession extends DurableObject<Env> {
     );
     if (!check.allowed) return this.finish(out, { error: check.reason });
     const command = check.clamped as DriverCommand;
+    if (out.sent && out.link !== link) return this.finish(out, { error: 'cancelled' });
+    out.link = link;
+    if (!out.sent) {
+      out.endsAt = Math.min(out.endsAt + now - out.askedAt, NEVER);
+      if (out.startedAt === out.askedAt) out.startedAt = now;
+    }
     const left = this.endOf(out, permission) - now;
     if (left < driver.timing.minMs)
       return this.finish(out, out.sent ? null : { error: 'duration_too_short', detail: `${driver.timing.minMs} ms` });
@@ -226,7 +244,11 @@ export class DeviceSession extends DurableObject<Env> {
     if (!sent.ok) return this.finish(out, { error: 'send_failed', detail: sent.error });
     out.nextAt = now + Math.min(driver.timing.renewMs, left);
     this.shown = { ...this.shown, acknowledgedLevel: command.intensity, lastAckAt: Date.now() };
-    await this.save();
+    try {
+      await this.save();
+    } catch {
+      return this.output === out ? this.finish(out, { error: 'state_unavailable' }) : null;
+    }
     await this.broadcast(client.device);
     return null;
   }
@@ -239,7 +261,7 @@ export class DeviceSession extends DurableObject<Env> {
 
   /** Ends `out` from inside the chain: time is up, access ended, the finger went silent, or a pulse failed. */
   private async finish(out: Output, failure: Failure | null): Promise<Failure | null> {
-    this.output = null;
+    this.take();
     this.markSocket(out.client.socket, { mustLift: true });
     await this.end(out);
     const socket = this.socketOf(out.client.socket);
@@ -248,45 +270,63 @@ export class DeviceSession extends DurableObject<Env> {
     return failure;
   }
 
+  /** Takes the output off, so that nothing more is sent for it. A cooldown counts from here. */
+  private take() {
+    const out = this.output;
+    this.output = null;
+    if (out?.sent) this.lastCommandAt = Date.now();
+    return out;
+  }
+
   /** Stops the device after `out` was taken off. */
   private async end(out: Output) {
-    if (out.driver) return void (await this.halt(out.driver));
-    if (!out.sent) return this.save();
-    await this.cut(out.client.device, 'pishock');
+    if (!out.sent) return this.keep();
+    await this.halt(out.client.device, 'pishock', out.driver);
   }
 
   /** Tells the device to stop, now and again after any pulse still on its way to the provider. */
-  private async halt(driver: DeviceDriver): Promise<DriverResult> {
+  private async halt(device: string, kind: DeviceDriver['kind'], known?: DeviceDriver): Promise<DriverResult> {
     const sending = this.sending;
     const previous = this.stopping;
-    const attempt = () => driver.stop().catch((): DriverResult => ({ ok: false, error: 'The provider did not answer' }));
-    const run = (async () => {
-      let result = await attempt();
+    const attempt = (driver: DeviceDriver) => driver.stop().catch((): DriverResult => ({ ok: false, error: 'The provider did not answer' }));
+    const run = (async (): Promise<DriverResult> => {
+      let driver = known;
+      if (!driver)
+        try {
+          const hardware = await connectedDriver(this.env, device);
+          this.simulated = hardware === null;
+          driver = hardware ?? simulator(kind);
+        } catch {
+          await previous;
+          return { ok: false, error: 'Stored credentials cannot be read' };
+        }
+      let result = await attempt(driver);
       if (sending) {
         await sending;
-        result = await attempt();
+        result = await attempt(driver);
       }
       for (const ms of STOP_RETRY_MS) {
         if (result.ok) break;
         await wait(ms);
-        result = await attempt();
+        result = await attempt(driver);
       }
       await previous;
       return result;
     })();
     this.stopping = run;
+    // A restart during the stop must not bring the output back.
+    void this.keep();
     const result = await run;
     if (this.stopping === run) this.stopping = null;
     if (!result.ok) return this.stopFailed(result.error);
-    // Someone may already be waiting to send again. Their level is not this stop's to clear.
-    if (!this.output) this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: Date.now(), stopUnconfirmed: false };
-    await this.save();
+    this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: Date.now(), stopUnconfirmed: false };
+    await this.keep();
     return result;
   }
 
   private async stopFailed(error: string): Promise<DriverResult> {
-    if (!this.output) this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, stopUnconfirmed: true };
-    await this.save();
+    this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, stopUnconfirmed: true };
+    await this.keep();
     return { ok: false, error };
   }
 
@@ -340,9 +380,12 @@ export class DeviceSession extends DurableObject<Env> {
     if (client.mustLift) return this.push(ws, { type: 'error', error: 'release_required' });
     const out = this.output;
     if (out?.client.socket === client.socket) {
+      const lowered = level < out.intensity;
       out.heartbeatAt = Date.now();
       out.intensity = level;
       out.mode = mode;
+      // A restart must not bring a higher level back.
+      if (lowered) void this.keep();
       return this.push(ws, this.frame());
     }
     // The first message of a hold is still being checked. The newest level wins.
@@ -369,7 +412,7 @@ export class DeviceSession extends DurableObject<Env> {
     for (const start of this.starting) if (start.client.socket === socket) this.starting.delete(start);
     const out = this.output;
     if (out?.client.socket !== socket) return this.push(ws, this.frame());
-    this.output = null;
+    this.take();
     await this.end(out);
     await this.broadcast(device);
   }
@@ -455,6 +498,8 @@ export class DeviceSession extends DurableObject<Env> {
   private async save() {
     const out = this.output;
     const saved: Saved = { output: null, shown: this.shown, lastCommandAt: this.lastCommandAt, simulated: this.simulated };
+    if (this.stopping)
+      saved.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, stopUnconfirmed: true };
     if (out) {
       const { driver: _, ...plain } = out;
       saved.output = plain;
@@ -465,6 +510,14 @@ export class DeviceSession extends DurableObject<Env> {
     const silentAt = out.client.socket === null ? Infinity : out.heartbeatAt + HEARTBEAT_MS;
     const at = Math.min(out.nextAt, silentAt);
     await this.ctx.storage.setAlarm(at === Infinity ? Date.now() + FALLBACK_ALARM_MS : at);
+  }
+  /** Saves after a stop, whose answer must not depend on storage. */
+  private async keep() {
+    try {
+      await this.save();
+    } catch (error) {
+      console.error('save', error);
+    }
   }
   /** Losing an audit row must never break an output or a stop. */
   private async log(client: Client, spaceId: string, command: Command, outcome: string) {

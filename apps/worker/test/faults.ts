@@ -1,0 +1,52 @@
+import worker, { DeviceSession as Base } from '../src/index';
+// The real Worker, plus a way to slow down or fail the database and storage of a device session, or restart it.
+const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, arrivals: [] as any[] });
+const gate = async (sql: string) => {
+  if (p.dbDelay) await new Promise((r) => setTimeout(r, p.dbDelay));
+  if (p.dbFail > 0 && !sql.includes('audit_log')) {
+    p.dbFail--;
+    throw new Error('D1_ERROR: injected');
+  }
+};
+const wrap = (db: any) => ({
+  prepare(sql: string) {
+    const st = (s: any): any => ({
+      bind: (...a: any[]) => st(s.bind(...a)),
+      first: async (...a: any[]) => (await gate(sql), s.first(...a)),
+      all: async () => (await gate(sql), s.all()),
+      run: async () => (await gate(sql), s.run()),
+    });
+    return st(db.prepare(sql));
+  },
+});
+export class DeviceSession extends Base {
+  constructor(ctx: any, env: any) {
+    super(ctx, { ...env, DB: wrap(env.DB) });
+    const put = ctx.storage.put.bind(ctx.storage);
+    ctx.storage.put = async (...a: any[]) => {
+      if (p.putFail > 0) {
+        p.putFail--;
+        throw new Error('storage: injected');
+      }
+      return put(...a);
+    };
+  }
+  async command(client: any, command: any) {
+    p.arrivals.push({ at: Date.now(), mode: command.mode });
+    return super.command(client, command);
+  }
+  crash() {
+    (this as any).ctx.abort('injected restart');
+  }
+}
+export default {
+  async fetch(req: Request, env: any, ctx: any) {
+    const url = new URL(req.url);
+    if (url.pathname !== '/__faults') return (worker as any).fetch(req, env, ctx);
+    const { set, crash } = (await req.json()) as any;
+    if (set) Object.assign(p, set);
+    const of = (id: string) => env.SESSIONS.get(env.SESSIONS.idFromName(id));
+    if (crash) await of(crash).crash().catch(() => {});
+    return Response.json({ arrivals: p.arrivals });
+  },
+};
