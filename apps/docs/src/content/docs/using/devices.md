@@ -5,7 +5,7 @@ description: Sign in, add a PiShock or OpenShock device, or try the app without 
 
 ## Sign in
 
-Open [concurrent.sigterm.vodka](https://concurrent.sigterm.vodka) (or install the [Android app](../../android-widgets/)) and tap **Sign in**. On our servers you can sign in with **Discord** or **email**. If you deploy your own server, you choose the sign-in methods in Clerk.
+Open [concurrent.sigterm.vodka](https://concurrent.sigterm.vodka) (or install the [Android app](../../android-widgets/)) and sign in. On our servers that is with **Discord** or **email**. If you deploy your own server, you choose the sign-in methods in Clerk.
 
 You do not need a device of your own to use ConCurrent:
 
