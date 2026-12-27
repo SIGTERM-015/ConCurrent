@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const WORKER = fileURLToPath(new URL('../apps/worker/', import.meta.url));
 const CONFIG = resolve(WORKER, '.cloudflare/output/v1/workers/default/worker.config.json');
 
-export function configFor(config, { name, domains, databaseId, certificates = '' }) {
+export function configFor(config, { name, domains, databaseId, certificates = '', contact = '' }) {
 	for (const [key, value] of Object.entries({ name, domains, databaseId })) if (!value) throw new Error(`${key} is missing.`);
 	const { env } = config;
 	return {
@@ -21,6 +21,7 @@ export function configFor(config, { name, domains, databaseId, certificates = ''
 			DB: { ...env.DB, id: databaseId },
 			SESSIONS: { ...env.SESSIONS, worker: name },
 			ANDROID_CERT_SHA256: { type: 'text', value: certificates },
+			CONTACT: { type: 'text', value: contact },
 		},
 	};
 }
@@ -32,9 +33,9 @@ function cf(...args) {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const { WORKER_NAME, DOMAINS, D1_ID, ANDROID_CERT_SHA256 } = process.env;
+	const { WORKER_NAME, DOMAINS, D1_ID, ANDROID_CERT_SHA256, CONTACT } = process.env;
 	const options = process.argv.slice(2);
-	const config = configFor(JSON.parse(readFileSync(CONFIG, 'utf8')), { name: WORKER_NAME, domains: DOMAINS, databaseId: D1_ID, certificates: ANDROID_CERT_SHA256 });
+	const config = configFor(JSON.parse(readFileSync(CONFIG, 'utf8')), { name: WORKER_NAME, domains: DOMAINS, databaseId: D1_ID, certificates: ANDROID_CERT_SHA256, contact: CONTACT });
 	writeFileSync(CONFIG, JSON.stringify(config));
 	if (!options.includes('--dry-run')) cf('d1', 'migrations', 'apply', D1_ID, '--dir', 'migrations');
 	cf('deploy', '--prebuilt', ...options);

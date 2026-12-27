@@ -69,6 +69,9 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
   const people = read && read.members.filter((m) => m.kind !== 'owner');
   const owner = read?.members.find((m) => m.kind === 'owner');
   const links = read?.links ?? [];
+  /** The device whose list is of this visit. The one kept from another shows, but acting on it could undo what changed since. */
+  const [current, setCurrent] = useState<string>();
+  const old = read !== null && current !== device.id;
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Open | null>(null);
 
@@ -77,6 +80,7 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
     try {
       const [members, links] = await Promise.all([api.members(device.id), api.invitations(device.id)]);
       setRead({ members, links });
+      setCurrent(device.id);
     } catch (e) {
       setRead(null);
       setError(explain(e));
@@ -124,76 +128,78 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
           </button>
         </span>
       </div>
-      <div class="rows">
-        {error ? (
-          <div class="problem" role="alert">
-            <p>{t('La lista no ha cargado.', 'The list did not load.')} {error}</p>
-            <div class="actions">
-              <button class="action" onClick={load}>
-                {t('Reintentar', 'Try again')}
+      <div inert={old}>
+        <div class="rows">
+          {error ? (
+            <div class="problem" role="alert">
+              <p>{t('La lista no ha cargado.', 'The list did not load.')} {error}</p>
+              <div class="actions">
+                <button class="action" onClick={load}>
+                  {t('Reintentar', 'Try again')}
+                </button>
+              </div>
+            </div>
+          ) : !people ? (
+            <p class="sub pad">{t('Cargando…', 'Loading…')}</p>
+          ) : (
+            people.map((m, i) => (
+              <div class={'row' + (m.grant?.paused ? ' off' : '')} key={m.userId}>
+                <button class="opens" onClick={() => setOpen({ sheet: 'person', person: m })}>
+                  <img class={'mini' + (i % 2 ? ' alt' : '')} src={printURL()} alt="" />
+                  <span class="text">
+                    <strong>{nameOf(m)}</strong>
+                    <small>{summary(m)}</small>
+                  </span>
+                </button>
+                {m.grant && <Switch label={mayUse(nameOf(m))} on={!m.grant.paused} onTurn={(on) => turn(m.grant!, on, (grant) => api.updateGrant(device.id, m.userId, grant))} />}
+              </div>
+            ))
+          )}
+        </div>
+        {people?.length === 0 && links.length === 0 && (
+          <p class="sub pad">{t('Nadie todavía. Invita con un enlace.', 'Nobody yet. Invite someone with a link.')}</p>
+        )}
+        {people?.some(canTell) && (
+          <button class="row tell" onClick={() => setOpen({ sheet: 'tell' })}>
+            <span class="text">
+              <strong>{t('Avisar cuando me lo pongo', 'Tell people when I put it on')}</strong>
+              <small>{toldText(people)}</small>
+            </span>
+            <span class="arrow" aria-hidden="true">
+              ↗
+            </span>
+          </button>
+        )}
+        {shared.length > 0 && (
+          <>
+            <h2 class="section-title">{t('Enlaces', 'Links')}</h2>
+            <LinkRows links={shared} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
+          </>
+        )}
+        {people && (
+          <>
+            <div class="between section-head">
+              <h2 class="section-title">API</h2>
+              <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['key'] })}>
+                {t('+ Crear clave', '+ Create key')}
               </button>
             </div>
-          </div>
-        ) : !people ? (
-          <p class="sub pad">{t('Cargando…', 'Loading…')}</p>
-        ) : (
-          people.map((m, i) => (
-            <div class={'row' + (m.grant?.paused ? ' off' : '')} key={m.userId}>
-              <button class="opens" onClick={() => setOpen({ sheet: 'person', person: m })}>
-                <img class={'mini' + (i % 2 ? ' alt' : '')} src={printURL()} alt="" />
-                <span class="text">
-                  <strong>{nameOf(m)}</strong>
-                  <small>{summary(m)}</small>
-                </span>
-              </button>
-              {m.grant && <Switch label={mayUse(nameOf(m))} on={!m.grant.paused} onTurn={(on) => turn(m.grant!, on, (grant) => api.updateGrant(device.id, m.userId, grant))} />}
-            </div>
-          ))
+            <p class="sub">
+              {t(`Usa ${device.name} desde tus programas o desde una IA.`, `Use ${device.name} from your own programs or from an AI.`)}{' '}
+              <span class="unbroken">
+                <a href="/openapi.json" target="_blank">
+                  OpenAPI
+                </a>{' '}
+                ·{' '}
+                <a href="https://sigterm-015.github.io/ConCurrent/api/" target="_blank" rel="noreferrer">
+                  {t('Documentación', 'Docs')}
+                </a>
+              </span>
+            </p>
+            {keys.length > 0 && <LinkRows links={keys} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
+          </>
         )}
       </div>
-      {people?.length === 0 && links.length === 0 && (
-        <p class="sub pad">{t('Nadie todavía. Invita con un enlace.', 'Nobody yet. Invite someone with a link.')}</p>
-      )}
-      {people?.some(canTell) && (
-        <button class="row tell" onClick={() => setOpen({ sheet: 'tell' })}>
-          <span class="text">
-            <strong>{t('Avisar cuando me lo pongo', 'Tell people when I put it on')}</strong>
-            <small>{toldText(people)}</small>
-          </span>
-          <span class="arrow" aria-hidden="true">
-            ↗
-          </span>
-        </button>
-      )}
-      {shared.length > 0 && (
-        <>
-          <h2 class="section-title">{t('Enlaces', 'Links')}</h2>
-          <LinkRows links={shared} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
-        </>
-      )}
-      {people && (
-        <>
-          <div class="between section-head">
-            <h2 class="section-title">API</h2>
-            <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['key'] })}>
-              {t('+ Crear clave', '+ Create key')}
-            </button>
-          </div>
-          <p class="sub">
-            {t(`Usa ${device.name} desde tus programas o desde una IA.`, `Use ${device.name} from your own programs or from an AI.`)}{' '}
-            <span class="unbroken">
-              <a href="/openapi.json" target="_blank">
-                OpenAPI
-              </a>{' '}
-              ·{' '}
-              <a href="https://sigterm-015.github.io/ConCurrent/api/" target="_blank" rel="noreferrer">
-                {t('Documentación', 'Docs')}
-              </a>
-            </span>
-          </p>
-          {keys.length > 0 && <LinkRows links={keys} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
-        </>
-      )}
       {open?.sheet === 'invite' && (
         <InviteSheet
           api={api}

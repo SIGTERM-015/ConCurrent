@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { URL } from 'node:url';
-import { bindings, defineConfig, exports } from 'cf/config';
+import { bindings, defineConfig, exports, triggers } from 'cf/config';
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' };
 
 const webBuilt = existsSync(new URL('../web/dist/index.html', import.meta.url));
@@ -11,6 +11,7 @@ export default defineConfig({
     compatibilityDate: '2026-12-01',
     compatibilityFlags: ['nodejs_compat'],
     entrypoint,
+    triggers: [triggers.scheduled({ schedule: '17 4 * * *' })],
     exports: { DeviceSession: exports.durableObject({ storage: 'sqlite' }) },
     // Hostnames on zones of the same Cloudflare account. DNS and certificates are created on deploy.
     domains: process.env.CONCURRENT_DOMAINS?.split(','),
@@ -22,6 +23,8 @@ export default defineConfig({
           runWorkerFirst: [
             '/',
             '/g/*',
+            '/privacy',
+            '/terms',
             '/api/*',
             '/healthz',
             '/config',
@@ -42,6 +45,7 @@ export default defineConfig({
       PISHOCK_BASE_URL: bindings.text(process.env.PISHOCK_BASE_URL ?? ''),
       OPENSHOCK_BASE_URL: bindings.text(process.env.OPENSHOCK_BASE_URL ?? ''),
       ANDROID_CERT_SHA256: bindings.text(process.env.ANDROID_CERT_SHA256 ?? ''),
+      CONTACT: bindings.text(process.env.CONTACT ?? ''),
       CREDENTIALS_KEY: bindings.secret(),
       GUEST_TOKEN_SECRET: bindings.secret(),
       ASSETS: webBuilt ? bindings.assets() : undefined,

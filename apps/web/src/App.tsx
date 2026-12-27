@@ -17,10 +17,12 @@ import { Control } from './screens/Control';
 import { later, Puesto } from './screens/Puesto';
 import { Cuenta } from './screens/Cuenta';
 import { Acceso, summary } from './screens/Acceso';
+import { LegalLinks } from './screens/Legal';
 import { draftStore, Setup, type Draft } from './screens/Setup';
 import { Brand, Icon } from './ui/icons';
 import { listText, pageLabel, untilTime } from './ui/format';
 import { language, LANGUAGES, setLanguage, t } from './ui/language';
+import { ConfirmSheet } from './ui/sheet';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
 import { SkyBanner } from './ui/sky';
 
@@ -90,7 +92,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const [userId, setUserId] = useState<string | null>(null);
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [sheet, setSheet] = useState<'account' | 'invited' | 'worn' | 'blocked' | null>(null);
+  const [sheet, setSheet] = useState<'account' | 'delete' | 'invited' | 'worn' | 'blocked' | null>(null);
   const [message, setMessage] = useState('');
   const [update, setUpdate] = useState<Update | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -425,6 +427,28 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             // Whoever signs in here next must not read what is for this person. Without a network, leaving goes first.
             if (userId && given(userId)) await Promise.race([forget(api).catch(console.error), new Promise((done) => setTimeout(done, 3000))]);
           }}
+          onDelete={() => {
+            // Clerk asks in a window of its own, which an open sheet would cover.
+            setSheet(null);
+            void auth.confirm!().then((yes) => yes && setSheet('delete'), (error) => toast(explain(error)));
+          }}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'delete' && (
+        <ConfirmSheet
+          title={t('Eliminar la cuenta', 'Delete account')}
+          text={
+            owned
+              ? t('Se borran tus aparatos y todo lo tuyo. Quien hayas invitado pierde el acceso.', 'Your devices and everything of yours are deleted. Everyone you invited loses access.')
+              : t('Se borra todo lo tuyo y pierdes el acceso a lo que te han compartido.', 'Everything of yours is deleted, and you lose access to what others shared with you.')
+          }
+          action={t('Eliminar', 'Delete')}
+          run={async (force) => {
+            await api.deleteMe(force);
+            await auth.deleteAccount!();
+          }}
+          onDone={() => location.assign('/')}
           onClose={() => setSheet(null)}
         />
       )}
@@ -532,6 +556,7 @@ export function SignIn({ auth, invitation }: { auth: Auth; invitation?: Invitati
           {LANGUAGES[other]}
         </button>
       </p>
+      <LegalLinks accept />
     </main>
   );
 }

@@ -9,6 +9,8 @@ export type Env = AuthEnv & {
   PISHOCK_BASE_URL?: string;
   OPENSHOCK_BASE_URL?: string;
   ANDROID_CERT_SHA256?: string;
+  /** Where people write to whoever runs this server. With it there are a privacy page and terms. */
+  CONTACT?: string;
   VERSION: string;
   DB: D1Database;
   SESSIONS: DurableObjectNamespace<DeviceSession>;

@@ -1,4 +1,22 @@
-export { app, app as default } from './app';
+import type { Env } from './access';
+import { app } from './app';
+
+export { app };
 export { DeviceSession } from './session';
-export type { Env } from './access';
+export type { Env };
 export type { DeviceDriver, DriverCommand, DriverResult, DriverStatus } from '@concurrent/core';
+
+/** The privacy page says it: apps/web/src/screens/Legal.tsx. */
+const LOG_DAYS = 30;
+
+export default {
+  fetch: app.fetch,
+  /** Once a day: forgets who used what, and the addresses that called a webhook. */
+  async scheduled(_event, env) {
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM audit_log WHERE at<?').bind(now - LOG_DAYS * 86_400_000),
+      env.DB.prepare('DELETE FROM rate_limits WHERE window<?').bind(Math.floor(now / 60_000) - 1),
+    ]);
+  },
+} satisfies ExportedHandler<Env>;

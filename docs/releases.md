@@ -45,7 +45,7 @@ See [Deploy](deploy.md) for creating the D1 database, running migrations, genera
 
 The `deploy` job of the `release` workflow puts each release on the server of its channel: it downloads the published bundle, checks its checksum, applies the migrations, deploys with `scripts/deploy.mjs` and waits for `/healthz` to answer with the version. A fix for an older line is published and not deployed.
 
-Each channel is a GitHub environment, `nightly` or `stable`, with the variables `WORKER_NAME`, `HOST`, `DOMAINS` (when there are more than `HOST`), `D1_ID`, `CLOUDFLARE_ACCOUNT_ID` and `ANDROID_CERT_SHA256`, and the secret `CLOUDFLARE_API_TOKEN`. The secrets of the Worker are set once, on the first deploy ([Deploy](deploy.md)), and later ones keep them. To deploy a release again, run its `deploy` job again.
+Each channel is a GitHub environment, `nightly` or `stable`, with the variables `WORKER_NAME`, `HOST`, `DOMAINS` (when there are more than `HOST`), `D1_ID`, `CLOUDFLARE_ACCOUNT_ID`, `ANDROID_CERT_SHA256` and `CONTACT`, and the secret `CLOUDFLARE_API_TOKEN`. The secrets of the Worker are set once, on the first deploy ([Deploy](deploy.md)), and later ones keep them. To deploy a release again, run its `deploy` job again.
 
 A nightly shows a dusk sky in the header, a badge and another icon. The Worker adds them when its version is not a stable one, so the bundle that is promoted does not change.
 

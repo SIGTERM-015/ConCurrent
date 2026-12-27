@@ -45,3 +45,7 @@ Tap a device you own to open its menu:
 - **Delete** stops active output and removes the device for you and for everyone you invited.
 
 Under **Connected accounts**, tap **Remove** next to an account to delete its saved credentials. Any device linked through it is stopped and moved to the simulator.
+
+## Delete your account
+
+Open **Your account**, tap **Delete account** and confirm with **Delete**. Your devices, links, keys and history are deleted, everyone you invited loses access, and you lose access to what others shared with you. You may be asked for a code sent to your email first. It cannot be undone.

@@ -6,6 +6,7 @@ import { demoAuth, guestAuth, invitationIn, type Auth } from './auth';
 import { startClerk } from './auth/clerk';
 import { App, Entry, Failed, SignIn } from './App';
 import { noteApp, tellLanguage } from './control/notice';
+import { Legal, legalPage } from './screens/Legal';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
 import { language, t } from './ui/language';
@@ -66,6 +67,8 @@ async function account(): Promise<Auth | null> {
 }
 
 async function start() {
+  const legal = legalPage();
+  if (legal) return render(<Legal page={legal} />, root);
   const code = invitationIn(location.pathname);
   if (code) return join(code);
   if (new URLSearchParams(location.search).has('demo')) return demo();

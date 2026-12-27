@@ -225,6 +225,7 @@ jobs:
           WORKER_NAME: ${{ vars.WORKER_NAME }}
           DOMAINS: ${{ vars.DOMAINS || vars.HOST }}
           ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+          CONTACT: ${{ vars.CONTACT }}
         run: node scripts/deploy.mjs
       - name: Check that it answers with this version
         if: env.D1_ID

@@ -33,12 +33,13 @@ afterEach(async () => {
 
 /** Stands in for Clerk's two hosted bundles: a session for `user`, with tokens as short as the server says. */
 const CLERK_JS = `window.Clerk = {
-  user: window.__user ? { id: window.__user, primaryEmailAddress: { emailAddress: window.__user + '@example.test' } } : null,
+  user: window.__user ? { id: window.__user, primaryEmailAddress: { emailAddress: window.__user + '@example.test' }, delete: async () => { sessionStorage.setItem('deleted', '1'); await window.Clerk.signOut(); } } : null,
   get isSignedIn() { return !!this.user },
   session: window.__user ? { getToken: () => window.__token() } : null,
   async load(options) { if (!options?.ui?.ClerkUI) throw new Error('Clerk was not loaded with Ui components') },
   mountSignIn(el) { el.textContent = 'Formulario de Clerk' },
   addListener() {},
+  __internal_openReverification(props) { window.__asked = props },
   async signOut() { sessionStorage.setItem('out', '1'); location.reload() },
 };`;
 

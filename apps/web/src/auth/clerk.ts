@@ -7,10 +7,12 @@ import { color } from '../ui/theme';
 type ClerkGlobal = {
   load(options: { ui: { ClerkUI: unknown }; localization: unknown }): Promise<void>;
   isSignedIn: boolean;
-  user: { id: string; primaryEmailAddress?: { emailAddress: string } | null } | null | undefined;
+  user: { id: string; primaryEmailAddress?: { emailAddress: string } | null; delete(): Promise<void> } | null | undefined;
   session: { getToken(options?: { skipCache?: boolean }): Promise<string | null> } | null | undefined;
   mountSignIn(el: HTMLDivElement, props: Record<string, unknown>): void;
   signOut(): Promise<void>;
+  /** What the hooks of its React package open. Nothing public opens it without React. */
+  __internal_openReverification(props: { level: 'first_factor'; afterVerification(): void; afterVerificationCancelled(): void }): void;
   addListener(fn: () => void): void;
 };
 declare global {
@@ -100,5 +102,10 @@ export async function startClerk(publishableKey: string): Promise<Auth> {
         },
       }),
     signOut: () => clerk.signOut(),
+    confirm: () =>
+      new Promise((resolve) =>
+        clerk.__internal_openReverification({ level: 'first_factor', afterVerification: () => resolve(true), afterVerificationCancelled: () => resolve(false) }),
+      ),
+    deleteAccount: async () => clerk.user?.delete(),
   };
 }

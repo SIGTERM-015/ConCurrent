@@ -241,6 +241,7 @@ export class DemoClient implements ApiClient {
   }
   async takePushes() {}
   async dropPushes() {}
+  async deleteMe() {}
   async setTold(deviceId: string, userId: string, told: boolean) {
     for (const person of this.people.get(deviceId) ?? []) if (person.userId === userId) person.told = told;
   }

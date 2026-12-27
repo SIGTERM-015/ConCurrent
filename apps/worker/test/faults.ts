@@ -40,6 +40,7 @@ export class DeviceSession extends Base {
   }
 }
 export default {
+  scheduled: (worker as any).scheduled,
   async fetch(req: Request, env: any, ctx: any) {
     const url = new URL(req.url);
     if (url.pathname !== '/__faults') return (worker as any).fetch(req, env, ctx);

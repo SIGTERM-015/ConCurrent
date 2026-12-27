@@ -12,6 +12,7 @@ Runtime settings:
 - `GUEST_TOKEN_SECRET`: secret of at least 32 random bytes used to derive webhook secrets.
 - `CREDENTIALS_KEY`: standard base64 encoding of exactly 32 random bytes used for AES-256-GCM encryption of stored connections, device links and the Web Push signing key. Keep it stable across deployments sharing a database; rows encrypted with another key cannot be read.
 - `PISHOCK_BASE_URL`, `OPENSHOCK_BASE_URL`: optional test overrides for provider API base URLs (empty in production, where defaults `https://api.pishock.com` and `https://api.openshock.app` are used).
+- `CONTACT`: optional email address of whoever runs the server. With it, `/privacy` and `/terms` exist and the app links to them. Without it they answer `404`.
 - `ANDROID_CERT_SHA256`: optional comma-separated SHA-256 signing certificate fingerprints for both `app.concurrent.android` and `app.concurrent.android.nightly`, served at `GET /.well-known/assetlinks.json` (returns `404` when unset).
 
 See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local development.
@@ -28,6 +29,7 @@ Shared wire schemas live in `packages/core/src/contracts.ts`.
 
 ## Spaces and devices
 
+- `DELETE /me` deletes everything about the signed-in person: their spaces with every device, connection, invitation and key, their place in the spaces of others, their notifications and their rows in the use log. It stops their devices first, and answers `409 stop_unconfirmed` when one does not confirm it, unless `?force=true`. The account in Clerk is not touched: the web app deletes it next, after Clerk asks for a code.
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
 - `GET /spaces` lists accessible spaces (`Space[]`). `POST /spaces` creates a space (`{ name }`).
 - `GET /spaces/{spaceId}`, `PATCH /spaces/{spaceId}` (`{ name }`) and `DELETE /spaces/{spaceId}` read, rename and delete a space.

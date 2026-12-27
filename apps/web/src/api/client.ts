@@ -93,6 +93,8 @@ export interface LiveLink {
 export interface ApiClient {
   readonly kind: 'http' | 'demo';
   me(): Promise<MeView>;
+  /** Everything of this person on the server. */
+  deleteMe(force?: boolean): Promise<void>;
   createSpace(name: string): Promise<Space>;
   devices(): Promise<Device[]>;
   device(deviceId: string): Promise<Device>;
@@ -213,6 +215,9 @@ export class HttpClient implements ApiClient {
 
   me() {
     return this.read(MeViewSchema, 'GET', '/me');
+  }
+  async deleteMe(force = false) {
+    await this.request('DELETE', `/me${forced(force)}`);
   }
   createSpace(name: string) {
     return this.read(SpaceSchema, 'POST', '/spaces', { name });

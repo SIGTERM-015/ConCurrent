@@ -349,7 +349,7 @@ it('documents all public operations and their successful responses', async () =>
     '/b/{key}': 'post:200',
     '/devices/{deviceId}/link': 'delete:200 put:200',
     '/spaces/{spaceId}/connections/{connectionId}/shockers': 'get:200',
-    '/me': 'get:200',
+    '/me': 'delete:204 get:200',
     '/spaces': 'get:200 post:201',
     '/spaces/{spaceId}': 'delete:204 get:200 patch:200',
     '/devices': 'get:200',

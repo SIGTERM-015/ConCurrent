@@ -57,8 +57,9 @@ ConCurrent needs two cryptographic secrets and your Clerk publishable key:
 - `CREDENTIALS_KEY`: standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials, device links and the Web Push signing key in D1.
 - `CLERK_PUBLISHABLE_KEY`: the `pk_test_...` or `pk_live_...` key from Clerk.
 
-Optional text setting (set via `ANDROID_CERT_SHA256` when building/deploying):
+Optional text settings (environment variables when building):
 
+- `CONTACT`: an email address where people can reach you. With it, the app has a privacy page at `/privacy` and terms at `/terms`, and links to them. Read `apps/web/src/screens/Legal.tsx` first: they describe this code and have to be true of your server too.
 - `ANDROID_CERT_SHA256`: comma-separated SHA-256 certificate fingerprints for both `app.concurrent.android` and `app.concurrent.android.nightly`. When set, the Worker serves `GET /.well-known/assetlinks.json` for full-screen Trusted Web Activity verification and `/g/...` App Links. When unset, that path returns `404`. See [Android app and widget](android.md).
 
 Generate the two random secrets:
