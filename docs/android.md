@@ -27,15 +27,15 @@ Add the widget from the Android launcher's widget picker (**ConCurrent**). You c
 
 ### What the widget does
 
-- Shows the device name and the last known state (`En reposo`, `En marcha · 20 %`, `Ocupado`, `Sin conexión`). Tapping the state refreshes it; Android also refreshes it after a send and every 15 minutes, the platform minimum.
+- Shows the device name and the last known state (`Idle`, `Running · 20%`, `Busy`, `Offline`). Tapping the state refreshes it; Android also refreshes it after a send and every 15 minutes, the platform minimum.
 - The modes this person may use are on the widget, and **−** and **+** move the level in steps of 5, up to their cap. Every mode begins at the level chosen when the widget was set up. None of this sends anything. A low widget hides the modes.
-- The big button says what it sends (for example `Electro 30 % · 1 s`) and sends it on a single tap and shows `Enviado` or the refusal reason. A send is **never retried or queued**: one tap is at most one HTTP request, and a tap made offline fails immediately.
-- During a shot of 3 seconds or more the big button becomes **Parar**. It sends `POST /api/v1/devices/:id/stop`, retries transient failures, and shows `Parado` or `No confirmado`.
+- The big button says what it sends (for example `Shock 30% · 1 s`) and sends it on a single tap and shows `Sent` or the refusal reason. A send is **never retried or queued**: one tap is at most one HTTP request, and a tap made offline fails immediately.
+- During a shot of 3 seconds or more the big button becomes **Stop**. It sends `POST /api/v1/devices/:id/stop`, retries transient failures, and shows `Stopped` or `Not confirmed`.
 - Each button opens an activity that shows nothing (`WidgetTapActivity`), sends the request and closes within 1.5 seconds, even when the answer takes longer. It is not a broadcast because some phones do not let a broadcast start an app that is not running, and then a tap does nothing.
 - A widget made before the level could be changed keeps sending its one shot. Set it up again to get the rest.
 - A widget whose saved key cannot be read, or one that only stopped, opens its configuration on the next tap.
 - Tapping the rest of the widget opens ConCurrent.
-- The widget is light or dark as the phone is. The theme chosen inside ConCurrent, in **Tu cuenta**, is only for the app.
+- The widget is light or dark, and in Spanish or English, as the phone is. The theme and the language chosen inside ConCurrent, in **Your account**, are only for the app.
 
 Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` inside that shot: one of its modes, and no stronger or longer. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
 

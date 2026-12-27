@@ -50,7 +50,7 @@ it('goes on with the rest when one is cut, and brings it back only with a new to
   const { touch } = await holding(page);
   await until(() => of(band, holds()).length > 0);
   for (const s of w.sockets) if (s.device === band.id) s.ws.terminate();
-  await page.getByText('Banda: Se ha cortado el enlace').waitFor();
+  await page.getByText('Banda: Se ha cortado la conexión').waitFor();
   const [mine, theirs] = [of(device, holds()).length, of(band, holds()).length];
   await until(() => of(device, holds()).length > mine + 1);
   expect(of(band, holds())).toHaveLength(theirs);
@@ -98,10 +98,10 @@ it('says which device did not confirm its stop', async () => {
   await until(() => [...w.sockets].some((s) => s.device === band.id));
   for (const s of w.sockets)
     if (s.device === band.id) s.ws.send(JSON.stringify({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: true, busy: false }));
-  await page.getByText('No he podido confirmar la parada de Banda.').waitFor();
+  await page.getByText('Banda no ha confirmado la parada.').waitFor();
   await page.getByRole('button', { name: 'Parar otra vez' }).tap();
   await until(() => w.hits('POST', new RegExp(`devices/${band.id}/stop`)).length === 1);
-  await page.getByText('Parado.').waitFor();
+  await page.locator('.stop-failed.done').waitFor();
 });
 
 it('says that someone else is using it, and lets only the owner take over', async () => {
@@ -111,7 +111,7 @@ it('says that someone else is using it, and lets only the owner take over', asyn
   for (const page of [ada, vera, leo]) await linked(page);
   const { touch } = await holding(vera);
   for (const page of [ada, leo]) await page.locator('.link', { hasText: 'Ocupado' }).waitFor();
-  await leo.locator('.caption', { hasText: 'Espera a que termine.' }).waitFor();
+  await leo.locator('.caption', { hasText: 'Lo está usando otra persona.' }).waitFor();
   expect(await vera.locator('.link').innerText()).toContain('Conectado');
   expect(await leo.locator('.touch').getAttribute('aria-disabled')).toBe('true');
   await shot(leo, 'ocupado-phone');

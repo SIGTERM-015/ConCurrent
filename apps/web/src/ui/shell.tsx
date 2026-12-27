@@ -2,6 +2,7 @@
 import { createContext } from 'preact';
 import { useContext } from 'preact/hooks';
 import type { ControlState } from '../control/session';
+import { t } from './language';
 
 export type Shell = {
   /** Null when there is no device. */
@@ -22,18 +23,19 @@ export function StopFailed() {
   if (live.stop === 'done')
     return (
       <p class="stop-failed done" role="status">
-        <strong>Parado.</strong>
+        <strong>{t('Parado.', 'Stopped.')}</strong>
       </p>
     );
   const sending = live.stop === 'sending';
   return (
     <div class="stop-failed" role="alert">
       <p>
-        <strong>No he podido confirmar la parada{about && ` de ${about}`}.</strong> Si sigue, apaga o quita el aparato.
+        <strong>{about ? t(`${about} no ha confirmado la parada.`, `${about} did not confirm it stopped.`) : t('El aparato no ha confirmado la parada.', 'The device did not confirm it stopped.')}</strong>{' '}
+        {t('Si sigue, apágalo o quítatelo.', 'If it is still going, turn it off or take it off.')}
         {live.stopReason && <span> {live.stopReason}</span>}
       </p>
       <button onClick={stop} aria-disabled={sending}>
-        {sending ? 'Parando…' : 'Parar otra vez'}
+        {sending ? t('Parando…', 'Stopping…') : t('Parar otra vez', 'Stop again')}
       </button>
     </div>
   );

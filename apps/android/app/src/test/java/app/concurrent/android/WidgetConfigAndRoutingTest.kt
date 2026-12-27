@@ -34,7 +34,7 @@ private class TestXorCipher : KeyCipher {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "es")
 class WidgetConfigAndRoutingTest {
     private lateinit var context: Context
     private lateinit var store: WidgetKeyStore
@@ -207,5 +207,12 @@ class WidgetConfigAndRoutingTest {
         assertEquals("Electro 30 % · 1 s", label)
         val fractional = WidgetFormatting.shotLabel(context, WidgetShot("vibrate", 15, 1500))
         assertEquals("Vibración 15 % · 1,5 s", fractional)
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun labelsAreInEnglishOnAPhoneInEnglish() {
+        assertEquals("Shock 30% · 1 s", WidgetFormatting.shotLabel(context, WidgetShot("shock", 30, 1000)))
+        assertEquals("Vibration 15% · 1.5 s", WidgetFormatting.shotLabel(context, WidgetShot("vibrate", 15, 1500)))
     }
 }

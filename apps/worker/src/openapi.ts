@@ -38,7 +38,7 @@ function document() {
   const r = new OpenAPIRegistry();
   for (const [name, description, bearerFormat] of [
     ['ClerkBearer', 'Clerk session JWT', 'JWT'],
-    ['GuestToken', 'cg_ and the code of an API key or a public link. Make a key in the app, under Acceso, API', 'opaque'],
+    ['GuestToken', 'cg_ and the code of an API key or a public link. Make a key in the app, under Access, API', 'opaque'],
     ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, and optionally sending one fixed shot on one device', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {

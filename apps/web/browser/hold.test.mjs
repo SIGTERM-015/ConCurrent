@@ -27,7 +27,7 @@ it('Electro starts at the agreed level and sends exactly what it shows', async (
   w.seed();
   const page = await open();
   await linked(page);
-  for (let i = 0; i < 15; i++) await page.getByRole('button', { name: 'Subir un nivel' }).tap();
+  for (let i = 0; i < 15; i++) await page.getByRole('button', { name: 'Subir el nivel' }).tap();
   expect(await number(page)).toContain('35');
   await page.getByRole('button', { name: 'Electro' }).tap();
   expect(await number(page)).toContain('20');
@@ -54,7 +54,7 @@ it('outlives its token, and comes back by itself without bringing the hold back'
   const count = holds().length;
   await page.waitForTimeout(900);
   expect(holds()).toHaveLength(count);
-  await page.getByText('Se ha cortado el enlace').waitFor();
+  await page.getByText('Se ha cortado la conexión').waitFor();
   await shot(page, 'enlace-recuperado-phone');
   await touch.up(1);
 });
@@ -144,7 +144,7 @@ it('says how to raise the level, before and during the hold, and marks where it 
     const page = await open(options);
     await linked(page);
     await page.getByText('Mantén pulsado y desliza').waitFor();
-    await page.getByText('Hacia arriba sube, hacia abajo baja.').waitFor();
+    await page.getByText('Arriba sube, abajo baja.').waitFor();
     const knob = () => page.locator('.guide span').evaluate((el) => Number.parseFloat(getComputedStyle(el, '::after').bottom));
     const low = await knob();
     await shot(page, `guia-${size}`);

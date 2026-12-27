@@ -150,7 +150,7 @@ class WidgetInstrumentedTest {
             saveScreenshot("widget")
             more!!.click()
 
-            val shotBtn = uiDevice.wait(Until.findObject(By.textContains("35 %")), 10_000)
+            val shotBtn = uiDevice.wait(Until.findObject(By.textContains("35")), 10_000)
             assertNotNull("The button should show the new level", shotBtn)
             shotBtn!!.click()
 
@@ -164,7 +164,7 @@ class WidgetInstrumentedTest {
             assertEquals(35, body.getInt("intensity"))
             assertEquals(1000, body.getInt("durationMs"))
 
-            uiDevice.wait(Until.hasObject(By.text("Enviado")), 5_000)
+            uiDevice.wait(Until.hasObject(By.text(context.getString(R.string.state_sent))), 5_000)
             saveScreenshot("widget-sent")
         } finally {
             BrowserLauncher.testBrowser = null

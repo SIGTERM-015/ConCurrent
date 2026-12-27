@@ -13,6 +13,7 @@ import {
   type Mode,
 } from '../api/client';
 import { explain, explainCode, explainReason } from '../api/errors';
+import { t } from '../ui/language';
 import { clampLevel, hapticFor, stepLevel, type Haptic } from './gesture';
 
 export const HEARTBEAT_MS = 400;
@@ -199,7 +200,7 @@ export class ControlSession {
     this.release();
     if (code === 'busy') return this.set({ busy: true });
     // On the live link this only means that the device was linked to another shocker meanwhile.
-    this.set({ notice: code === 'cancelled' ? 'El aparato se ha vuelto a vincular. Toca de nuevo.' : explainCode(code, detail) });
+    this.set({ notice: code === 'cancelled' ? t('El aparato se ha vuelto a conectar. Toca otra vez.', 'The device was connected again. Touch again.') : explainCode(code, detail) });
     if (['mode_denied', 'expired', 'device_not_found', 'view_required'].includes(code)) this.onAccessChange();
   }
 
@@ -213,7 +214,7 @@ export class ControlSession {
     if (cut) {
       this.endHold();
       this.target = clampLevel(this.device.start, this.device.cap);
-      this.set({ notice: 'Se ha cortado el enlace y se ha parado. Vuelve a tocar para seguir.' });
+      this.set({ notice: t('Se ha cortado la conexión y se ha parado. Toca otra vez.', 'The connection dropped and it stopped. Touch again.') });
       // The Worker ends the output by itself when the heartbeats stop. This gets there sooner if it can.
       this.cut();
     }

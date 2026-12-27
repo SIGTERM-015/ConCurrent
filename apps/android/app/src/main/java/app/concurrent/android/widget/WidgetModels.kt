@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import app.concurrent.android.R
 import app.concurrent.android.data.WidgetShot
+import java.text.NumberFormat
 
 data class WidgetReturnPayload(
     val appWidgetId: Int,
@@ -45,8 +46,12 @@ object WidgetFormatting {
         else -> context.getString(R.string.mode_vibrate)
     }
 
-    fun shotLabel(context: Context, shot: WidgetShot): String =
-        shot.formatLabel(modeLabel(context, shot.mode))
+    fun shotLabel(context: Context, shot: WidgetShot): String = "${modeLabel(context, shot.mode)} ${levelAndTime(context, shot)}"
+
+    fun levelAndTime(context: Context, shot: WidgetShot): String {
+        val seconds = NumberFormat.getInstance(context.resources.configuration.locales[0]).format(shot.durationMs / 1000.0)
+        return "${context.getString(R.string.level, shot.intensity)} · $seconds s"
+    }
 
     fun formatRefusal(context: Context, errorCode: String): String = when (errorCode) {
         "mode_denied" -> context.getString(R.string.refused_mode_denied)

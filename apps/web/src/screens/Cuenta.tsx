@@ -2,16 +2,17 @@ import { useState } from 'preact/hooks';
 import { explain } from '../api/errors';
 import type { Auth } from '../auth';
 import { printURL } from '../ui/ink';
+import { language, LANGUAGES, setLanguage, t, type Language } from '../ui/language';
 import { Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { setTheme, theme, THEMES, type Theme } from '../ui/theme';
 
-const TITLE = { clerk: 'Tu cuenta', guest: 'Tu invitación', demo: 'Demostración' };
+const TITLE = { clerk: t('Tu cuenta', 'Your account'), guest: t('Tu invitación', 'Your invitation'), demo: 'Demo' };
 const ABOUT = {
-  guest: 'Entras con un enlace, sin cuenta. Para volver necesitarás el mismo enlace.',
-  demo: 'Estás probando ConCurrent sin cuenta y sin aparato.',
+  guest: t('Has entrado con un enlace, sin cuenta. Guárdalo para volver.', 'You came in with a link, without an account. Keep it to come back.'),
+  demo: t('Sin cuenta y sin aparato.', 'No account and no device.'),
 };
-const LOOKS: Record<Theme, string> = { auto: 'Automático', light: 'Claro', dark: 'Oscuro' };
+const LOOKS: Record<Theme, string> = { auto: t('Automático', 'Automatic'), light: t('Claro', 'Light'), dark: t('Oscuro', 'Dark') };
 
 /** The button goes in Apple's Shortcuts app. An iPad says it is a Mac, but one with a touch screen. */
 const onApplePhone = () => /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -33,10 +34,11 @@ export function Cuenta({ auth, name, onRename, onLeave, onClose }: Props) {
       {about && <p class="whose">{about}</p>}
       {onRename && <Name name={name ?? ''} onSave={onRename} />}
       <Looks />
+      <Languages />
       <div class="rows">
         {auth.kind === 'clerk' && onApplePhone() && (
           <a class="row" href="/?boton">
-            <strong class="text">Botón para el iPhone</strong>
+            <strong class="text">{t('Botón para el iPhone', 'iPhone button')}</strong>
             <span class="arrow" aria-hidden="true">
               ↗
             </span>
@@ -49,7 +51,7 @@ export function Cuenta({ auth, name, onRename, onLeave, onClose }: Props) {
             auth.signOut().catch((error) => toast(explain(error)));
           }}
         >
-          <strong class="text">{auth.kind === 'clerk' ? 'Cerrar sesión' : 'Salir'}</strong>
+          <strong class="text">{auth.kind === 'clerk' ? t('Cerrar sesión', 'Sign out') : t('Salir', 'Leave')}</strong>
         </button>
       </div>
     </Sheet>
@@ -68,20 +70,32 @@ function Name({ name, onSave }: { name: string; onSave: (name: string) => Promis
         e.preventDefault();
         setBusy(true);
         onSave(next)
-          .then(() => toast('Guardado'), (error) => toast(explain(error)))
+          .then(() => toast(t('Guardado', 'Saved')), (error) => toast(explain(error)))
           .finally(() => setBusy(false));
       }}
     >
       <label class="ink-field grow">
-        <span>Tu nombre para quien invites</span>
+        <span>{t('Tu nombre para quien invites', 'Your name for the people you invite')}</span>
         <input class="ink-input" required maxLength={40} autoComplete="off" value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
       </label>
       {next && next !== name && (
         <button class="action" type="submit" disabled={busy}>
-          Guardar
+          {t('Guardar', 'Save')}
         </button>
       )}
     </form>
+  );
+}
+
+function Languages() {
+  return (
+    <div class="modes" role="group" aria-label={t('Idioma', 'Language')}>
+      {(Object.keys(LANGUAGES) as Language[]).map((l) => (
+        <button key={l} lang={l} aria-pressed={l === language} class={'mode-pill' + (l === language ? ' active' : '')} onClick={() => l !== language && setLanguage(l)}>
+          {LANGUAGES[l]}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -89,7 +103,7 @@ function Name({ name, onSave }: { name: string; onSave: (name: string) => Promis
 function Looks() {
   const [now, setNow] = useState(theme);
   return (
-    <div class="looks" role="group" aria-label="Aspecto">
+    <div class="looks" role="group" aria-label={t('Aspecto', 'Appearance')}>
       {THEMES.map((t) => (
         <button key={t} aria-pressed={now === t} onClick={() => (setTheme(t), setNow(t))}>
           <span class="swatch">

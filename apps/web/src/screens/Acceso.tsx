@@ -3,9 +3,10 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, keyOf, linkOf, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
-import { dayNames, modeLabel, untilTime } from '../ui/format';
+import { dayNames, listText, modeLabel, number, percent, untilTime } from '../ui/format';
 import { printURL } from '../ui/ink';
 import { Icon } from '../ui/icons';
+import { t } from '../ui/language';
 import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { toLocal, toUtc, type Window } from '../ui/zone';
@@ -38,25 +39,27 @@ const FULL: Grant = {
 const isFull = ({ webhooks: _, expiresAt: __, paused: ___, schedule, ...grant }: Grant) =>
   !schedule && (Object.keys(grant) as (keyof typeof grant)[]).every((key) => grant[key] === FULL[key]);
 
-const nameOf = (m: DeviceMemberView) => m.name ?? (m.kind === 'webhook' ? 'Webhook' : 'Sin nombre');
+const NO_NAME = t('Sin nombre', 'No name');
+const PAUSED = t('En pausa', 'Paused');
+const nameOf = (m: DeviceMemberView) => m.name ?? (m.kind === 'webhook' ? 'Webhook' : NO_NAME);
 
 export function summary(m: Pick<DeviceMemberView, 'grant'>): string {
-  if (!m.grant) return 'Sin permiso para este aparato';
-  if (m.grant.expiresAt && Date.parse(m.grant.expiresAt) <= Date.now()) return 'Permiso caducado';
-  if (!m.grant.paused && isFull(m.grant)) return 'Todo, sin límites';
+  if (!m.grant) return t('Sin permiso para este aparato', 'No permission for this device');
+  if (m.grant.expiresAt && Date.parse(m.grant.expiresAt) <= Date.now()) return t('Permiso caducado', 'Permission expired');
+  if (!m.grant.paused && isFull(m.grant)) return t('Todo, sin límites', 'Everything, no limits');
   const modes = allowedModes({ grant: m.grant, owner: false }).map((mode) => modeLabel[mode].toLowerCase());
-  if (m.grant.paused) return 'En pausa';
-  if (!modes.length) return m.grant.view ? 'Solo mirar' : 'No puede ver ni usar nada';
-  const list = new Intl.ListFormat('es').format(modes);
-  return `${list.charAt(0).toUpperCase()}${list.slice(1)}, hasta ${m.grant.maxIntensity} %`;
+  if (m.grant.paused) return PAUSED;
+  if (!modes.length) return m.grant.view ? t('Solo mirar', 'View only') : t('Nada', 'Nothing');
+  const list = listText(modes);
+  return `${list.charAt(0).toUpperCase()}${list.slice(1)}, ${t('hasta', 'up to')} ${percent(m.grant.maxIntensity)}`;
 }
 
 const linkSummary = ({ kind, grant }: InvitationView) =>
-  `${summary({ grant })} · ${kind === 'member' ? 'Sin usar' : grant.expiresAt ? `Hasta ${untilTime(grant.expiresAt)}` : 'Sin caducidad'}`;
+  `${summary({ grant })} · ${kind === 'member' ? t('Sin usar', 'Not used yet') : grant.expiresAt ? `${t('Hasta', 'Until')} ${untilTime(grant.expiresAt)}` : t('No caduca', 'Never expires')}`;
 
-const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'guest' ? 'Enlace público' : kind === 'key' ? 'Clave de API' : 'Sin nombre');
+const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'member' ? NO_NAME : KINDS[kind].label);
 
-const pausedLabel = (grant: Grant) => (grant.paused ? 'En pausa' : 'Puede seguir');
+const pausedLabel = (grant: Grant) => (grant.paused ? PAUSED : t('Reanudado', 'Resumed'));
 
 type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView };
 
@@ -99,33 +102,33 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
   return (
     <section class="side" aria-labelledby="acceso-title">
       <div class="folio">{device.name}</div>
-      <h1 id="acceso-title">Acceso</h1>
-      <p class="intro">Quién puede tocar, y hasta dónde.</p>
+      <h1 id="acceso-title">{t('Acceso', 'Access')}</h1>
+      <p class="intro">{t('Quién puede usarlo y con qué límites.', 'Who can use it, and with what limits.')}</p>
       <div class="between section-head">
-        <h2 class="section-title">Personas</h2>
+        <h2 class="section-title">{t('Personas', 'People')}</h2>
         <span class="row-actions">
           {!device.paused && (people?.length !== 0 || links.length > 0) && (
             <button class="plain" onClick={onPause}>
-              Pausar a todos
+              {t('Pausar a todos', 'Pause everyone')}
             </button>
           )}
           <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['member', 'guest'] })}>
-            + Invitar
+            {t('+ Invitar', '+ Invite')}
           </button>
         </span>
       </div>
       <div class="rows">
         {error ? (
           <div class="problem" role="alert">
-            <p>No he podido cargar la lista. {error}</p>
+            <p>{t('La lista no ha cargado.', 'The list did not load.')} {error}</p>
             <div class="actions">
               <button class="action" onClick={load}>
-                Reintentar
+                {t('Reintentar', 'Try again')}
               </button>
             </div>
           </div>
         ) : !people ? (
-          <p class="sub pad">Cargando…</p>
+          <p class="sub pad">{t('Cargando…', 'Loading…')}</p>
         ) : (
           people.map((m, i) => (
             <button class="row" key={m.userId} onClick={() => setOpen({ sheet: 'person', person: m })}>
@@ -142,11 +145,11 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
         )}
       </div>
       {people?.length === 0 && links.length === 0 && (
-        <p class="sub pad">Nadie todavía. Invita a alguien con un enlace: no necesita tener aparato.</p>
+        <p class="sub pad">{t('Nadie todavía. Invita con un enlace.', 'Nobody yet. Invite someone with a link.')}</p>
       )}
       {shared.length > 0 && (
         <>
-          <h2 class="section-title">Enlaces</h2>
+          <h2 class="section-title">{t('Enlaces', 'Links')}</h2>
           <LinkRows links={shared} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
         </>
       )}
@@ -155,17 +158,17 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
           <div class="between section-head">
             <h2 class="section-title">API</h2>
             <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['key'] })}>
-              + Crear clave
+              {t('+ Crear clave', '+ Create key')}
             </button>
           </div>
           <p class="sub">
-            Para usar {device.name} desde tus programas o desde una IA.{' '}
+            {t(`Usa ${device.name} desde tus programas o desde una IA.`, `Use ${device.name} from your own programs or from an AI.`)}{' '}
             <a href="/openapi.json" target="_blank">
               OpenAPI
             </a>{' '}
             ·{' '}
             <a href="https://sigterm-015.github.io/ConCurrent/api/" target="_blank" rel="noreferrer">
-              Documentación
+              {t('Documentación', 'Docs')}
             </a>
           </p>
           {keys.length > 0 && <LinkRows links={keys} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
@@ -194,10 +197,10 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
           onClose={() => setOpen(null)}
           onSave={async (grant) => {
             await api.updateGrant(device.id, open.person.userId, grant);
-            saved(grant.paused === open.person.grant?.paused ? 'Permiso guardado' : pausedLabel(grant));
+            saved(grant.paused === open.person.grant?.paused ? SAVED : pausedLabel(grant));
           }}
           onRemove={() => api.removeMember(device.spaceId, open.person.userId)}
-          onRemoved={() => saved('Acceso quitado')}
+          onRemoved={() => saved(t('Acceso quitado', 'Access removed'))}
         />
       )}
     </section>
@@ -268,9 +271,9 @@ function MemberSheet({
   if (removing)
     return (
       <ConfirmSheet
-        title={`Quitar a ${nameOf(member)}`}
-        text="Pierde el acceso a todos tus aparatos y se corta lo que esté enviando."
-        action="Quitar"
+        title={t(`Quitar a ${nameOf(member)}`, `Remove ${nameOf(member)}`)}
+        text={t('Pierde el acceso a todos tus aparatos y se para lo que esté enviando.', 'They lose access to all your devices, and whatever they are sending stops.')}
+        action={t('Quitar', 'Remove')}
         run={onRemove}
         onDone={onRemoved}
         onClose={() => setRemoving(false)}
@@ -279,7 +282,7 @@ function MemberSheet({
   return (
     <Sheet title={nameOf(member)} onClose={onClose}>
       <p class="says">{summary({ grant: draft })}.</p>
-      {!member.grant && <p>Todavía no tiene permiso para este aparato. No lo tendrá hasta que guardes.</p>}
+      {!member.grant && <p>{t('Todavía no tiene permiso para este aparato. Elige qué puede hacer y guarda.', 'They have no permission for this device yet. Choose what they can do and save.')}</p>}
       <GrantFields grant={draft} onChange={setDraft} webhook={member.kind === 'webhook'}>
         <Expiry grant={draft} onChange={setDraft} />
       </GrantFields>
@@ -290,12 +293,12 @@ function MemberSheet({
       )}
       <div class="actions">
         <button class="action" onClick={submit} disabled={busy || !changed}>
-          {busy ? 'Guardando…' : 'Guardar'}
+          {busy ? t('Guardando…', 'Saving…') : t('Guardar', 'Save')}
         </button>
         {member.grant && <PauseButton grant={member.grant} busy={busy} onSave={(grant) => run(() => onSave(grant))} />}
         {member.kind === 'member' && (
           <button class="plain" onClick={() => setRemoving(true)}>
-            Quitar acceso
+            {t('Quitar acceso', 'Remove access')}
           </button>
         )}
       </div>
@@ -307,17 +310,18 @@ function MemberSheet({
 function PauseButton({ grant, busy, onSave }: { grant: Grant; busy: boolean; onSave: (g: Grant) => void }) {
   return (
     <button class="plain" disabled={busy} onClick={() => onSave({ ...grant, paused: grant.paused ? undefined : true })}>
-      {grant.paused ? 'Reanudar' : 'Pausar'}
+      {grant.paused ? t('Reanudar', 'Resume') : t('Pausar', 'Pause')}
     </button>
   );
 }
 
-const BAD_SCHEDULE = 'Revisa los horarios: el inicio y el fin no pueden ser iguales.';
+const BAD_SCHEDULE = t('En el horario, el inicio y el fin no pueden ser iguales.', 'In the schedule, start and end cannot be the same.');
+const SAVED = t('Permiso guardado', 'Permission saved');
 
 function Expiry({ grant, onChange }: { grant: Grant; onChange: (g: Grant) => void }) {
   return (
     <label class="formrow">
-      <span>Caduca</span>
+      <span>{t('Caduca', 'Expires')}</span>
       <input
         type="datetime-local"
         value={grant.expiresAt ? toInput(grant.expiresAt) : ''}
@@ -367,7 +371,7 @@ function GrantFields({
           .sort((a, b) => a - b)
           .map((s) => (
             <option key={s} value={s}>
-              {s === 0 ? 'Nada' : s % 60 ? `${s.toLocaleString('es-ES')} s` : `${s / 60} min`}
+              {s === 0 ? t('Nada', 'None') : s % 60 ? `${number(s)} s` : `${s / 60} min`}
             </option>
           ))}
       </select>
@@ -385,7 +389,7 @@ function GrantFields({
   };
   return (
     <div class="grant-editor">
-      <div class="modes" role="group" aria-label="Permisos">
+      <div class="modes" role="group" aria-label={t('Permisos', 'Permissions')}>
         <button
           type="button"
           aria-pressed={full}
@@ -396,7 +400,7 @@ function GrantFields({
             onChange({ ...FULL, webhooks: webhook, expiresAt: grant.expiresAt, paused: grant.paused });
           }}
         >
-          Sin límites
+          {t('Sin límites', 'No limits')}
         </button>
         <button
           type="button"
@@ -407,20 +411,20 @@ function GrantFields({
             if (full) onChange({ ...custom.current, expiresAt: grant.expiresAt, paused: grant.paused });
           }}
         >
-          A medida
+          {t('Con límites', 'With limits')}
         </button>
       </div>
       {full ? (
         children
       ) : (
         <>
-          <h3>Qué puede usar</h3>
-          {check('vibrate', 'Vibración')}
-          {check('sound', 'Sonido')}
-          {check('shock', 'Electro')}
-          <h3>Hasta dónde</h3>
+          <h3>{t('Qué puede usar', 'What they can use')}</h3>
+          {check('vibrate', modeLabel.vibrate)}
+          {check('sound', modeLabel.sound)}
+          {check('shock', modeLabel.shock)}
+          <h3>{t('Límites', 'Limits')}</h3>
           <label class="formrow">
-            <span>Tope · {grant.maxIntensity} %</span>
+            <span>{t('Intensidad', 'Intensity')} · {percent(grant.maxIntensity)}</span>
             <input
               type="range"
               min={0}
@@ -429,34 +433,34 @@ function GrantFields({
               onInput={(e) => onChange({ ...grant, maxIntensity: Number(e.currentTarget.value) })}
             />
           </label>
-          {seconds('maxDuration', 'Seguido, como mucho', { text: 'Sin límite', value: null })}
-          {seconds('cooldown', 'Espera entre toques', { text: 'Sin espera', value: 0 })}
+          {seconds('maxDuration', t('Tiempo máximo seguido', 'Max continuous time'), { text: t('Sin límite', 'No limit'), value: null })}
+          {seconds('cooldown', t('Espera entre usos', 'Wait between uses'), { text: t('Sin espera', 'No wait'), value: 0 })}
           <details>
-            <summary>Más ajustes</summary>
-            {check('view', 'Ver el estado')}
-            {check('games', 'Jugar')}
+            <summary>{t('Más ajustes', 'More settings')}</summary>
+            {check('view', t('Ver el estado', 'See its status'))}
+            {check('games', t('Juegos', 'Games'))}
             {webhook && check('webhooks', 'Webhooks')}
             {children}
             <div class="between spaced">
-              <span>Horario, en tu hora</span>
+              <span>{t('Horario, en tu hora', 'Schedule, in your time')}</span>
               <button type="button" class="plain" onClick={() => setWindows([...windows, { day: 5, start: '20:00', end: '23:00' }])}>
-                + Franja
+                {t('+ Horario', '+ Hours')}
               </button>
             </div>
-            {windows.length === 0 && <p class="sub">Siempre.</p>}
+            {windows.length === 0 && <p class="sub">{t('A cualquier hora.', 'At any time.')}</p>}
             {windows.map((w, i) => (
               <div class="window-row" key={i}>
-                <select aria-label={`Día de la franja ${i + 1}`} value={w.day} onChange={(e) => change(i, { day: Number(e.currentTarget.value) })}>
+                <select aria-label={t(`Día del horario ${i + 1}`, `Day of hours ${i + 1}`)} value={w.day} onChange={(e) => change(i, { day: Number(e.currentTarget.value) })}>
                   {dayNames.map((label, day) => (
                     <option key={day} value={day}>
                       {label}
                     </option>
                   ))}
                 </select>
-                <input type="time" aria-label={`Inicio de la franja ${i + 1}`} value={w.start} onInput={(e) => change(i, { start: e.currentTarget.value })} />
-                <span>a</span>
-                <input type="time" aria-label={`Fin de la franja ${i + 1}`} value={w.end} onInput={(e) => change(i, { end: e.currentTarget.value })} />
-                <button type="button" class="plain" aria-label={`Quitar la franja ${i + 1}`} onClick={() => setWindows(windows.filter((_, j) => j !== i))}>
+                <input type="time" aria-label={t(`Inicio del horario ${i + 1}`, `Start of hours ${i + 1}`)} value={w.start} onInput={(e) => change(i, { start: e.currentTarget.value })} />
+                <span>{t('a', 'to')}</span>
+                <input type="time" aria-label={t(`Fin del horario ${i + 1}`, `End of hours ${i + 1}`)} value={w.end} onInput={(e) => change(i, { end: e.currentTarget.value })} />
+                <button type="button" class="plain" aria-label={t(`Quitar el horario ${i + 1}`, `Remove hours ${i + 1}`)} onClick={() => setWindows(windows.filter((_, j) => j !== i))}>
                   ×
                 </button>
               </div>
@@ -470,11 +474,12 @@ function GrantFields({
 
 /** An access that stays in the person's own account, or a link that anyone can open without one. */
 const KINDS = {
-  member: { label: 'Una persona', note: 'Entra con su cuenta, y se queda hasta que se lo quites. El enlace sirve una sola vez.' },
-  guest: { label: 'Enlace público', note: 'Sin cuenta. Entra cualquiera que tenga el enlace, de uno en uno a los mandos.' },
-  key: { label: 'Clave de API', note: 'Para tus programas, o para una IA que hable MCP. Llega hasta donde tú marques.' },
+  member: { label: t('Una persona', 'One person'), note: t('Entra con su cuenta. El enlace sirve una sola vez.', 'They sign in with their own account. The link works once.') },
+  guest: { label: t('Enlace público', 'Public link'), note: t('Sin cuenta. Entra cualquiera que tenga el enlace, y lo usan de uno en uno.', 'No account. Anyone with the link gets in, and they use it one at a time.') },
+  key: { label: t('Clave de API', 'API key'), note: t('Para tus programas, o para una IA con MCP.', 'For your own programs, or for an AI with MCP.') },
 } as const;
 type Kind = keyof typeof KINDS;
+const OPTIONAL = t('Opcional', 'Optional');
 
 function InviteSheet({
   api,
@@ -511,10 +516,10 @@ function InviteSheet({
     });
   };
   return (
-    <Sheet title={kind === 'key' ? 'Nueva clave' : 'Invitar'} onClose={onClose}>
+    <Sheet title={kind === 'key' ? t('Nueva clave', 'New key') : t('Invitar', 'Invite')} onClose={onClose}>
       <form onSubmit={(e) => (e.preventDefault(), submit())}>
         {kinds.length > 1 && (
-          <div class="modes" role="group" aria-label="Tipo de acceso">
+          <div class="modes" role="group" aria-label={t('Tipo de acceso', 'Kind of access')}>
             {kinds.map((k) => (
               <button
                 type="button"
@@ -534,23 +539,23 @@ function InviteSheet({
         )}
         <p>{KINDS[kind].note}</p>
         <label class="ink-field">
-          <span>{kind === 'member' ? '¿A quién invitas?' : kind === 'guest' ? 'Nombre del enlace' : 'Para qué es'}</span>
+          <span>{kind === 'member' ? t('Su nombre', 'Their name') : kind === 'guest' ? t('Nombre del enlace', 'Link name') : t('Nombre de la clave', 'Key name')}</span>
           <input
             class="ink-input"
             required={kind === 'member'}
             pattern=".*\S.*"
             maxLength={40}
             autoComplete="off"
-            placeholder={kind === 'member' ? 'Su nombre' : 'Opcional'}
+            placeholder={kind === 'member' ? '' : OPTIONAL}
             value={name}
             onInput={(e) => setName(e.currentTarget.value)}
           />
         </label>
         {kind !== 'key' && owner && !owner.name && (
           <label class="ink-field">
-            <span>¿Y tú, cómo te llamas?</span>
-            <input class="ink-input" maxLength={40} autoComplete="off" placeholder="Opcional" value={myName} onInput={(e) => setMyName(e.currentTarget.value)} />
-            <small>Lo verá en la invitación y en el mando.</small>
+            <span>{t('Tu nombre', 'Your name')}</span>
+            <input class="ink-input" maxLength={40} autoComplete="off" placeholder={OPTIONAL} value={myName} onInput={(e) => setMyName(e.currentTarget.value)} />
+            <small>{t('Lo verá quien invites.', 'The people you invite will see it.')}</small>
           </label>
         )}
         <p class="says">{summary({ grant })}.</p>
@@ -559,14 +564,14 @@ function InviteSheet({
         </GrantFields>
         {kind !== 'member' && (
           <label class="formrow">
-            <span>Dura</span>
+            <span>{t('Dura', 'Lasts')}</span>
             <select value={hours} onChange={(e) => setHours(Number(e.currentTarget.value))}>
-              <option value={0}>Hasta que {kind === 'key' ? 'la' : 'lo'} anule</option>
-              <option value={1}>1 hora</option>
-              <option value={4}>4 horas</option>
-              <option value={12}>12 horas</option>
-              <option value={24}>1 día</option>
-              <option value={72}>3 días</option>
+              <option value={0}>{t('Hasta anularlo', 'Until revoked')}</option>
+              <option value={1}>{t('1 hora', '1 hour')}</option>
+              <option value={4}>{t('4 horas', '4 hours')}</option>
+              <option value={12}>{t('12 horas', '12 hours')}</option>
+              <option value={24}>{t('1 día', '1 day')}</option>
+              <option value={72}>{t('3 días', '3 days')}</option>
             </select>
           </label>
         )}
@@ -576,12 +581,15 @@ function InviteSheet({
           </p>
         )}
         <button class="action big" type="submit" disabled={busy}>
-          {busy ? 'Creando…' : kind === 'key' ? 'Crear clave' : 'Crear enlace'}
+          {busy ? t('Creando…', 'Creating…') : kind === 'key' ? t('Crear clave', 'Create key') : t('Crear enlace', 'Create link')}
         </button>
       </form>
     </Sheet>
   );
 }
+
+const COPY = t('Copiar', 'Copy');
+const COPIED = t('Copiado', 'Copied');
 
 /** A link that was sent: send it again, change what it allows or take it back. */
 function LinkSheet({
@@ -606,7 +614,7 @@ function LinkSheet({
   const { toast } = useShell();
   const url = linkOf(link);
   const key = link.kind === 'key';
-  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => setCopied(text), () => toast('Cópialo a mano'));
+  const copy = (text: string) => navigator.clipboard.writeText(text).then(() => setCopied(text), () => toast(t('No se ha podido copiar. Cópialo a mano.', 'Could not copy it. Copy it by hand.')));
   const save = (next: Grant, text: string) =>
     run(async () => {
       await api.updateInvitation(device.spaceId, link.id, next);
@@ -617,59 +625,59 @@ function LinkSheet({
   if (revoking)
     return (
       <ConfirmSheet
-        title={key ? 'Anular la clave' : 'Anular el enlace'}
-        text={link.kind === 'member' ? 'Nadie podrá entrar con él.' : 'Deja de funcionar y se corta lo que esté enviando.'}
-        action="Anular"
+        title={key ? t('Anular la clave', 'Revoke the key') : t('Anular el enlace', 'Revoke the link')}
+        text={link.kind === 'member' ? t('Nadie podrá entrar con él.', 'Nobody will be able to use it.') : t('Deja de funcionar y se para lo que esté enviando.', 'It stops working, and so does whatever it is sending.')}
+        action={t('Anular', 'Revoke')}
         run={() => api.revokeInvitation(device.spaceId, link.id)}
-        onDone={() => onSaved(key ? 'Clave anulada' : 'Enlace anulado')}
+        onDone={() => onSaved(key ? t('Clave anulada', 'Key revoked') : t('Enlace anulado', 'Link revoked'))}
         onClose={() => setRevoking(false)}
       />
     );
   return (
-    <Sheet title={!fresh ? nameOfLink(link) : key ? 'Clave lista' : 'Enlace listo'} onClose={onClose}>
+    <Sheet title={!fresh ? nameOfLink(link) : key ? t('Clave creada', 'Key created') : t('Enlace creado', 'Link created')} onClose={onClose}>
       <p>
         {link.kind === 'member'
-          ? `Envíaselo a ${link.name ?? 'esa persona'}. Al abrirlo entra con su cuenta, y saldrá en «Personas».`
-          : `Funciona hasta ${link.grant.expiresAt ? untilTime(link.grant.expiresAt) : `que ${key ? 'la' : 'lo'} anules`}${key ? '. Va en la cabecera «Authorization: Bearer».' : ', sin cuenta.'}`}
+          ? t(`Envíaselo a ${link.name ?? 'esa persona'}. Cuando entre con su cuenta, saldrá en Personas.`, `Send it to ${link.name ?? 'them'}. Once they sign in, they show up under People.`)
+          : `${link.grant.expiresAt ? `${t('Funciona hasta', 'Works until')} ${untilTime(link.grant.expiresAt)}` : t('No caduca', 'Never expires')}. ${key ? t('Va en la cabecera «Authorization: Bearer».', 'It goes in the “Authorization: Bearer” header.') : t('No hace falta cuenta.', 'No account needed.')}`}
       </p>
       <p class="says">{summary({ grant })}.</p>
       {key ? (
-        ([['Clave', keyOf(link)], ['Dirección de la API', `${location.origin}/api/v1`], ['OpenAPI', `${location.origin}/openapi.json`], ['Dirección MCP, para una IA', `${location.origin}/mcp`]] as const).map(([label, value]) => (
+        ([[t('Clave', 'Key'), keyOf(link)], [t('Dirección de la API', 'API address'), `${location.origin}/api/v1`], ['OpenAPI', `${location.origin}/openapi.json`], [t('Dirección MCP, para una IA', 'MCP address, for an AI'), `${location.origin}/mcp`]] as const).map(([label, value]) => (
           <div class="between" key={label}>
             <label class="ink-field grow">
               <span>{label}</span>
               <input class="ink-input" readOnly value={value} onFocus={(e) => e.currentTarget.select()} />
             </label>
-            <button class="plain" aria-label={`Copiar ${label.toLowerCase()}`} onClick={() => copy(value)}>
-              {copied === value ? 'Copiada' : 'Copiar'}
+            <button class="plain" aria-label={`${COPY} ${label}`} onClick={() => copy(value)}>
+              {copied === value ? COPIED : COPY}
             </button>
           </div>
         ))
       ) : (
         <>
           <p class="code">{link.id}</p>
-          <input class="ink-input" readOnly value={url} aria-label="Enlace de invitación" onFocus={(e) => e.currentTarget.select()} />
+          <input class="ink-input" readOnly value={url} aria-label={t('Enlace de invitación', 'Invitation link')} onFocus={(e) => e.currentTarget.select()} />
         </>
       )}
       <div class="actions">
         {!key && 'share' in navigator && (
           // Closing the share menu without choosing is not a failure.
           <button class="action" onClick={() => navigator.share({ url }).catch(() => {})}>
-            Enviar
+            {t('Enviar', 'Send')}
           </button>
         )}
         {!key && (
           <button class={'share' in navigator ? 'plain' : 'action'} onClick={() => copy(url)}>
-            {copied ? 'Copiado' : 'Copiar enlace'}
+            {copied ? COPIED : t('Copiar enlace', 'Copy link')}
           </button>
         )}
         {link.kind !== 'member' && !fresh && <PauseButton grant={link.grant} busy={busy} onSave={(next) => save(next, pausedLabel(next))} />}
         <button class="plain" onClick={() => setRevoking(true)}>
-          Anular
+          {t('Anular', 'Revoke')}
         </button>
       </div>
       <details class="spaced">
-        <summary>Cambiar lo que permite</summary>
+        <summary>{t('Cambiar permisos', 'Change permissions')}</summary>
         <GrantFields grant={grant} onChange={setGrant}>
           <Expiry grant={grant} onChange={setGrant} />
         </GrantFields>
@@ -680,10 +688,10 @@ function LinkSheet({
             onClick={() => {
               const checked = GrantSchema.safeParse(grant);
               if (!checked.success) return setError(BAD_SCHEDULE);
-              void save(checked.data, 'Permiso guardado');
+              void save(checked.data, SAVED);
             }}
           >
-            {busy ? 'Guardando…' : 'Guardar'}
+            {busy ? t('Guardando…', 'Saving…') : t('Guardar', 'Save')}
           </button>
         </div>
       </details>

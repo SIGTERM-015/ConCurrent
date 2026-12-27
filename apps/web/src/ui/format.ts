@@ -1,19 +1,45 @@
-const time = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
-const short = new Intl.DateTimeFormat('es-ES', { hour: '2-digit', minute: '2-digit', hour12: false });
-const day = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'long' });
+import { locale, t } from './language';
+
+const time = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const short = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' });
+const list = new Intl.ListFormat(locale);
 
 export const clockTime = (at: number) => time.format(at);
+/** Goes after "until". */
 export function untilTime(iso: string) {
   const at = new Date(iso);
   const today = at.toDateString() === new Date().toDateString();
-  return today ? `las ${short.format(at)}` : `el ${day.format(at)} a las ${short.format(at)}`;
+  if (today) return t(`las ${short.format(at)}`, short.format(at));
+  return t(`el ${day.format(at)} a las ${short.format(at)}`, `${day.format(at)} at ${short.format(at)}`);
 }
 export const pad = (n: number) => String(n).padStart(2, '0');
-export const modeLabel = { vibrate: 'Vibración', sound: 'Sonido', shock: 'Electro' } as const;
-export const dayNames = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] as const;
+export const number = (n: number) => n.toLocaleString(locale);
+export const percent = (n: number | string) => t(`${n} %`, `${n}%`);
+export const secondsText = (ms: number) => `${number(ms / 1000)} s`;
+export const listText = (items: readonly string[]) => list.format(items);
+/** A device of another person. */
+export const theirs = (device: string, owner: string) => t(`${device} de ${owner}`, `${owner}'s ${device}`);
+
+export const pageLabel = { Control: 'Control', Acceso: t('Acceso', 'Access'), Aparatos: t('Aparatos', 'Devices') };
+export const modeLabel = { vibrate: t('Vibración', 'Vibration'), sound: t('Sonido', 'Sound'), shock: t('Electro', 'Shock') };
+export const dayNames = t(['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'], ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 export const providerName = { pishock: 'PiShock', openshock: 'OpenShock' } as const;
-export const touchLabel = { arrastre: 'Deslizar', anillos: 'Anillos', toque: 'Toque', azar: 'Azar', ritmo: 'Ritmo', corazon: 'Corazón', juegos: 'Juegos' } as const;
-export const gameLabel = { ruleta: 'Ruleta', adivina: 'Adivina' } as const;
-export const rhythmLabel = { pulso: 'Pulso', ola: 'Ola', subida: 'Subida', latido: 'Latido', escalones: 'Escalones' } as const;
-export const ruleLabel = { late: 'Late', sube: 'Sube', pasa: 'Si pasa', baja: 'Si baja' } as const;
-export const secondsText = (ms: number) => `${(ms / 1000).toLocaleString('es-ES')} s`;
+export const touchLabel = {
+  arrastre: t('Deslizar', 'Slide'),
+  anillos: t('Anillos', 'Rings'),
+  toque: t('Toque', 'Tap'),
+  azar: t('Azar', 'Random'),
+  ritmo: t('Ritmo', 'Rhythm'),
+  corazon: t('Corazón', 'Heart'),
+  juegos: t('Juegos', 'Games'),
+};
+export const gameLabel = { ruleta: t('Ruleta', 'Roulette'), adivina: t('Adivina', 'Guess') };
+export const rhythmLabel = {
+  pulso: t('Pulso', 'Pulse'),
+  ola: t('Ola', 'Wave'),
+  subida: t('Subida', 'Ramp'),
+  latido: t('Latido', 'Heartbeat'),
+  escalones: t('Escalones', 'Steps'),
+};
+export const ruleLabel = { late: t('Latidos', 'Beats'), sube: 'Gradual', pasa: t('Por encima', 'Above'), baja: t('Por debajo', 'Below') };

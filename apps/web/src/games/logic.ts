@@ -1,5 +1,6 @@
 // The two mini-games, without DOM or timers. What they send goes out like any other touch, on the live link.
 import { allowedModes, type Device } from '../api/client';
+import { t } from '../ui/language';
 
 export const GAMES = ['ruleta', 'adivina'] as const;
 export type Game = (typeof GAMES)[number];
@@ -24,5 +25,7 @@ export type Guess = { step: 'ready' } | { step: 'guessing'; target: number; gues
 
 export function howClose(target: number, guess: number): string {
   const distance = Math.abs(target - guess);
-  return distance === 0 ? 'Exacto' : distance <= 5 ? 'Casi' : distance <= 15 ? 'Cerca' : 'Lejos';
+  if (distance === 0) return t('Exacto', 'Exact');
+  if (distance <= 5) return t('Casi', 'Very close');
+  return distance <= 15 ? t('Cerca', 'Close') : t('Lejos', 'Far off');
 }

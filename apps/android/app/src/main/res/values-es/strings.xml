@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Elige modo y nivel, y envía desde la pantalla de inicio.</string>
+
+    <string name="state_idle">Parado</string>
+    <string name="state_running">En marcha · %1$d %%</string>
+    <string name="state_offline">Sin conexión</string>
+    <string name="state_stopped">Parado</string>
+    <string name="state_unconfirmed">No confirmado</string>
+    <string name="state_sent">Enviado</string>
+    <string name="state_unconfigured">Toca para configurar</string>
+    <string name="state_revoked">Sin acceso</string>
+
+    <string name="level">%1$d %%</string>
+    <string name="mode_vibrate">Vibración</string>
+    <string name="mode_sound">Sonido</string>
+    <string name="mode_shock">Electro</string>
+
+    <string name="refused_mode_denied">Modo no permitido</string>
+    <string name="refused_cooldown">Espera un poco</string>
+    <string name="refused_outside_schedule">Fuera de horario</string>
+    <string name="refused_expired">Permiso caducado</string>
+    <string name="refused_busy">Ocupado</string>
+    <string name="refused_shot_mismatch">No permitido</string>
+    <string name="refused_device_not_found">Sin acceso</string>
+    <string name="refused_unauthorized">Sin acceso</string>
+    <string name="refused_send_failed">No enviado</string>
+    <string name="refused_generic">Rechazado</string>
+
+    <string name="button_stop">Parar</string>
+    <string name="button_stopping">Parando…</string>
+    <string name="button_waiting">Enviando…</string>
+    <string name="button_less">Bajar el nivel</string>
+    <string name="button_more">Subir el nivel</string>
+
+    <string name="no_browser_error">ConCurrent necesita un navegador como Chrome.</string>
+    <string name="icon_fingerprint_desc">Logo de ConCurrent</string>
+</resources>

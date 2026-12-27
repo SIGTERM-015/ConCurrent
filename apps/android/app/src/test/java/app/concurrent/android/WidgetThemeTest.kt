@@ -34,7 +34,7 @@ class WidgetThemeTest {
             appWidgetId = 7,
             configured = true,
             deviceName = "Collar",
-            statusLine = "En reposo",
+            statusLine = "Parado",
             shot = WidgetShot("shock", 20, 1000, maxIntensity = 100, modes = listOf("vibrate", "sound", "shock")),
         )
         val views = runBlocking {

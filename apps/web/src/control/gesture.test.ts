@@ -49,12 +49,12 @@ describe('keyboard and stepper', () => {
 });
 
 describe('level words', () => {
-  it('names levels in Spanish', () => {
-    expect(levelWord(0, 60)).toBe('Calma');
+  it('names levels', () => {
+    expect(levelWord(0, 60)).toBe('Nada');
     expect(levelWord(10, 60)).toBe('Leve');
     expect(levelWord(24, 60)).toBe('Suave');
     expect(levelWord(40, 60)).toBe('Medio');
-    expect(levelWord(60, 60)).toBe('Firme');
+    expect(levelWord(60, 60)).toBe('Fuerte');
     expect(levelWord(100, 100)).toBe('Máximo');
   });
   it('never names a word past the cap', () => {

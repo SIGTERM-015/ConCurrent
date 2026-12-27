@@ -1,22 +1,24 @@
 // Pure gesture math for the print. No DOM, no timers: every number the control shows comes from here.
+import { t } from '../ui/language';
 
 export const clamp = (v: number, min = 0, max = 1) => Math.min(max, Math.max(min, v));
 
+const MAX = t('Máximo', 'Max');
 const WORDS: ReadonlyArray<readonly [number, string]> = [
-  [0, 'Calma'],
-  [14, 'Leve'],
-  [30, 'Suave'],
-  [49, 'Medio'],
-  [69, 'Firme'],
-  [89, 'Intenso'],
-  [100, 'Máximo'],
+  [0, t('Nada', 'Off')],
+  [14, t('Leve', 'Faint')],
+  [30, t('Suave', 'Light')],
+  [49, t('Medio', 'Medium')],
+  [69, t('Fuerte', 'Strong')],
+  [89, t('Intenso', 'Intense')],
+  [100, MAX],
 ];
 
-/** The Spanish word for a level. Levels above the cap read as the cap's word: the cap is the last allowed word. */
+/** The word for a level. Levels above the cap read as the cap's word: the cap is the last allowed word. */
 export function levelWord(level: number, cap: number): string {
   const n = Math.min(clamp(Math.round(level), 0, 100), cap);
   for (const [upTo, word] of WORDS) if (n <= upTo) return word;
-  return 'Máximo';
+  return MAX;
 }
 
 /** Fraction of the print's height the finger travels up to reach an agreed cap. */

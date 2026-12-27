@@ -217,8 +217,8 @@ describe('when the Worker ends a hold', () => {
 
   it('needs a new touch after a server failure or a relink', () => {
     for (const [error, notice] of [
-      ['state_unavailable', 'El servidor no ha podido comprobar el estado y ha parado. Vuelve a tocar.'],
-      ['cancelled', 'El aparato se ha vuelto a vincular. Toca de nuevo.'],
+      ['state_unavailable', 'El servidor no ha podido comprobar el estado y se ha parado. Toca otra vez.'],
+      ['cancelled', 'El aparato se ha vuelto a conectar. Toca otra vez.'],
     ] as const) {
       const { session, sent, links } = setup();
       session.press(1);

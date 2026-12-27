@@ -20,7 +20,7 @@ it('offers to stop again when the link and the stop both failed', async () => {
   await page.context().route('**/stop', (r) => r.abort());
   const { touch } = await holding(page);
   w.drop();
-  await page.getByText('No he podido confirmar la parada.').waitFor();
+  await page.getByText('El aparato no ha confirmado la parada.').waitFor();
   await touch.up(1);
 });
 
@@ -70,7 +70,7 @@ it('asks before unlinking, and again when the device did not confirm its stop', 
   await page.getByRole('button', { name: /^Desconectar/ }).click();
   expect(w.hits('DELETE', /link$/)).toHaveLength(0);
   await page.getByRole('button', { name: 'Desconectar', exact: true }).click();
-  await page.getByText('El aparato no ha confirmado que haya parado.').waitFor();
+  await page.getByText('Si sigues, ya no se podrá parar desde aquí').waitFor();
   await shot(page, 'desvincular-sin-confirmar-desktop');
   await page.getByRole('button', { name: 'Seguir de todas formas' }).click();
   await page.locator('.strip', { hasText: 'Simulador.' }).waitFor();

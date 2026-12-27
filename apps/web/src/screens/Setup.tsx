@@ -8,6 +8,7 @@ import { ApiError, type ApiClient } from '../api/client';
 import { explain } from '../api/errors';
 import { providerName } from '../ui/format';
 import { printURL } from '../ui/ink';
+import { t } from '../ui/language';
 
 /** What is already decided. The step is whatever comes first among the things still missing. */
 const DraftSchema = z.object({
@@ -53,11 +54,10 @@ type StepProps = { api: ApiClient; draft: Draft; onDraft: (d: Draft) => void };
 export function Setup({
   api,
   draft,
-  first,
   onDraft,
   onLeave,
   onDone,
-}: StepProps & { first: boolean; onLeave: () => void; onDone: (deviceId: string) => Promise<void> }) {
+}: StepProps & { onLeave: () => void; onDone: (deviceId: string) => Promise<void> }) {
   const step = !draft.name ? 0 : !draft.kind ? 1 : !draft.connectionId ? 2 : 3;
   const back: Array<Draft | null> = [
     null,
@@ -69,8 +69,8 @@ export function Setup({
   return (
     <section class="side setup" aria-labelledby="setup-title">
       <div class="folio">
-        {draft.deviceId ? `Conectar ${draft.name}` : first ? 'Primera vez' : 'Otro aparato'}
-        {!draft.deviceId && ` · ${step + 1} de 4`}
+        {draft.deviceId ? t(`Conectar ${draft.name}`, `Connect ${draft.name}`) : t('Nuevo aparato', 'New device')}
+        {!draft.deviceId && ` · ${step + 1} ${t('de', 'of')} 4`}
       </div>
       {step === 0 ? (
         <NameStep draft={draft} onDraft={onDraft} />
@@ -84,11 +84,11 @@ export function Setup({
       <div class="setup-foot">
         {previous && (
           <button class="quiet" onClick={() => onDraft(previous)}>
-            Atrás
+            {t('Atrás', 'Back')}
           </button>
         )}
         <button class="quiet" onClick={onLeave}>
-          Dejarlo para luego
+          {t('Dejarlo para luego', 'Do it later')}
         </button>
       </div>
     </section>
@@ -110,21 +110,21 @@ function NameStep({ draft, onDraft }: Omit<StepProps, 'api'>) {
     >
       <img class="setup-print" src={printURL()} alt="" />
       <Title>
-        ¿Cómo lo <i>llamas</i>?
+        {t(<>Ponle un <i>nombre</i></>, <>Give it a <i>name</i></>)}
       </Title>
-      <p class="intro">Un nombre para tu aparato. Lo verá quien invites.</p>
+      <p class="intro">{t('Lo verá quien invites.', 'The people you invite will see it.')}</p>
       <input
         class="ink-input"
         required
         maxLength={40}
-        placeholder="Collar"
-        aria-label="Nombre del aparato"
+        placeholder={t('Collar', 'Collar')}
+        aria-label={t('Nombre del aparato', 'Device name')}
         autoComplete="off"
         value={name}
         onInput={(e) => setName(e.currentTarget.value)}
       />
       <button class="action big" type="submit">
-        Seguir
+        {t('Seguir', 'Next')}
       </button>
     </form>
   );
@@ -145,11 +145,11 @@ function BrandStep({ draft, onDraft }: Omit<StepProps, 'api'>) {
   return (
     <>
       <Title>
-        ¿Qué <i>marca</i> es?
+        {t(<>Elige la <i>marca</i></>, <>Pick the <i>brand</i></>)}
       </Title>
       <div class="rows">
-        {row('pishock', 'El hub necesita el firmware V3.')}
-        {row('openshock', 'Tuyo, o compartido contigo.')}
+        {row('pishock', t('El hub necesita el firmware V3.', 'The hub needs V3 firmware.'))}
+        {row('openshock', t('Tuyo o compartido contigo.', 'Yours or shared with you.'))}
       </div>
     </>
   );
@@ -189,12 +189,12 @@ function AccountStep({ api, draft, onDraft }: StepProps) {
     const account = AccountSchema.safeParse(
       kind === 'pishock' ? { kind, username, apiKey: secret } : { kind, apiToken: secret },
     );
-    if (!account.success) return setError(kind === 'pishock' ? 'Escribe tu usuario y la clave.' : 'Pega el token.');
+    if (!account.success) return setError(kind === 'pishock' ? t('Escribe tu usuario y la clave.', 'Enter your username and the key.') : t('Pega el token.', 'Paste the token.'));
     setBusy(true);
     setError('');
     try {
       // Asked again, so a second try after a lost answer does not make a second space.
-      const spaceId = (await findSpace()) ?? (await api.createSpace('Mi espacio')).id;
+      const spaceId = (await findSpace()) ?? (await api.createSpace(t('Mi espacio', 'My space'))).id;
       const { id } = await api.createConnection(spaceId, { label: labelOf(account.data), account: account.data });
       onDraft({ ...draft, spaceId, connectionId: id });
     } catch (e) {
@@ -205,14 +205,14 @@ function AccountStep({ api, draft, onDraft }: StepProps) {
 
   const title = (
     <Title>
-      Tu cuenta de <i>{providerName[kind]}</i>
+      {t('Tu cuenta de', 'Your account on')} <i>{providerName[kind]}</i>
     </Title>
   );
   if (!saved)
     return (
       <>
         {title}
-        {error ? <Problem text={error} retry={load} /> : <p class="intro">Un momento…</p>}
+        {error ? <Problem text={error} retry={load} /> : <p class="intro">{t('Cargando…', 'Loading…')}</p>}
       </>
     );
   if (saved.accounts.length > 0 && !writing)
@@ -224,7 +224,7 @@ function AccountStep({ api, draft, onDraft }: StepProps) {
             <button class="row" key={c.id} onClick={() => onDraft({ ...draft, spaceId: saved.spaceId, connectionId: c.id })}>
               <span class="text">
                 <strong>{c.label}</strong>
-                <small>Ya guardada</small>
+                <small>{t('Ya conectada', 'Already connected')}</small>
               </span>
               <span class="arrow" aria-hidden="true">
                 ↗
@@ -234,7 +234,7 @@ function AccountStep({ api, draft, onDraft }: StepProps) {
           <button class="row" onClick={() => setWriting(true)}>
             <span class="text">
               <strong>
-                <i>Otra cuenta</i>
+                <i>{t('Otra cuenta', 'Another account')}</i>
               </strong>
             </span>
             <span class="arrow" aria-hidden="true">
@@ -250,7 +250,7 @@ function AccountStep({ api, draft, onDraft }: StepProps) {
       {kind === 'pishock' ? (
         <>
           <label class="ink-field">
-            <span>Usuario</span>
+            <span>{t('Usuario', 'Username')}</span>
             <input
               class="ink-input"
               required
@@ -261,23 +261,36 @@ function AccountStep({ api, draft, onDraft }: StepProps) {
               value={username}
               onInput={(e) => setUsername(e.currentTarget.value)}
             />
-            <small>El nombre con el que entras en PiShock.</small>
+            <small>{t('El de tu cuenta de PiShock.', 'The one of your PiShock account.')}</small>
           </label>
           <label class="ink-field">
-            <span>Clave de API</span>
+            <span>{t('Clave de API', 'API key')}</span>
             <Secret value={secret} onInput={setSecret} />
             <small>
-              Se crea en <Out href="https://login.pishock.com/account">tu cuenta de PiShock</Out>, en «API Keys».
+              {t(
+                <>
+                  Créala en <Out href="https://login.pishock.com/account">tu cuenta de PiShock</Out>, en «API Keys».
+                </>,
+                <>
+                  Create it in <Out href="https://login.pishock.com/account">your PiShock account</Out>, under “API Keys”.
+                </>,
+              )}
             </small>
           </label>
         </>
       ) : (
         <label class="ink-field">
-          <span>Token de API</span>
+          <span>{t('Token de API', 'API token')}</span>
           <Secret value={secret} onInput={setSecret} />
           <small>
-            Se crea en <Out href="https://openshock.app/settings/api-tokens">los ajustes de OpenShock</Out>. Dale solo el permiso{' '}
-            <b>shockers.use</b> y no lo pongas en pausa.
+            {t(
+              <>
+                Créalo en <Out href="https://openshock.app/settings/api-tokens">los ajustes de OpenShock</Out>, con el permiso <b>shockers.use</b> y sin pausar.
+              </>,
+              <>
+                Create it in <Out href="https://openshock.app/settings/api-tokens">the OpenShock settings</Out>, with the <b>shockers.use</b> permission and not paused.
+              </>,
+            )}
           </small>
         </label>
       )}
@@ -287,15 +300,15 @@ function AccountStep({ api, draft, onDraft }: StepProps) {
         </p>
       )}
       <button class="action big" type="submit" disabled={busy}>
-        {busy ? 'Guardando…' : 'Conectar'}
+        {busy ? t('Guardando…', 'Saving…') : t('Conectar', 'Connect')}
       </button>
-      <p class="sub">Se guarda cifrado. No volverás a verlo aquí.</p>
+      <p class="sub">{t('Se guarda cifrado.', 'Stored encrypted.')}</p>
     </form>
   );
 }
 
 const labelOf = (account: Account) =>
-  account.kind === 'pishock' ? `PiShock de ${account.username}`.slice(0, 128) : 'OpenShock';
+  account.kind === 'pishock' ? `PiShock · ${account.username}`.slice(0, 128) : 'OpenShock';
 
 function Secret({ value, onInput }: { value: string; onInput: (v: string) => void }) {
   return (
@@ -325,7 +338,7 @@ function Problem({ text, retry, children }: { text: string; retry: () => void; c
       <p>{text}</p>
       <div class="actions">
         <button class="action" onClick={retry}>
-          Reintentar
+          {t('Reintentar', 'Try again')}
         </button>
         {children}
       </div>
@@ -334,8 +347,8 @@ function Problem({ text, retry, children }: { text: string; retry: () => void; c
 }
 
 const PROBLEM = {
-  paused: (provider: string) => `En pausa en ${provider}. Reactívalo allí.`,
-  old_firmware: (provider: string) => `Su hub necesita el firmware V3. Actualízalo en ${provider}.`,
+  paused: (provider: string) => t(`En pausa en ${provider}. Reactívalo allí.`, `Paused in ${provider}. Resume it there.`),
+  old_firmware: (provider: string) => t(`Su hub necesita el firmware V3. Actualízalo en ${provider}.`, `Its hub needs V3 firmware. Update it in ${provider}.`),
 } as const;
 
 function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (deviceId: string) => Promise<void> }) {
@@ -397,18 +410,18 @@ function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (dev
   return (
     <>
       <Title>
-        ¿Cuál <i>es</i>?
+        {t(<>Elige el <i>aparato</i></>, <>Pick the <i>device</i></>)}
       </Title>
       {listError ? (
         <Problem text={listError} retry={load}>
           <button class="plain" onClick={rewrite}>
-            Corregir los datos
+            {t('Corregir los datos', 'Fix the details')}
           </button>
         </Problem>
       ) : !list ? (
-        <p class="intro">Preguntando a {provider}…</p>
+        <p class="intro">{t(`Buscando en ${provider}…`, `Looking in ${provider}…`)}</p>
       ) : list.length === 0 ? (
-        <Problem text={`Esta cuenta de ${provider} no tiene ningún aparato todavía.`} retry={load} />
+        <Problem text={t(`Esta cuenta de ${provider} no tiene aparatos.`, `This ${provider} account has no devices.`)} retry={load} />
       ) : (
         <div class="rows">
           {list.map((s) => (
@@ -416,7 +429,7 @@ function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (dev
               <img class="mini" src={printURL()} alt="" />
               <span class="text">
                 <strong>{s.name}</strong>
-                <small>{s.problem ? PROBLEM[s.problem](provider) : s.shared ? 'Compartido contigo' : 'Tuyo'}</small>
+                <small>{s.problem ? PROBLEM[s.problem](provider) : s.shared ? t('Compartido contigo', 'Shared with you') : t('Tuyo', 'Yours')}</small>
               </span>
               <span class="arrow" aria-hidden="true">
                 ↗
@@ -425,17 +438,17 @@ function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (dev
           ))}
           {list.some((s) => s.problem) && (
             <button class="quiet" onClick={load}>
-              Volver a mirar
+              {t('Comprobar otra vez', 'Check again')}
             </button>
           )}
         </div>
       )}
       {unconfirmed && (
         <div class="problem" role="alert">
-          <p>El aparato de antes no ha confirmado que haya parado. Apágalo o quítalo antes de seguir.</p>
+          <p>{t('El aparato anterior no ha confirmado la parada. Apágalo o quítatelo antes de seguir.', 'The previous device did not confirm it stopped. Turn it off or take it off before you go on.')}</p>
           <div class="actions">
             <button class="action danger" disabled={busy} onClick={() => choose(unconfirmed, true)}>
-              Conectar de todas formas
+              {t('Conectar de todas formas', 'Connect anyway')}
             </button>
           </div>
         </div>
@@ -447,17 +460,17 @@ function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (dev
       )}
       {(list || listError) && (
         <details class="by-hand">
-          <summary>{kind === 'pishock' ? 'Tengo un código para compartir' : 'Tengo su identificador'}</summary>
+          <summary>{kind === 'pishock' ? t('Tengo un código para compartir', 'I have a share code') : t('Tengo su identificador', 'I have its ID')}</summary>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               const remoteId = parseRemoteId(kind, manual);
               if (remoteId) void choose(remoteId);
-              else setError(kind === 'pishock' ? 'Eso no parece un código de PiShock.' : 'Eso no parece un identificador de OpenShock.');
+              else setError(kind === 'pishock' ? t('Ese código de PiShock no es válido.', 'That PiShock code is not valid.') : t('Ese identificador de OpenShock no es válido.', 'That OpenShock ID is not valid.'));
             }}
           >
             <label class="ink-field">
-              <span>{kind === 'pishock' ? 'Código o número del aparato' : 'Identificador del aparato'}</span>
+              <span>{kind === 'pishock' ? t('Código o número del aparato', 'Share code or device number') : t('Identificador del aparato', 'Device ID')}</span>
               <input
                 class="ink-input"
                 required
@@ -469,12 +482,12 @@ function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (dev
               />
               <small>
                 {kind === 'pishock'
-                  ? 'El código lo crea quien tiene el aparato, desde PiShock.'
-                  : 'Una clave larga con guiones, como 1111…-2222-….'}
+                  ? t('El código lo crea el dueño del aparato, en PiShock.', 'The owner of the device creates the code, in PiShock.')
+                  : t('Largo y con guiones, como 1111…-2222-….', 'Long, with dashes, like 1111…-2222-….')}
               </small>
             </label>
             <button class="plain" type="submit" disabled={busy}>
-              Usar este
+              {t('Usar este', 'Use this one')}
             </button>
           </form>
         </details>
