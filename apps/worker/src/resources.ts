@@ -25,7 +25,7 @@ import { body } from './http';
 import { seal } from './credentials';
 import { allowedForNotice } from './keys';
 import { phonesOf, pushKey, tell, wake } from './push';
-import { access, canView, held, isPaused, ownerGrant, guestInvitation, sessionOf, type AppEnv, type Held } from './access';
+import { access, canView, held, isPaused, ownerGrant, guestInvitation, refreshAll, sessionOf, type AppEnv, type Held } from './access';
 import {
   DeviceInvitationInput,
   DeviceInput,
@@ -55,6 +55,7 @@ async function spaceFor(c: Context<AppEnv>, owner = false): Promise<Space> {
           .first())))
   )
     return row;
+  if (row && !owner && actor.kind === 'integration' && (await visibleSpaces(c)).some(({ id }) => id === row.id)) return row;
   if (row && !owner && actor.kind === 'guest' && row.id === actor.space && (await guestInvitation(db, actor)))
     return row;
   throw new HTTPException(404, { message: 'space_not_found' });
@@ -76,9 +77,9 @@ async function visibleSpaces(c: Context<AppEnv>) {
   const query =
     actor.kind === 'guest'
       ? c.env.DB.prepare('SELECT * FROM spaces WHERE id=?').bind(actor.space)
-      : c.env.DB.prepare(
-          'SELECT s.* FROM spaces s JOIN members m ON m.spaceId=s.id WHERE m.userId=? ORDER BY s.id',
-        ).bind(actor.id);
+      : actor.kind === 'integration'
+        ? c.env.DB.prepare('SELECT * FROM spaces WHERE id IN (SELECT spaceId FROM oauth_grants WHERE authorizationId=?) ORDER BY id').bind(actor.id)
+        : c.env.DB.prepare('SELECT s.* FROM spaces s JOIN members m ON m.spaceId=s.id WHERE m.userId=? ORDER BY s.id').bind(actor.id);
   return (await query.all<Space>()).results;
 }
 resources.get('/spaces', async (c) => c.json(await visibleSpaces(c)));
@@ -98,15 +99,16 @@ resources.delete('/me', async (c) => {
   const phones = (await Promise.all(own.map((id) => phonesOf(c.env, id)))).flat();
   await db.batch(
     [
-      `DELETE FROM audit_log WHERE spaceId IN (${mine}) OR actor='member:' || ?1 OR (actor LIKE 'device_key:%' AND substr(actor, -length(?1) - 1)=':' || ?1)`,
+      `DELETE FROM audit_log WHERE spaceId IN (${mine}) OR actor='member:' || ?1 OR ((actor LIKE 'device_key:%' OR actor LIKE 'integration:%') AND substr(actor, -length(?1) - 1)=':' || ?1)`,
       'DELETE FROM spaces WHERE ownerId=?1',
       'DELETE FROM invitations WHERE acceptedBy=?1',
       'DELETE FROM members WHERE userId=?1',
       'DELETE FROM users WHERE id=?1',
+      "DELETE FROM rate_limits WHERE key='oauth:' || ?1",
     ].map((sql) => db.prepare(sql).bind(userId)),
   );
   c.executionCtx.waitUntil(wake(c.env, phones));
-  await refreshAll(c, all);
+  await refreshAll(c.env, all);
   return c.body(null, 204);
 });
 resources.get('/push-key', async (c) => (memberId(c), c.json({ publicKey: await pushKey(c.env) })));
@@ -176,6 +178,14 @@ async function visibleDevices(c: Context<AppEnv>, space: Space) {
       .all<DeviceRow>();
     return rows.results.map((device) => ({ device, grant: held(invitation.grant, device), owner: false, ...untold }));
   }
+  if (actor.kind === 'integration') {
+    const rows = await db
+      .prepare('SELECT d.* FROM devices d JOIN oauth_grants g ON g.deviceId=d.id WHERE d.spaceId=? AND g.authorizationId=? ORDER BY d.id')
+      .bind(space.id, actor.id)
+      .all<DeviceRow>();
+    const seen = await Promise.all(rows.results.map(async (device) => ({ device, permission: await access(db, actor, device.id) })));
+    return seen.flatMap(({ device, permission }) => (canView(permission) ? [{ device, grant: permission.grant, owner: false, ...untold }] : []));
+  }
   if (space.ownerId === actor.id) {
     const rows = await db
       .prepare('SELECT * FROM devices WHERE spaceId=? ORDER BY id')
@@ -204,8 +214,6 @@ async function stopFirst(c: Context<AppEnv>, devices: string[]) {
   if (stopped.includes(false) && c.req.query('force') !== 'true')
     throw new HTTPException(409, { message: 'stop_unconfirmed' });
 }
-/** Tells whoever is on these devices that what they may do has changed, and ends what is no longer allowed. */
-const refreshAll = (c: Context<AppEnv>, devices: string[]) => Promise.all(devices.map((id) => sessionOf(c.env, id).refresh(id)));
 const ownerNameOf = (db: D1Database, spaceId: string) =>
   db
     .prepare('SELECT m.name FROM spaces s JOIN members m ON m.spaceId=s.id AND m.userId=s.ownerId WHERE s.id=?')
@@ -363,7 +371,7 @@ resources.delete(memberPath, async (c) => {
   const userId = c.req.param('userId');
   changed(await c.env.DB.prepare('DELETE FROM members WHERE spaceId=? AND userId=?').bind(space.id, userId).run());
   const devices = await c.env.DB.prepare('SELECT id FROM devices WHERE spaceId=?').bind(space.id).all<{ id: string }>();
-  await refreshAll(c, devices.results.map((d) => d.id));
+  await refreshAll(c.env, devices.results.map((d) => d.id));
   return c.body(null, 204);
 });
 resources.get('/devices/:deviceId/grants', async (c) => {
@@ -382,7 +390,7 @@ async function setTold(c: Context<AppEnv>, told: 0 | 1) {
   const { deviceId, userId } = c.req.param() as { deviceId: string; userId: string };
   if (userId.startsWith('webhook:')) throw new HTTPException(404, { message: 'not_found' });
   changed(await c.env.DB.prepare('UPDATE grants SET told=?1, takes=NULLIF(takes,0) WHERE deviceId=?2 AND userId=?3').bind(told, deviceId, userId).run());
-  await refreshAll(c, [deviceId]);
+  await refreshAll(c.env, [deviceId]);
   return c.body(null, 204);
 }
 resources.put(toldPath, (c) => setTold(c, 1));
@@ -393,7 +401,7 @@ resources.put('/devices/:deviceId/told', async (c) => {
   const { device } = await oneDevice(c);
   const { takes } = await body(c, ToldAnswerSchema);
   changed(await c.env.DB.prepare('UPDATE grants SET takes=? WHERE deviceId=? AND userId=? AND told=1').bind(Number(takes), device.id, userId).run());
-  await refreshAll(c, [device.id]);
+  await refreshAll(c.env, [device.id]);
   return c.body(null, 204);
 });
 const grantPath = '/devices/:deviceId/grants/:userId';
@@ -417,7 +425,7 @@ resources.put(grantPath, async (c) => {
       .bind(deviceId, JSON.stringify(grant), spaceId, userId)
       .run(),
   );
-  await refreshAll(c, [deviceId]);
+  await refreshAll(c.env, [deviceId]);
   return c.json(grant);
 });
 resources.delete(grantPath, async (c) => {
@@ -427,7 +435,7 @@ resources.delete(grantPath, async (c) => {
       .bind(c.req.param('deviceId'), c.req.param('userId'))
       .run(),
   );
-  await refreshAll(c, [c.req.param('deviceId')]);
+  await refreshAll(c.env, [c.req.param('deviceId')]);
   return c.body(null, 204);
 });
 
@@ -489,7 +497,7 @@ resources.put(invitationPath + '/grant', async (c) => {
       .bind(JSON.stringify(invitation), id)
       .run(),
   );
-  await refreshAll(c, invitation.devices);
+  await refreshAll(c.env, invitation.devices);
   return c.json(invitationView(id, invitation));
 });
 resources.delete(invitationPath, async (c) => {
@@ -498,7 +506,7 @@ resources.delete(invitationPath, async (c) => {
     .bind(space.id, c.req.param('invitationId'))
     .first<string>('payload');
   if (!payload) throw new HTTPException(404, { message: 'not_found' });
-  await refreshAll(c, InvitationSchema.parse(JSON.parse(payload)).devices);
+  await refreshAll(c.env, InvitationSchema.parse(JSON.parse(payload)).devices);
   return c.body(null, 204);
 });
 

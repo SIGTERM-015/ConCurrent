@@ -24,6 +24,7 @@ REST paths below use the prefix `/api/v1` unless noted otherwise. Authenticate w
 - A **Clerk session JWT** for a signed-in member.
 - A **guest or API key token**: `cg_<code>`, or `cg_<code>_<visitor>` with a visitor id of up to 64 letters, digits, `_` or `-` (to tell apart people who share a public link). To create an API key in the app, open **Access → API → + Create key**: the key is `cg_<code>` with its own grant and can be paused or revoked.
 - A **per-device key** (`ck_...`), allowlisted to the endpoints for its single device (see [Output, state, keys and stop](#output-state-keys-and-stop)).
+- An **integration token** (`co_...`) that a person gave to a program (see [Integrations with OAuth](#integrations-with-oauth)).
 
 Shared wire schemas live in `packages/core/src/contracts.ts`.
 
@@ -52,6 +53,25 @@ Shared wire schemas live in `packages/core/src/contracts.ts`.
 - `GET /invitations/{invitationId}` is public (no bearer token required). For `member` and `guest` invitations it returns the owner's name, the kind, the devices and the grant, so the page can say who invites before sign-in. It returns `404` for `kind: "key"`.
 - `POST /invitations/{invitationId}/accept` takes a member link into the signed-in account and returns `{ deviceIds }`. The first person to accept keeps it, and anyone else gets `410` with `invitation_used`. It never changes a grant the owner already set for that person, unless that grant has expired.
 - Removing a member, changing a grant or revoking a guest invitation stops any active output from that actor and closes their live WebSocket (`4403`).
+
+## Integrations with OAuth
+
+A program made for other people asks each of them for access with OAuth 2.1 instead of a key. The guide for developers, with a complete example, is [OAuth for integrations](https://sigterm-015.github.io/ConCurrent/oauth/).
+
+- `GET /.well-known/oauth-authorization-server` (RFC 8414), and `GET /.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (RFC 9728) describe the server. A `401` of `/mcp` points at the last one.
+- `POST /oauth/register` registers a program (RFC 7591). A program may instead use as its `client_id` the `https` address of a metadata document that it publishes.
+- `GET /oauth/authorize` is the consent screen. PKCE with `S256` is required.
+- `POST /oauth/token` exchanges a code, which lasts a minute and works once, or a refresh token. Access tokens (`co_...`) last an hour. A refresh token changes on every use and ends after 60 days without one. Using an old one, or a code twice, ends the authorisation.
+- `POST /oauth/revoke` disconnects (RFC 7009).
+
+The scopes are `view`, `vibrate`, `sound` and `shock`. A token reaches `GET /devices`, `/devices/{deviceId}`, `/devices/{deviceId}/state` and `/live`, `/spaces` and `/spaces/{spaceId}/devices`, and `POST /devices/{deviceId}/commands` and `/stop`. Everything else gets `403`.
+
+Anyone who can view a device may authorise an integration on it. What it may do is what its own grant and the current grant of that person both allow, checked on every command. An integration never counts as the owner, so a pause also holds back the ones the owner authorised.
+
+- `GET /devices/{deviceId}/integrations` lists them (`IntegrationView[]`): all of them for the owner, their own for anyone else.
+- `PUT /devices/{deviceId}/integrations/{integrationId}/grant` changes what one may do there. Owner only, and never a mode it did not ask for.
+- `DELETE /devices/{deviceId}/integrations/{integrationId}` ends it at once, live sockets included. For the person who authorised it that is everywhere. For the owner of the device it is on all the devices of that space.
+- `GET` and `POST /oauth/request` are what the consent screen uses, with the session of the person.
 
 ## Provider connections and linking
 

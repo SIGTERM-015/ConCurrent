@@ -5,6 +5,10 @@ import {
   ConfigViewSchema,
   ConnectionInputSchema,
   ConnectionViewSchema,
+  ConsentAnswerSchema,
+  ConsentInputSchema,
+  ConsentViewSchema,
+  IntegrationViewSchema,
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
@@ -28,6 +32,9 @@ import {
   type ConfigView,
   type ConnectionInput,
   type ConnectionView,
+  type ConsentInput,
+  type ConsentView,
+  type IntegrationView,
   type DeviceKeyCreated,
   type DeviceKeyInput,
   type PushSubscriptionInput,
@@ -64,8 +71,9 @@ export function toDevice(view: DeviceView): Device {
   return { ...view, cap, start: Math.min(20, cap) };
 }
 
+export const MODES: readonly Mode[] = ['vibrate', 'sound', 'shock'];
 export function allowedModes({ grant, owner }: Pick<DeviceView, 'grant' | 'owner'>): Mode[] {
-  return (['vibrate', 'sound', 'shock'] as const).filter((mode) => owner || (grant[mode] && grant.maxIntensity > 0));
+  return MODES.filter((mode) => owner || (grant[mode] && grant.maxIntensity > 0));
 }
 
 /** Electro is never a default: whoever wants it has to pick it. */
@@ -115,6 +123,14 @@ export interface ApiClient {
   revokeInvitation(spaceId: string, invitationId: string): Promise<void>;
   /** Take the invitation of a link into this account. Answers with the devices it opens. */
   acceptInvitation(invitationId: string): Promise<string[]>;
+  /** What an integration asks for. `search` is the query it sent the person with. */
+  consent(search: string): Promise<ConsentView>;
+  /** Says yes, and answers with the address that takes the person back. */
+  authorise(search: string, input: ConsentInput): Promise<string>;
+  /** The integrations on a device: an owner sees everybody's. */
+  integrations(deviceId: string): Promise<IntegrationView[]>;
+  updateIntegration(deviceId: string, integrationId: string, grant: Grant): Promise<IntegrationView>;
+  revokeIntegration(deviceId: string, integrationId: string): Promise<void>;
   connections(spaceId: string): Promise<ConnectionView[]>;
   createConnection(spaceId: string, input: ConnectionInput): Promise<ConnectionView>;
   deleteConnection(spaceId: string, connectionId: string, force?: boolean): Promise<void>;
@@ -275,6 +291,22 @@ export class HttpClient implements ApiClient {
 
   async acceptInvitation(id: string) {
     return (await this.read(InvitationAcceptedSchema, 'POST', `/invitations/${enc(id)}/accept`)).deviceIds;
+  }
+
+  consent(search: string) {
+    return this.read(ConsentViewSchema, 'GET', '/oauth/request' + search);
+  }
+  async authorise(search: string, input: ConsentInput) {
+    return (await this.read(ConsentAnswerSchema, 'POST', '/oauth/request' + search, ConsentInputSchema.parse(input))).redirect;
+  }
+  integrations(deviceId: string) {
+    return this.read(z.array(IntegrationViewSchema), 'GET', `/devices/${enc(deviceId)}/integrations`);
+  }
+  updateIntegration(deviceId: string, id: string, grant: Grant) {
+    return this.read(IntegrationViewSchema, 'PUT', `/devices/${enc(deviceId)}/integrations/${enc(id)}/grant`, GrantSchema.parse(grant));
+  }
+  async revokeIntegration(deviceId: string, id: string) {
+    await this.request('DELETE', `/devices/${enc(deviceId)}/integrations/${enc(id)}`);
   }
 
   connections(spaceId: string) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCommand, effectiveLevel, invitationCode, levelWord, type Grant } from './index';
+import { checkCommand, effectiveLevel, invitationCode, levelWord, meet, type Grant } from './index';
 
 const grant: Grant = {
   view: true,
@@ -68,6 +68,27 @@ describe('device permissions', () => {
     expect(
       checkCommand(guest({ ...grant, schedule: [{ day: 0, start: '12:00', end: '13:00' }] }), cmd, t, null),
     ).toEqual({ allowed: false, reason: 'outside_schedule' });
+  });
+});
+describe('what two grants allow together', () => {
+  const wide: Grant = { ...grant, sound: true, shock: true, maxIntensity: 80, maxDuration: null, cooldown: 0 };
+  it('keeps the tighter of every limit, whichever way round', () => {
+    const a = { ...grant, games: true, expiresAt: '2026-12-14T00:00:00Z' };
+    const b = { ...wide, cooldown: 5, expiresAt: '2026-12-14T00:30:00+01:00', paused: true };
+    const both = { ...grant, maxIntensity: 23, maxDuration: 0.75, cooldown: 5, expiresAt: '2026-12-14T00:30:00+01:00', paused: true };
+    expect(meet(a, b)).toEqual(both);
+    expect(meet(b, a)).toEqual(both);
+    expect(meet(wide, wide)).toEqual({ ...wide, maxDuration: null });
+  });
+  it('allows only the hours inside both, across midnight and the end of the week', () => {
+    const hours = (a: Grant['schedule'], b: Grant['schedule']) => meet({ ...grant, schedule: a }, { ...grant, schedule: b }).schedule;
+    const saturday = { day: 6, start: '22:00', end: '03:00' };
+    expect(hours([saturday], undefined)).toEqual([saturday]);
+    expect(hours([saturday], [{ day: 0, start: '01:00', end: '12:00' }])).toEqual([{ day: 0, start: '01:00', end: '03:00' }]);
+    expect(hours([{ day: 0, start: '01:00', end: '12:00' }], [saturday])).toEqual([{ day: 0, start: '01:00', end: '03:00' }]);
+    expect(hours([saturday], [{ day: 6, start: '20:00', end: '23:00' }])).toEqual([{ day: 6, start: '22:00', end: '23:00' }]);
+    expect(hours([saturday], [{ day: 3, start: '20:00', end: '23:00' }])).toEqual([]);
+    expect(hours([saturday], [{ day: 0, start: '03:00', end: '04:00' }])).toEqual([]);
   });
 });
 it('drops stale or missing heartbeats to zero', () => {

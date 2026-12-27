@@ -1,6 +1,7 @@
 import { invitationCode } from '@concurrent/core';
 import type { Context } from 'hono';
 import type { AppEnv } from './access';
+import { AUTHORIZE } from './oauth';
 import { previewOf } from './resources';
 import { channelOf } from './version';
 
@@ -36,6 +37,12 @@ export async function page(c: Context<AppEnv>) {
   const headers = new Headers(response.headers);
   // The tag is of the file, which says nothing about what was filled in.
   headers.delete('ETag');
-  if (code) headers.set('Cache-Control', 'no-store');
+  const consent = pathname === AUTHORIZE;
+  if (code || consent) headers.set('Cache-Control', 'no-store');
+  if (consent) {
+    // Nobody may put this page inside theirs and have a click land on it.
+    headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+    headers.set('X-Frame-Options', 'DENY');
+  }
   return new Response(response.body, { status: response.status, headers });
 }

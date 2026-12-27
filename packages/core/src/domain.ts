@@ -133,6 +133,45 @@ function inSchedule(schedule: NonNullable<Grant['schedule']>, now: number): bool
   );
 }
 
+const DAY = 1440;
+const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3));
+const clockAt = (minute: number) => new Date((minute % DAY) * 60_000).toISOString().slice(11, 16);
+/** The weekly windows inside both. A window lasts less than a day, so each piece of one is a window too. */
+function commonWindows(a: NonNullable<Grant['schedule']>, b: NonNullable<Grant['schedule']>) {
+  const span = ({ day, start, end }: (typeof a)[number]) => ({ from: day * DAY + minutes(start), length: (minutes(end) - minutes(start) + DAY) % DAY });
+  return a.map(span).flatMap((x) =>
+    b.map(span).flatMap((y) =>
+      // A window of Saturday night also reaches the start of the week.
+      [-7 * DAY, 0, 7 * DAY].flatMap((week) => {
+        const from = Math.max(x.from, y.from + week);
+        const to = Math.min(x.from + x.length, y.from + week + y.length);
+        return from < to ? [{ day: Math.floor(from / DAY) % 7, start: clockAt(from), end: clockAt(to) }] : [];
+      }),
+    ),
+  );
+}
+/** What both grants allow. */
+export function meet(a: Grant, b: Grant): Grant {
+  const both = (key: 'view' | 'vibrate' | 'sound' | 'shock' | 'games' | 'webhooks') => a[key] && b[key];
+  const longest = Math.min(a.maxDuration ?? Infinity, b.maxDuration ?? Infinity);
+  const schedule = a.schedule && b.schedule ? commonWindows(a.schedule, b.schedule) : (a.schedule ?? b.schedule);
+  const expiresAt = [a.expiresAt, b.expiresAt].filter((at) => at !== undefined).sort((x, y) => Date.parse(x) - Date.parse(y))[0];
+  return {
+    view: both('view'),
+    vibrate: both('vibrate'),
+    sound: both('sound'),
+    shock: both('shock'),
+    games: both('games'),
+    webhooks: both('webhooks'),
+    maxIntensity: Math.min(a.maxIntensity, b.maxIntensity),
+    maxDuration: longest === Infinity ? null : longest,
+    cooldown: Math.max(a.cooldown, b.cooldown),
+    ...(schedule && { schedule }),
+    ...(expiresAt && { expiresAt }),
+    ...((a.paused || b.paused) && { paused: true }),
+  };
+}
+
 /** Who is asking, and whether anyone is wearing the device. Not even its owner can send anything while nobody is. */
 export type Standing = { grant: Grant; owner: boolean; worn: boolean };
 export function checkCommand(

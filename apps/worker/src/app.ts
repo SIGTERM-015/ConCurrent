@@ -10,6 +10,7 @@ import { allowedForDeviceKey, commandMatchesShot, deviceKeys, KEY_PREFIX, verify
 import { previewInvitation, resources } from './resources';
 import { openapi } from './openapi';
 import { channelOf } from './version';
+import { AUTHORIZE, allowedForIntegration, consent, oauth, TOKEN_PREFIX, verifyIntegration } from './oauth';
 import { mcp } from './mcp';
 import { webhooks } from './webhooks';
 import { page } from './page';
@@ -71,11 +72,14 @@ export function createApp(fetcher: typeof fetch = fetch) {
         ? await verifyDeviceKey(c.env.DB, token)
         : token.startsWith(GUEST_PREFIX)
           ? await verifyGuest(c.env.DB, token)
-          : await verify(token, c.env)
+          : token.startsWith(TOKEN_PREFIX)
+            ? await verifyIntegration(c.env.DB, token)
+            : await verify(token, c.env)
       : null;
     if (!actor) return c.json({ error: 'unauthorized' }, 401);
     if (actor.kind === 'device_key' && !allowedForDeviceKey(c.req.method, c.req.path, actor))
       return c.json({ error: 'forbidden' }, 403);
+    if (actor.kind === 'integration' && !allowedForIntegration(c.req.method, c.req.path)) return c.json({ error: 'forbidden' }, 403);
     c.set('actor', actor);
     c.header('Cache-Control', 'no-store');
     return next();
@@ -83,6 +87,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
   const api = new Hono<AppEnv>();
   api.route('/', resources);
   api.route('/', deviceKeys);
+  api.route('/', consent);
   const client = (c: Context<AppEnv>): Client => ({ device: c.req.param('deviceId')!, actor: c.get('actor'), socket: null });
   api.get('/devices/:deviceId/state', async (c) =>
     reply(c, await sessionOf(c.env, c.req.param('deviceId')).state(client(c))),
@@ -117,9 +122,13 @@ export function createApp(fetcher: typeof fetch = fetch) {
     return reply(c, await sessionOf(c.env, actor.deviceId).command(client, actor.shot ?? { mode: 'stop' }));
   });
   app.route('/', webhooks);
+  app.route('/', oauth);
   app.route('/mcp', mcp(app));
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
   app.get('/', page);
+  app.get(AUTHORIZE, page);
+  // Programs look for documents here, and the page of the app is not one.
+  for (const path of ['/.well-known/*', '/oauth/*']) app.all(path, (c) => c.json({ error: 'not_found' }, 404));
   app.get('/g/*', page);
   for (const path of ['/privacy', '/terms']) app.get(path, (c) => (c.env.CONTACT ? page(c) : c.json({ error: 'not_found' }, 404)));
   app.get('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()));

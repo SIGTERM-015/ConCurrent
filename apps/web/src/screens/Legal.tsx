@@ -61,7 +61,8 @@ const Privacy = ({ mail }: Text) =>
           <><b>Con quién compartes.</b> Los nombres que pones, los permisos, los enlaces, las claves de API y los botones.</>,
           <><b>Los avisos.</b> La dirección que da tu navegador para recibirlos, y tu idioma.</>,
           <><b>El uso.</b> Quién usó qué aparato, cuándo, con qué modo, intensidad y duración. Se borra a los 30 días.</>,
-          <><b>La IP de los webhooks.</b> Un día como mucho, para frenar abusos.</>,
+          <><b>Las integraciones.</b> Las que autorizas, en qué aparatos y con qué límites.</>,
+          <><b>La IP de quien llama a un webhook o registra una integración.</b> Un día como mucho, para frenar abusos.</>,
         ]}
       />
       <p>Las pulsaciones de tu pulsera no salen de tu teléfono. Tampoco el aspecto que eliges.</p>
@@ -77,7 +78,7 @@ const Privacy = ({ mail }: Text) =>
       />
       <p>Algunos están fuera de la Unión Europea, sobre todo en Estados Unidos.</p>
       <h2>Quién ve tus datos</h2>
-      <p>Quien te comparte un aparato ve el nombre que te puso y tus permisos. Quien invitas ve tu nombre y el de tu aparato. Quien gestiona este servidor puede acceder a la base de datos para mantenerlo.</p>
+      <p>Quien te comparte un aparato ve el nombre que te puso y tus permisos. Quien invitas ve tu nombre y el de tu aparato. Una integración que autorizas ve los aparatos que elegiste y su estado, y el dueño del aparato ve que la autorizaste. Quien gestiona este servidor puede acceder a la base de datos para mantenerlo.</p>
       <h2>Cuánto tiempo</h2>
       <p>Hasta que lo borres. En Tu cuenta, <b>Eliminar la cuenta</b> borra tu cuenta, tus aparatos y todo lo tuyo al momento. Las copias de seguridad de la base de datos duran hasta 30 días más.</p>
       <h2>Tus derechos</h2>
@@ -93,7 +94,8 @@ const Privacy = ({ mail }: Text) =>
           <><b>Who you share with.</b> The names you write, permissions, links, API keys and buttons.</>,
           <><b>Notifications.</b> The address your browser gives to receive them, and your language.</>,
           <><b>Use.</b> Who used which device, when, and with what mode, intensity and duration. It is deleted after 30 days.</>,
-          <><b>The IP address of webhooks.</b> For a day at most, to stop abuse.</>,
+          <><b>Integrations.</b> The ones you authorise, on which devices and within what limits.</>,
+          <><b>The IP address of whoever calls a webhook or registers an integration.</b> For a day at most, to stop abuse.</>,
         ]}
       />
       <p>The heart rate from your band never leaves your phone. Neither does the look you choose.</p>
@@ -109,7 +111,7 @@ const Privacy = ({ mail }: Text) =>
       />
       <p>Some of them are outside the European Union, mostly in the United States.</p>
       <h2>Who sees your data</h2>
-      <p>Whoever shares a device with you sees the name they gave you and your permissions. The people you invite see your name and the name of your device. Whoever runs this server can reach the database to maintain it.</p>
+      <p>Whoever shares a device with you sees the name they gave you and your permissions. The people you invite see your name and the name of your device. An integration you authorise sees the devices you chose and their state, and the owner of the device sees that you authorised it. Whoever runs this server can reach the database to maintain it.</p>
       <h2>For how long</h2>
       <p>Until you delete it. In Your account, <b>Delete account</b> deletes your account, your devices and everything of yours at once. Backups of the database last up to 30 days more.</p>
       <h2>Your rights</h2>

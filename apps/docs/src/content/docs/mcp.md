@@ -9,7 +9,9 @@ When a device is linked to a PiShock or OpenShock connection, MCP commands reach
 
 ## Connect
 
-Use the Streamable HTTP transport with the URL `https://<your worker>/mcp`. Send the same bearer token as the REST API in the `Authorization` header: a key made for the program (`cg_<code>`), a Clerk session token or the token of a public link. Per-device keys (`ck_...`) are not accepted on `/mcp`. A request without a valid token gets HTTP 401.
+Give your assistant the address `https://<your worker>/mcp`. If it supports MCP authorization it opens ConCurrent, where you sign in and choose the devices and the limits. It then shows up under **Access**, **Integrations**, where you can change it, switch it off or remove it. See [OAuth for integrations](../oauth/).
+
+For a program without that, use the Streamable HTTP transport and send the same bearer token as the REST API in the `Authorization` header: a key made for the program (`cg_<code>`), a Clerk session token or the token of a public link. Per-device keys (`ck_...`) are not accepted on `/mcp`. A request without a valid token gets HTTP 401, with the address of the authorization metadata in `WWW-Authenticate`.
 
 To make a key, open **Access**, **API**, **+ Create key**, choose what it may do and copy the address and the key (`cg_<code>`). It has its own grant, can be paused or changed at any time, and stops working the moment you revoke it. It cannot be opened as a link.
 
@@ -23,8 +25,8 @@ The server speaks protocol revision `2026-07-28`, where every request carries it
 | `get_device_state` | Reads the current state frame: `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt`, `stopUnconfirmed` and `busy`. | Anyone with `view` |
 | `send_command` | Sends `mode` (`vibrate`, `sound` or `shock`), `intensity` (0 to 100) and `durationMs`. | Within the caller's grant |
 | `stop` | Stops output for everyone on the device at once. | Anyone with `view`, even during a cooldown |
-| `list_members` | Lists the members of a space. | The space owner |
-| `set_grant` | Creates or replaces one member's grant on one device. | The device owner |
+| `list_members` | Lists the members of a space. | The space owner. Not offered to an integration |
+| `set_grant` | Creates or replaces one member's grant on one device. | The device owner. Not offered to an integration |
 
 The tool descriptions tell the agent that the device is worn by a real person and that the server enforces limits. A refused command comes back as a tool result with `isError: true` and the reason, such as `mode_denied` or `cooldown`. The agent can read it and adjust. A clamped command succeeds at the clamped level.
 

@@ -93,7 +93,7 @@ const putGrant = (db: D1Database, row: Pick<Row, 'id' | 'spaceId' | 'deviceId'>,
     .bind(row.spaceId, row.deviceId, memberOf(row.id), JSON.stringify(grant));
 
 /** Counts one hit in the current minute and says whether the key is still under `limit`. */
-async function underLimit(db: D1Database, key: string, limit: number, now: number) {
+export async function underLimit(db: D1Database, key: string, limit: number, now: number) {
   const window = Math.floor(now / 60_000);
   const count = await db
     .prepare(

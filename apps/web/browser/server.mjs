@@ -7,6 +7,10 @@ import {
   ConfigViewSchema,
   ConnectionInputSchema,
   ConnectionViewSchema,
+  ConsentAnswerSchema,
+  ConsentInputSchema,
+  ConsentViewSchema,
+  IntegrationViewSchema,
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
@@ -64,6 +68,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       { remoteId: 'share:ABC123', name: 'Banda (Inés)', shared: true, problem: 'paused' },
       { remoteId: 'shocker:1002', name: 'Viejo', shared: false, problem: 'old_firmware' },
     ],
+    /** What the integration that sends people here asks for. Null when nobody knows it. */
+    asks: null,
     requests: [],
     messages: [],
     /** Anything that broke the contract. Tests expect it to stay empty. */
@@ -72,7 +78,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       for (const s of w.sockets) s.ws.terminate();
       Object.assign(w, {
         dist, nightly: false, contact: null, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
-        pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
+        asks: null, integrations: [], pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
       });
     },
     token: (sub) => jwt(sub, w.tokenLife),
@@ -172,6 +178,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const { kind, name = null, grant, devices } = w.invitations.get(id);
     return { id, kind, name, grant, devices };
   };
+  const integrationView = ({ id, name, returnsTo, modes, userId, grants }, device, actor) => ({
+    id, name, returnsTo, modes, mine: userId === actor.id, userName: w.members.find((m) => m.userId === userId)?.name ?? null, grant: grants[device],
+  });
   function previewOf(id) {
     const invitation = w.invitations.get(id);
     if (!invitation || invitation.kind === 'key') return fail(404, 'invitation_not_found');
@@ -331,6 +340,24 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         w.keys.push(key);
         return ok(DeviceKeyCreatedSchema, { ...key, secret }, 201);
       }
+      case 'GET oauth/:id':
+        return w.asks ? ok(ConsentViewSchema, w.asks) : fail(400, 'invalid_client');
+      case 'POST oauth/:id': {
+        const { devices, grant } = read(ConsentInputSchema);
+        const { name, returnsTo, modes } = w.asks;
+        w.integrations.push({ id: randomUUID(), name, returnsTo, modes, userId: actor.id, grants: Object.fromEntries(devices.map((d) => [d, grant])) });
+        return ok(ConsentAnswerSchema, { redirect: `${w.origin}/app?code=cc_1&state=${query.get('state')}` });
+      }
+      case 'GET devices/:id/integrations':
+        return ok(z.array(IntegrationViewSchema), w.integrations.filter((i) => i.grants[id] && (access.owner || i.userId === actor.id)).map((i) => integrationView(i, id, actor)));
+      case 'PUT devices/:id/integrations/:id/grant': {
+        const integration = w.integrations.find((i) => i.id === subId);
+        integration.grants[id] = read(GrantSchema);
+        return ok(IntegrationViewSchema, integrationView(integration, id, actor));
+      }
+      case 'DELETE devices/:id/integrations/:id':
+        w.integrations = w.integrations.filter((i) => i.id !== subId);
+        return none;
       case 'PUT devices/:id/told/:id':
       case 'DELETE devices/:id/told/:id': {
         const member = w.members.find((m) => m.userId === subId);

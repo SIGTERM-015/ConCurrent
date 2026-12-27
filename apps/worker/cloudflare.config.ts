@@ -9,7 +9,8 @@ export default defineConfig({
   worker: {
     name: 'concurrent',
     compatibilityDate: '2026-12-01',
-    compatibilityFlags: ['nodejs_compat'],
+    // The second makes a request to this same zone go in by the front door, like anybody's. Integrations choose an address to be read.
+    compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
     entrypoint,
     triggers: [triggers.scheduled({ schedule: '17 4 * * *' })],
     exports: { DeviceSession: exports.durableObject({ storage: 'sqlite' }) },
@@ -29,7 +30,8 @@ export default defineConfig({
             '/healthz',
             '/config',
             '/openapi.json',
-            '/.well-known/assetlinks.json',
+            '/.well-known/*',
+            '/oauth/*',
             '/mcp',
             '/hooks/*',
             '/b/*',

@@ -46,6 +46,9 @@ export async function startWorker(extraBindings = {}) {
     /** Pushes that reached a browser's service, and what it answers. */
     pushes: [],
     pushStatus: 201,
+    /** What integrations publish about themselves: a function per address. `reads` has every address that was asked for. */
+    documents: {},
+    reads: [],
     /** PiShock's real-time broker. `down` refuses connections, `silent` never answers, `error` answers with one. */
     broker: 'down',
     /** Open broker connections, as { close() }. */
@@ -89,6 +92,10 @@ export async function startWorker(extraBindings = {}) {
       provider.jwksReads++;
       if (provider.jwksDown) return new Response(null, { status: 503 });
       return Response.json({ keys: [jwk] });
+    }
+    if (url.host.endsWith('.example')) {
+      provider.reads.push(request.url);
+      return provider.documents[request.url]?.() ?? new WorkerResponse(null, { status: 404 });
     }
     let call;
     if (url.host === 'api.pishock.com' && request.method === 'POST') {

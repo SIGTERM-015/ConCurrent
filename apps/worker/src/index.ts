@@ -1,5 +1,6 @@
 import type { Env } from './access';
 import { app } from './app';
+import { sweep } from './oauth';
 
 export { app };
 export { DeviceSession } from './session';
@@ -11,12 +12,13 @@ const LOG_DAYS = 30;
 
 export default {
   fetch: app.fetch,
-  /** Once a day: forgets who used what, and the addresses that called a webhook. */
+  /** Once a day: forgets who used what, the addresses that called a webhook, and the integrations that ended. */
   async scheduled(_event, env) {
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare('DELETE FROM audit_log WHERE at<?').bind(now - LOG_DAYS * 86_400_000),
       env.DB.prepare('DELETE FROM rate_limits WHERE window<?').bind(Math.floor(now / 60_000) - 1),
     ]);
+    await sweep(env.DB, now);
   },
 } satisfies ExportedHandler<Env>;

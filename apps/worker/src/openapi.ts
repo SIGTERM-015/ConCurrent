@@ -4,6 +4,10 @@ import {
   ConfigViewSchema,
   ConnectionInputSchema,
   ConnectionViewSchema,
+  ConsentAnswerSchema,
+  ConsentInputSchema,
+  ConsentViewSchema,
+  IntegrationViewSchema,
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
@@ -35,6 +39,7 @@ import {
   MemberUpdate,
   SpaceInput,
 } from './contracts';
+import { allowedForIntegration, AUTHORIZE, SCOPES } from './oauth';
 import { webhookRoutes } from './webhooks';
 
 function document() {
@@ -50,6 +55,18 @@ function document() {
       bearerFormat,
       description,
     });
+  r.registerComponent('securitySchemes', 'OAuth', {
+    type: 'oauth2',
+    description: 'A program that a person authorised. PKCE with S256 is required. The addresses are also in /.well-known/oauth-authorization-server',
+    flows: {
+      authorizationCode: {
+        authorizationUrl: AUTHORIZE,
+        tokenUrl: '/oauth/token',
+        refreshUrl: '/oauth/token',
+        scopes: { view: 'See the devices and stop them. Every other scope brings it', vibrate: 'Send vibration', sound: 'Send sound', shock: 'Send shocks' } satisfies Record<(typeof SCOPES)[number], string>,
+      },
+    },
+  });
   r.registerComponent('securitySchemes', 'LiveProtocol', {
     type: 'apiKey',
     in: 'header',
@@ -85,6 +102,7 @@ function document() {
     if (guest) security.push({ GuestToken: [] });
     if (path.endsWith('/live')) security.push({ LiveProtocol: [] });
     if (deviceKey) security.push({ DeviceKey: [] });
+    if (allowedForIntegration(method.toUpperCase(), '/api/v1' + path)) security.push({ OAuth: [] });
     r.registerPath({
       method,
       path: '/api/v1' + path,
@@ -182,6 +200,11 @@ function document() {
   route('get', devices + '/state', 'Read current device state', 200, state, undefined, true, true);
   route('post', devices + '/commands', 'Send a command to the device', 200, state, cmd, true, true);
   route('post', devices + '/stop', 'Stop the device and everyone using it', 200, state, undefined, true, true);
+  route('get', devices + '/integrations', 'List the integrations on a device: all of them for its owner, their own for anyone else', 200, z.array(IntegrationViewSchema));
+  route('put', devices + '/integrations/{integrationId}/grant', 'Change what an integration may do on this device', 200, IntegrationViewSchema, grant);
+  route('delete', devices + '/integrations/{integrationId}', 'Revoke an integration', 204);
+  route('get', '/oauth/request', 'Read what an integration asks for, with the query of the authorization endpoint', 200, ConsentViewSchema);
+  route('post', '/oauth/request', 'Authorise an integration, with the query of the authorization endpoint', 200, ConsentAnswerSchema, ConsentInputSchema);
   route('get', devices + '/keys', 'List per-device keys', 200, z.array(DeviceKeyViewSchema));
   route('post', devices + '/keys', 'Create a per-device key, returns its secret once', 201, DeviceKeyCreatedSchema, DeviceKeyInputSchema);
   route('put', devices + '/told/{userId}', 'Tell this person when you put the device on', 204);
@@ -247,6 +270,34 @@ function document() {
       default: error,
     },
   });
+  const oauthError = { description: 'Request failed', content: { 'application/json': { schema: z.object({ error: z.string(), error_description: z.string() }) } } };
+  const secret = { client_id: z.string().optional(), client_secret: z.string().optional() };
+  for (const [path, summary, status, type, input, output] of [
+    [
+      '/oauth/register',
+      'Register an integration (RFC 7591)',
+      201,
+      'application/json',
+      z.object({ client_name: z.string().optional(), redirect_uris: z.array(z.string()).min(1).max(20), token_endpoint_auth_method: z.enum(['none', 'client_secret_basic', 'client_secret_post']).optional() }),
+      z.object({ client_id: z.string(), client_secret: z.string().optional(), client_name: z.string(), redirect_uris: z.array(z.string()) }).passthrough(),
+    ],
+    [
+      '/oauth/token',
+      'Exchange a code or a refresh token for new tokens',
+      200,
+      'application/x-www-form-urlencoded',
+      z.object({ grant_type: z.enum(['authorization_code', 'refresh_token']), code: z.string().optional(), code_verifier: z.string().optional(), redirect_uri: z.string().optional(), refresh_token: z.string().optional(), resource: z.string().optional(), ...secret }),
+      z.object({ access_token: z.string(), token_type: z.literal('Bearer'), expires_in: z.int(), refresh_token: z.string(), scope: z.string() }),
+    ],
+    ['/oauth/revoke', 'Revoke a token (RFC 7009)', 200, 'application/x-www-form-urlencoded', z.object({ token: z.string(), ...secret }), undefined],
+  ] as const)
+    r.registerPath({
+      method: 'post',
+      path,
+      summary,
+      request: { body: { required: true, content: { [type]: { schema: input } } } },
+      responses: { [status]: { description: summary, content: output && { 'application/json': { schema: output } } }, default: oauthError },
+    });
   webhookRoutes(route);
   return new OpenApiGeneratorV31(r.definitions).generateDocument({
     openapi: '3.1.0',

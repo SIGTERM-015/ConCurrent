@@ -14,6 +14,7 @@ import {
 import { access, canView, type Access, type Env } from './access';
 import { createVerifier, type Actor } from './auth';
 import { connectedDriver, isLinked, linkOf, type LinkedDriver } from './connections';
+import { TOKEN_PREFIX, verifyIntegration } from './oauth';
 import { phonesOf, wake } from './push';
 import { simulator } from './simulator';
 
@@ -71,11 +72,13 @@ const who = ({ actor }: Client) =>
     ? 'member:' + actor.userId
     : actor.kind === 'guest'
       ? `guest:${actor.id}:${actor.visitor}`
-      : 'member:' + actor.id;
+      : actor.kind + ':' + actor.id;
 const auditActor = (client: Client) =>
   client.actor.kind === 'device_key'
     ? 'device_key:' + client.actor.id + ':' + client.actor.userId
-    : who(client);
+    : client.actor.kind === 'integration'
+      ? `integration:${client.actor.id}:${client.actor.name}:${client.actor.userId}`
+      : who(client);
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -625,7 +628,7 @@ export class DeviceSession extends DurableObject<Env> {
 
   /** Swaps in a fresh token, for the same person only. */
   private async renew(ws: WebSocket, token: string) {
-    const actor = await this.verify(token, this.env);
+    const actor = await (token.startsWith(TOKEN_PREFIX) ? verifyIntegration(this.env.DB, token) : this.verify(token, this.env));
     const current = this.attachment(ws).actor;
     if (!actor || actor.kind !== current.kind || actor.id !== current.id) return this.close(ws, TOKEN_EXPIRED, 'Token refused');
     this.mark(ws, { actor });
