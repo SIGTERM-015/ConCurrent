@@ -25,6 +25,8 @@ Source: the [PiShock Public API v1 specification](https://api.pishock.com/swagge
 
 `wss://broker.pishock.com/v2` carries commands with less delay. The driver connects in the background after the first command, which goes over HTTP. It closes the connection after 30 s without use. `warm()` opens it before any command and keeps it open, which the web app asks for while it is in view.
 
+`keepAwake()` is for a device that is worn. It does what `warm()` does and, after 60 s in which the shocker heard nothing, sends it a vibration at 0 for 300 ms, only through the broker and with `r: false`. A shocker that hears nothing falls asleep and is slow to answer. The [firmware of OpenShock's hubs](https://github.com/OpenShock/Firmware/blob/025b4436f8e1dd7abc20e83e7c9d1cca50bfd1fd/src/CommandHandler.cpp) does the same by itself, so its driver has no `keepAwake()`. That PiShock's hubs pass it on is not documented, and neither is whether it shows in PiShock's log. A [Petrainer 998DR](https://github.com/OpenShock/Firmware/issues/432) is reported to take a level of 0 for 100.
+
 | Fact | How we know |
 | --- | --- |
 | The URL carries `Username` and `ApiKey`. `PING` answers `PONG`, and a published command answers `Publish successful.` | [Documented](https://docs.pishock.com/pishock/api-documentation/websocket-api-documentation.html) |

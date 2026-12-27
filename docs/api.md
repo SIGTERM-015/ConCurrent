@@ -54,7 +54,7 @@ Per-device keys (`ck_...`) are managed by signed-in members with access to the d
 
 - `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000, otherModes? } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
 - With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET` the device, and `PATCH` its pause or `worn: false`, never `worn: true` or `name`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. Only the push services of browsers are accepted.
-- `PUT` and `DELETE /devices/{deviceId}/told/{userId}` choose whether a member with a grant is told when the owner puts the device on. A person takes those notifications with `PUT /push` (a Web Push subscription and `language`, `es` or `en`) and leaves with `DELETE /push`. `told` in a device, and `told` and `reachable` in its members, say how it stands. Going from `worn: false` to `worn: true` sends them, except to people who are paused or whose permission expired, and to nobody while the whole device is paused.
+- `PUT` and `DELETE /devices/{deviceId}/told/{userId}` choose whether a member with a grant is told when the owner puts the device on. A person takes those notifications with `PUT /push` (a Web Push subscription and `language`, `es` or `en`) and leaves with `DELETE /push`. `told` in a device, and `told` and `reachable` in its members, say how it stands. Going from `worn: false` to `worn: true` sends them, except to people who are paused or whose permission expired, and to nobody while the whole device is paused. Nobody is told before they say yes with `PUT /devices/{deviceId}/told` and `{ "takes": true }`. The device shows them `told` and `takes`, which is `null` until they answer. After a no, choosing them again asks again.
 - `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
 - `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
 
@@ -83,7 +83,7 @@ Client messages (`LiveMessage`):
 
 - `{"type":"hold","level":20,"mode":"vibrate"}` — start or renew a hold, or change its level (`mode`: `vibrate`, `sound`, or `shock`, default `vibrate`). Send at most 10 a second. Level `0` during a hold is a rest: the device goes quiet and the hold continues with the next level.
 - `{"type":"release"}` — end the caller's hold.
-- `{"type":"ready"}` — keep the connection to the provider open while a control is in view. Send it every 20 seconds. It has no answer and sends nothing to the device.
+- `{"type":"ready"}` — keep the connection to the provider open while a control is in view or the device is worn. Send it every 20 seconds. It has no answer and sends nothing to the device.
 - `{"type":"stop"}` — emergency stop for everyone on the device.
 - `{"type":"auth","token":"<new-token>"}` — refresh the socket's bearer token before it expires.
 

@@ -127,3 +127,24 @@ it('gets ready before the first command, and stays ready while it is asked to', 
   expect(w.posts()).toEqual([]);
   expect(w.urls).toHaveLength(1);
 });
+
+it('speaks to a quiet shocker once a minute, with nothing to feel and without replacing anything', async () => {
+  vi.useFakeTimers();
+  const w = world();
+  const driver = createDriver(account, 'shocker:1001', w.server);
+  const pass = async (seconds: number) => {
+    for (let s = 0; s < seconds; s += 20) {
+      driver.keepAwake?.();
+      await vi.advanceTimersByTimeAsync(20_000);
+    }
+  };
+  await pass(40);
+  expect(w.published).toMatchObject([{ Target: 'c7-ops', Body: { m: 'v', i: 0, d: 300, r: false } }]);
+  await pass(120);
+  expect(w.published).toHaveLength(3);
+  await driver.send(vibrate(20));
+  await pass(60);
+  expect(w.published.map(({ Body }) => Body.i)).toEqual([0, 0, 0, 20]);
+  expect(w.posts()).toEqual([]);
+  expect(w.urls).toHaveLength(1);
+});

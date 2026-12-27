@@ -222,12 +222,12 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
     },
     spaces: [{ id: spaceId, name: 'Local', ownerId: 'owner' }],
   });
-  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, told: false, worn: true, paused: false, pausedUntil: null };
+  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, told: false, takes: null, worn: true, paused: false, pausedUntil: null };
   expect(await json('/devices', jwt)).toEqual([{ ...entry, owner: false, grant: policy }]);
   expect((await json('/devices')).find((d) => d.id === f.id)).toMatchObject({ ...entry, owner: true });
   expect(await json(f.device + '/members')).toEqual([
-    { userId: 'owner', name: null, kind: 'owner', told: false, reachable: false, grant: expect.objectContaining({ shock: true, maxIntensity: 100 }) },
-    { userId: 'reader', name: null, kind: 'member', told: false, reachable: false, grant: policy },
+    { userId: 'owner', name: null, kind: 'owner', told: false, takes: null, reachable: false, grant: expect.objectContaining({ shock: true, maxIntensity: 100 }) },
+    { userId: 'reader', name: null, kind: 'member', told: false, takes: null, reachable: false, grant: policy },
   ]);
   expect((await call(f.device + '/members', jwt)).status).toBe(404);
   const { vibrate, sound, shock, ...defaults } = policy;
@@ -362,6 +362,7 @@ it('documents all public operations and their successful responses', async () =>
     '/devices/{deviceId}/stop': 'post:200',
     '/push-key': 'get:200',
     '/push': 'delete:204 put:204',
+    '/devices/{deviceId}/told': 'put:204',
     '/devices/{deviceId}/told/{userId}': 'delete:204 put:204',
     '/devices/{deviceId}/keys': 'get:200 post:201',
     '/devices/{deviceId}/keys/{keyId}': 'delete:204',

@@ -67,7 +67,7 @@ export class OpenShockDriver implements DeviceDriver {
     return this.#control('Stop', 0, this.timing.minMs, true);
   }
 
-  /** Every command is one HTTP request, so there is nothing to open. */
+  /** Every command is one HTTP request, so there is nothing to open. The hub keeps its shockers awake by itself. */
   warm() {}
 
   /** The gateway lookup answers 404 while the hub is offline. Shared shockers cannot be looked up by id. */

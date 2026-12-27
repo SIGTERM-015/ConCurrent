@@ -26,7 +26,7 @@ export const STALE_MS = 1500;
 /** A release is answered once the provider has confirmed the stop, retries included. */
 const RELEASED_MS = 15_000;
 const OPEN_TIMEOUT_MS = 10_000;
-const PING_MS = 4000;
+const PING_MS = 2000;
 const RETRY_MS = [250, 1000, 2000, 5000, 10_000, 30_000];
 /** A link that lasted less than this does not start the retry delays over. */
 const STEADY_MS = 5000;
