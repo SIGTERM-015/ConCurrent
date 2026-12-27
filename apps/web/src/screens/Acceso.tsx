@@ -38,10 +38,9 @@ const FULL: Grant = {
 const isFull = ({ webhooks: _, expiresAt: __, paused: ___, schedule, ...grant }: Grant) =>
   !schedule && (Object.keys(grant) as (keyof typeof grant)[]).every((key) => grant[key] === FULL[key]);
 
-const nameOf = (m: DeviceMemberView) => m.name ?? (m.kind === 'owner' ? 'Tú' : m.kind === 'webhook' ? 'Webhook' : 'Sin nombre');
+const nameOf = (m: DeviceMemberView) => m.name ?? (m.kind === 'webhook' ? 'Webhook' : 'Sin nombre');
 
-export function summary(m: Pick<DeviceMemberView, 'kind' | 'grant'>): string {
-  if (m.kind === 'owner') return 'Lleva el aparato · Sin tope';
+export function summary(m: Pick<DeviceMemberView, 'grant'>): string {
   if (!m.grant) return 'Sin permiso para este aparato';
   if (m.grant.expiresAt && Date.parse(m.grant.expiresAt) <= Date.now()) return 'Permiso caducado';
   if (!m.grant.paused && isFull(m.grant)) return 'Todo, sin límites';
@@ -53,17 +52,19 @@ export function summary(m: Pick<DeviceMemberView, 'kind' | 'grant'>): string {
 }
 
 const linkSummary = ({ kind, grant }: InvitationView) =>
-  `${summary({ kind: 'member', grant })} · ${kind === 'key' ? 'Para un programa' : kind === 'member' ? 'Sin usar' : grant.expiresAt ? `Hasta ${untilTime(grant.expiresAt)}` : 'Sin caducidad'}`;
+  `${summary({ grant })} · ${kind === 'member' ? 'Sin usar' : grant.expiresAt ? `Hasta ${untilTime(grant.expiresAt)}` : 'Sin caducidad'}`;
 
-const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'guest' ? 'Enlace público' : kind === 'key' ? 'IA o programa' : 'Sin nombre');
+const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'guest' ? 'Enlace público' : kind === 'key' ? 'Clave de API' : 'Sin nombre');
 
 const pausedLabel = (grant: Grant) => (grant.paused ? 'En pausa' : 'Puede seguir');
 
-type Open = { sheet: 'invite' } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView };
+type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView };
 
-export function Gente({ api, device, onPause, onChange }: { api: ApiClient; device: Device; onPause: () => void; onChange: () => void }) {
+export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; device: Device; onPause: () => void; onChange: () => void }) {
   const { toast } = useShell();
+  /** Everyone but the owner, who needs no permission. */
   const [people, setPeople] = useState<DeviceMemberView[] | null>(null);
+  const [owner, setOwner] = useState<DeviceMemberView>();
   const [links, setLinks] = useState<InvitationView[]>([]);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Open | null>(null);
@@ -72,7 +73,8 @@ export function Gente({ api, device, onPause, onChange }: { api: ApiClient; devi
     setError('');
     try {
       const [members, invitations] = await Promise.all([api.members(device.id), api.invitations(device.id)]);
-      setPeople(members);
+      setPeople(members.filter((m) => m.kind !== 'owner'));
+      setOwner(members.find((m) => m.kind === 'owner'));
       setLinks(invitations);
     } catch (e) {
       setPeople(null);
@@ -91,20 +93,23 @@ export function Gente({ api, device, onPause, onChange }: { api: ApiClient; devi
     void load();
   };
 
+  const keys = links.filter((link) => link.kind === 'key');
+  const shared = links.filter((link) => link.kind !== 'key');
+
   return (
-    <section class="side" aria-labelledby="gente-title">
+    <section class="side" aria-labelledby="acceso-title">
       <div class="folio">{device.name}</div>
-      <h1 id="gente-title">Gente</h1>
+      <h1 id="acceso-title">Acceso</h1>
       <p class="intro">Quién puede tocar, y hasta dónde.</p>
       <div class="between section-head">
-        <h2 class="section-title">Con acceso</h2>
+        <h2 class="section-title">Personas</h2>
         <span class="row-actions">
-          {!device.paused && (people?.length !== 1 || links.length > 0) && (
+          {!device.paused && (people?.length !== 0 || links.length > 0) && (
             <button class="plain" onClick={onPause}>
               Pausar a todos
             </button>
           )}
-          <button class="plain" onClick={() => setOpen({ sheet: 'invite' })}>
+          <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['member', 'guest'] })}>
             + Invitar
           </button>
         </span>
@@ -136,35 +141,42 @@ export function Gente({ api, device, onPause, onChange }: { api: ApiClient; devi
           ))
         )}
       </div>
-      {people?.length === 1 && links.length === 0 && (
-        <p class="sub pad">Solo tú, de momento. Invita a alguien con un enlace: no necesita tener aparato.</p>
+      {people?.length === 0 && links.length === 0 && (
+        <p class="sub pad">Nadie todavía. Invita a alguien con un enlace: no necesita tener aparato.</p>
       )}
-      {people && links.length > 0 && (
+      {shared.length > 0 && (
         <>
           <h2 class="section-title">Enlaces</h2>
-          <div class="rows">
-            {links.map((link) => (
-              <button class="row" key={link.id} onClick={() => setOpen({ sheet: 'link', link, fresh: false })}>
-                <span class="token">
-                  <Icon name="Conexiones" />
-                </span>
-                <span class="text">
-                  <strong>{nameOfLink(link)}</strong>
-                  <small>{linkSummary(link)}</small>
-                </span>
-                <span class="arrow" aria-hidden="true">
-                  ↗
-                </span>
-              </button>
-            ))}
+          <LinkRows links={shared} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
+        </>
+      )}
+      {people && (
+        <>
+          <div class="between section-head">
+            <h2 class="section-title">API</h2>
+            <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['key'] })}>
+              + Crear clave
+            </button>
           </div>
+          <p class="sub">
+            Para usar {device.name} desde tus programas o desde una IA.{' '}
+            <a href="/openapi.json" target="_blank">
+              OpenAPI
+            </a>{' '}
+            ·{' '}
+            <a href="https://sigterm-015.github.io/ConCurrent/api/" target="_blank" rel="noreferrer">
+              Documentación
+            </a>
+          </p>
+          {keys.length > 0 && <LinkRows links={keys} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
         </>
       )}
       {open?.sheet === 'invite' && (
         <InviteSheet
           api={api}
           device={device}
-          owner={people?.find((m) => m.kind === 'owner')}
+          owner={owner}
+          kinds={open.kinds}
           onClose={() => setOpen(null)}
           onMade={(link) => {
             setOpen({ sheet: 'link', link, fresh: true });
@@ -176,30 +188,40 @@ export function Gente({ api, device, onPause, onChange }: { api: ApiClient; devi
       {open?.sheet === 'link' && (
         <LinkSheet key={open.link.id} api={api} device={device} link={open.link} fresh={open.fresh} onClose={() => setOpen(null)} onSaved={saved} />
       )}
-      {open?.sheet === 'person' &&
-        (open.person.kind === 'owner' ? (
-          <OwnerSheet
-            name={open.person.name}
-            onClose={() => setOpen(null)}
-            onSave={async (name) => {
-              await api.renameMember(device.spaceId, open.person.userId, name);
-              saved('Guardado');
-              onChange();
-            }}
-          />
-        ) : (
-          <MemberSheet
-            member={open.person}
-            onClose={() => setOpen(null)}
-            onSave={async (grant) => {
-              await api.updateGrant(device.id, open.person.userId, grant);
-              saved(grant.paused === open.person.grant?.paused ? 'Permiso guardado' : pausedLabel(grant));
-            }}
-            onRemove={() => api.removeMember(device.spaceId, open.person.userId)}
-            onRemoved={() => saved('Acceso quitado')}
-          />
-        ))}
+      {open?.sheet === 'person' && (
+        <MemberSheet
+          member={open.person}
+          onClose={() => setOpen(null)}
+          onSave={async (grant) => {
+            await api.updateGrant(device.id, open.person.userId, grant);
+            saved(grant.paused === open.person.grant?.paused ? 'Permiso guardado' : pausedLabel(grant));
+          }}
+          onRemove={() => api.removeMember(device.spaceId, open.person.userId)}
+          onRemoved={() => saved('Acceso quitado')}
+        />
+      )}
     </section>
+  );
+}
+
+function LinkRows({ links, onOpen }: { links: InvitationView[]; onOpen: (link: InvitationView) => void }) {
+  return (
+    <div class="rows">
+      {links.map((link) => (
+        <button class="row" key={link.id} onClick={() => onOpen(link)}>
+          <span class="token">
+            <Icon name={link.kind === 'key' ? 'clave' : 'enlace'} />
+          </span>
+          <span class="text">
+            <strong>{nameOfLink(link)}</strong>
+            <small>{linkSummary(link)}</small>
+          </span>
+          <span class="arrow" aria-hidden="true">
+            ↗
+          </span>
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -219,34 +241,6 @@ function useSaving() {
     }
   };
   return { busy, error, setError, run };
-}
-
-function OwnerSheet({ name, onClose, onSave }: { name: string | null; onClose: () => void; onSave: (name: string) => Promise<void> }) {
-  const [draft, setDraft] = useState(name ?? '');
-  const { busy, error, run } = useSaving();
-  return (
-    <Sheet title="Tú" onClose={onClose}>
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (draft.trim()) void run(() => onSave(draft.trim()));
-        }}
-      >
-        <p>Llevas el aparato. No tienes tope, tiempo máximo ni pausas.</p>
-        <label class="ink-field">
-          <span>Tu nombre</span>
-          <input class="ink-input" required maxLength={40} value={draft} onInput={(e) => setDraft(e.currentTarget.value)} />
-          <small>Quien invites verá «Con {draft.trim() || '…'}».</small>
-        </label>
-        {error && <p class="error">{error}</p>}
-        <div class="actions">
-          <button class="action" type="submit" disabled={busy}>
-            Guardar
-          </button>
-        </div>
-      </form>
-    </Sheet>
-  );
 }
 
 function MemberSheet({
@@ -284,7 +278,7 @@ function MemberSheet({
     );
   return (
     <Sheet title={nameOf(member)} onClose={onClose}>
-      <p class="says">{summary({ kind: member.kind, grant: draft })}.</p>
+      <p class="says">{summary({ grant: draft })}.</p>
       {!member.grant && <p>Todavía no tiene permiso para este aparato. No lo tendrá hasta que guardes.</p>}
       <GrantFields grant={draft} onChange={setDraft} webhook={member.kind === 'webhook'}>
         <Expiry grant={draft} onChange={setDraft} />
@@ -478,23 +472,27 @@ function GrantFields({
 const KINDS = {
   member: { label: 'Una persona', note: 'Entra con su cuenta, y se queda hasta que se lo quites. El enlace sirve una sola vez.' },
   guest: { label: 'Enlace público', note: 'Sin cuenta. Entra cualquiera que tenga el enlace, de uno en uno a los mandos.' },
-  key: { label: 'Una IA', note: 'O cualquier programa que hable MCP. Le das una dirección y una clave, y llega hasta donde tú marques.' },
+  key: { label: 'Clave de API', note: 'Para tus programas, o para una IA que hable MCP. Llega hasta donde tú marques.' },
 } as const;
+type Kind = keyof typeof KINDS;
 
 function InviteSheet({
   api,
   device,
   owner,
+  kinds,
   onClose,
   onMade,
 }: {
   api: ApiClient;
   device: Device;
   owner: DeviceMemberView | undefined;
+  /** What can be made here. More than one gives a choice. */
+  kinds: readonly Kind[];
   onClose: () => void;
   onMade: (link: InvitationView) => void;
 }) {
-  const [kind, setKind] = useState<keyof typeof KINDS>('member');
+  const [kind, setKind] = useState<Kind>(kinds[0]!);
   const [name, setName] = useState('');
   const [myName, setMyName] = useState('');
   const [grant, setGrant] = useState<Grant>(NO_ACCESS);
@@ -513,28 +511,30 @@ function InviteSheet({
     });
   };
   return (
-    <Sheet title="Invitar" onClose={onClose}>
+    <Sheet title={kind === 'key' ? 'Nueva clave' : 'Invitar'} onClose={onClose}>
       <form onSubmit={(e) => (e.preventDefault(), submit())}>
-        <div class="modes" role="group" aria-label="Tipo de acceso">
-          {(['member', 'guest', 'key'] as const).map((k) => (
-            <button
-              type="button"
-              key={k}
-              aria-pressed={kind === k}
-              class={'mode-pill' + (kind === k ? ' active' : '')}
-              onClick={() => {
-                setKind(k);
-                // Each kind ends in its own way.
-                setGrant({ ...grant, expiresAt: undefined });
-              }}
-            >
-              {KINDS[k].label}
-            </button>
-          ))}
-        </div>
+        {kinds.length > 1 && (
+          <div class="modes" role="group" aria-label="Tipo de acceso">
+            {kinds.map((k) => (
+              <button
+                type="button"
+                key={k}
+                aria-pressed={kind === k}
+                class={'mode-pill' + (kind === k ? ' active' : '')}
+                onClick={() => {
+                  setKind(k);
+                  // Each kind ends in its own way.
+                  setGrant({ ...grant, expiresAt: undefined });
+                }}
+              >
+                {KINDS[k].label}
+              </button>
+            ))}
+          </div>
+        )}
         <p>{KINDS[kind].note}</p>
         <label class="ink-field">
-          <span>{kind === 'member' ? '¿A quién invitas?' : kind === 'guest' ? 'Nombre del enlace' : 'Cómo la llamas'}</span>
+          <span>{kind === 'member' ? '¿A quién invitas?' : kind === 'guest' ? 'Nombre del enlace' : 'Para qué es'}</span>
           <input
             class="ink-input"
             required={kind === 'member'}
@@ -546,14 +546,14 @@ function InviteSheet({
             onInput={(e) => setName(e.currentTarget.value)}
           />
         </label>
-        {owner && !owner.name && (
+        {kind !== 'key' && owner && !owner.name && (
           <label class="ink-field">
             <span>¿Y tú, cómo te llamas?</span>
             <input class="ink-input" maxLength={40} autoComplete="off" placeholder="Opcional" value={myName} onInput={(e) => setMyName(e.currentTarget.value)} />
             <small>Lo verá en la invitación y en el mando.</small>
           </label>
         )}
-        <p class="says">{summary({ kind: 'member', grant })}.</p>
+        <p class="says">{summary({ grant })}.</p>
         <GrantFields grant={grant} onChange={setGrant}>
           {kind === 'member' && <Expiry grant={grant} onChange={setGrant} />}
         </GrantFields>
@@ -629,12 +629,12 @@ function LinkSheet({
     <Sheet title={!fresh ? nameOfLink(link) : key ? 'Clave lista' : 'Enlace listo'} onClose={onClose}>
       <p>
         {link.kind === 'member'
-          ? `Envíaselo a ${link.name ?? 'esa persona'}. Al abrirlo entra con su cuenta, y saldrá en «Con acceso».`
-          : `Funciona hasta ${link.grant.expiresAt ? untilTime(link.grant.expiresAt) : `que ${key ? 'la' : 'lo'} anules`}${key ? '. Pega las dos cosas en tu programa, como servidor MCP.' : ', sin cuenta.'}`}
+          ? `Envíaselo a ${link.name ?? 'esa persona'}. Al abrirlo entra con su cuenta, y saldrá en «Personas».`
+          : `Funciona hasta ${link.grant.expiresAt ? untilTime(link.grant.expiresAt) : `que ${key ? 'la' : 'lo'} anules`}${key ? '. Va en la cabecera «Authorization: Bearer».' : ', sin cuenta.'}`}
       </p>
-      <p class="says">{summary({ kind: 'member', grant })}.</p>
+      <p class="says">{summary({ grant })}.</p>
       {key ? (
-        ([['Dirección', `${location.origin}/mcp`], ['Clave', keyOf(link)]] as const).map(([label, value]) => (
+        ([['Clave', keyOf(link)], ['Dirección de la API', `${location.origin}/api/v1`], ['OpenAPI', `${location.origin}/openapi.json`], ['Dirección MCP, para una IA', `${location.origin}/mcp`]] as const).map(([label, value]) => (
           <div class="between" key={label}>
             <label class="ink-field grow">
               <span>{label}</span>

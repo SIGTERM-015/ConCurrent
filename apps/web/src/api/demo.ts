@@ -231,10 +231,6 @@ export class DemoClient implements ApiClient {
   live(deviceId: string, handlers: LiveHandlers): LiveLink {
     return this.output(deviceId).join(this.view(deviceId), handlers);
   }
-  /** Lose every live link, as a bad network would. */
-  dropLink() {
-    for (const output of this.outputs.values()) output.drop();
-  }
 }
 
 /** What one pretend device is doing, and who is watching. */
@@ -278,11 +274,5 @@ class DemoOutput {
         if (this.watchers.delete(handlers) && this.frame.requestedLevel > 0) this.end();
       },
     };
-  }
-  drop() {
-    const gone = [...this.watchers];
-    this.watchers.clear();
-    this.end();
-    for (const w of gone) w.onClose(1006);
   }
 }

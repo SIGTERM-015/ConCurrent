@@ -69,7 +69,7 @@ export function Setup({
   return (
     <section class="side setup" aria-labelledby="setup-title">
       <div class="folio">
-        {draft.deviceId ? `Vincular ${draft.name}` : first ? 'Primera vez' : 'Otro aparato'}
+        {draft.deviceId ? `Conectar ${draft.name}` : first ? 'Primera vez' : 'Otro aparato'}
         {!draft.deviceId && ` · ${step + 1} de 4`}
       </div>
       {step === 0 ? (
@@ -369,7 +369,7 @@ function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (dev
       const account = (await api.connections(spaceId)).find((c) => c.id === connectionId);
       if (account?.deviceIds.length === 0) await api.deleteConnection(spaceId, connectionId);
     } catch {
-      /* It stays in Conexiones, where it can be removed. */
+      /* It stays in Aparatos, where it can be removed. */
     }
     onDraft({ ...draft, connectionId: undefined });
   };
@@ -435,7 +435,7 @@ function ShockerStep({ api, draft, onDraft, onDone }: StepProps & { onDone: (dev
           <p>El aparato de antes no ha confirmado que haya parado. Apágalo o quítalo antes de seguir.</p>
           <div class="actions">
             <button class="action danger" disabled={busy} onClick={() => choose(unconfirmed, true)}>
-              Vincular de todas formas
+              Conectar de todas formas
             </button>
           </div>
         </div>

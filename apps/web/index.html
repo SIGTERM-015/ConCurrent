@@ -4,7 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#f6f0e2" />
-    <meta name="description" content="Un mando compartido. Soltar es parar." />
+    <meta name="description" content="Controla tu PiShock u OpenShock y compártelo con quien quieras." />
+    <!-- The Worker fills in the addresses, and who invites on an invitation: apps/worker/src/page.ts. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ConCurrent" />
+    <meta property="og:title" content="ConCurrent · Wrapped around your finger" />
+    <meta property="og:description" content="A better control UI for PiShock and OpenShock." />
+    <meta property="og:image" content="/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
     <script>
       // Before the first paint, so a dark screen never flashes white. The rest is in src/ui/theme.ts.
       (() => {
@@ -16,7 +25,7 @@
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       })();
     </script>
-    <title>ConCurrent · La huella</title>
+    <title>ConCurrent · Wrapped around your finger</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />

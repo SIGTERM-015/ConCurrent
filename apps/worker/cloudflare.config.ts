@@ -20,6 +20,8 @@ export default defineConfig({
       ? {
           notFoundHandling: 'single-page-application',
           runWorkerFirst: [
+            '/',
+            '/g/*',
             '/api/*',
             '/healthz',
             '/config',

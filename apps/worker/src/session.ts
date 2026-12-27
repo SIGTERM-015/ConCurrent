@@ -478,6 +478,7 @@ export class DeviceSession extends DurableObject<Env> {
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ ...client, socket: crypto.randomUUID(), pressing: false, mustLift: false } satisfies Attachment);
     this.push(pair[1], this.frame());
+    this.ctx.waitUntil(this.warm(client.device));
     const protocol = req.headers.get('Sec-WebSocket-Protocol');
     return new Response(null, {
       status: 101,
@@ -496,6 +497,7 @@ export class DeviceSession extends DurableObject<Env> {
     const message = LiveMessageSchema.safeParse(raw);
     if (!message.success) return this.close(ws, 1008, 'Invalid message');
     if (message.data.type === 'auth') return this.renew(ws, message.data.token);
+    if (message.data.type === 'ready') return this.warm(this.attachment(ws).device);
     if (message.data.type === 'release') {
       this.mark(ws, { pressing: false, mustLift: false });
       return this.lift(ws);
@@ -535,6 +537,14 @@ export class DeviceSession extends DurableObject<Env> {
     if (this.attachment(ws).mustLift) return;
     this.mark(ws, { mustLift: true });
     this.push(ws, { type: 'error', ...failure });
+  }
+
+  private async warm(device: string) {
+    try {
+      (await this.connected(device))?.warm();
+    } catch {
+      /* The next command says what is wrong. */
+    }
   }
 
   /** The finger left the screen. This needs no permission check and waits for nothing. */

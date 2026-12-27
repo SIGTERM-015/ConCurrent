@@ -12,7 +12,8 @@ function serviceWorker(): Plugin {
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
-        const icons = readdirSync(new URL('public', import.meta.url));
+        // Chats read the picture of a link. The app never does.
+        const icons = readdirSync(new URL('public', import.meta.url)).filter((name) => name !== 'og.jpg');
         const source = read('src/sw.js').toString();
         const hash = createHash('sha256').update(source);
         for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source);

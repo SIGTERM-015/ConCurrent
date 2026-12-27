@@ -101,7 +101,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
       </h1>
       {device && devices!.length > 1 ? (
         <label class="device">
-          <Icon name="band" class="small" />
+          <Icon name="Aparatos" class="small" />
           <span class="visually-hidden">Aparato</span>
           <select value={device.id} onChange={(e) => pick(devices!.find((d) => d.id === e.currentTarget.value)!)}>
             {devices!.map((d) => (

@@ -1,5 +1,5 @@
 <h1 align="center">ConCurrent</h1>
-<p align="center"><b>Control, shared.</b><br>A shared remote for PiShock and OpenShock devices, on a single Cloudflare Worker.</p>
+<p align="center"><b>Wrapped around your finger.</b><br>A better control UI for PiShock and OpenShock, on a single Cloudflare Worker.</p>
 
 <p align="center">
   <a href="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml/badge.svg"></a>

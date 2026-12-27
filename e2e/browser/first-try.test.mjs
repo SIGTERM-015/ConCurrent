@@ -7,7 +7,7 @@ let world;
 before(async () => (world = await startWorld()));
 after(() => world?.close());
 
-const linked = (page) => page.getByRole('button', { name: 'Estado del enlace: Enlazado' }).waitFor();
+const linked = (page) => page.locator('.link', { hasText: 'Conectado' }).waitFor();
 const print = (page) => page.getByRole('button', { name: /^Huella\./ });
 const tab = (page, name) => page.locator('.nav button', { hasText: name });
 const shocker = DEFAULT_PISHOCK.owned[0];
@@ -118,13 +118,20 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	});
 
 	await t.test('a guest sees only what was allowed, up to the cap, until the link is taken back', async () => {
-		await tab(owner, 'Gente').tap();
+		await tab(owner, 'Acceso').tap();
 		await owner.getByRole('button', { name: '+ Invitar' }).tap();
 		await owner.getByRole('button', { name: 'Enlace público' }).tap();
 		await owner.getByLabel('Vibración').check();
 		await owner.getByLabel(/^Tope/).fill('10');
 		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
 		const link = await owner.getByLabel('Enlace de invitación').inputValue();
+
+		const preview = await (await fetch(link)).text();
+		const shown = (property) => new RegExp(`property="og:${property}" content="([^"]*)"`).exec(preview)?.[1];
+		assert.match(shown('title'), /invitado$/);
+		assert.match(shown('description'), /^Abre el enlace para controlar .+\.$/);
+		const picture = await fetch(shown('image'));
+		assert.equal(picture.headers.get('content-type'), 'image/jpeg');
 
 		const guest = await world.person();
 		await guest.goto(link);
@@ -165,7 +172,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		assert.equal(world.sent().at(-1), 'vibrate 20');
 
 		await tab(owner, 'Control').tap();
-		await tab(owner, 'Gente').tap();
+		await tab(owner, 'Acceso').tap();
 		await owner.getByRole('button', { name: /^Vera/ }).tap();
 		await owner.getByRole('button', { name: 'Quitar acceso' }).tap();
 		await owner.getByRole('button', { name: 'Quitar', exact: true }).tap();

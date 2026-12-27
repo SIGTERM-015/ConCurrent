@@ -24,69 +24,35 @@ import { useShell } from '../ui/shell';
 
 type Game = 'ruleta' | 'adivina';
 
-export function Juegos({ api, device }: { api: ApiClient; device: Device }) {
+const GAMES = {
+  ruleta: { icon: 'wheel', name: 'Ruleta rusa', note: 'Seis recámaras. Una dispara lo que acordéis.' },
+  adivina: { icon: 'wave', name: 'Adivina la intensidad', note: 'Una persona envía un nivel. La otra lo marca en la huella.' },
+} as const;
+
+/** Whether there is any game for this person on this device. */
+export const playable = (device: Device) => canPlayGames(device) && gameModes(device).length > 0;
+
+export function Juegos({ api, device, onClose }: { api: ApiClient; device: Device; onClose: () => void }) {
   const [open, setOpen] = useState<Game | null>(null);
-  const allowed = canPlayGames(device);
-  const modes = gameModes(device);
-  const playable = allowed && modes.length > 0;
-
-  useEffect(() => {
-    setOpen(null);
-  }, [device.id]);
-
+  const props = { api, device, modes: gameModes(device), onClose };
+  if (open === 'ruleta') return <Ruleta key="ruleta" {...props} />;
+  if (open === 'adivina') return <Adivina key="adivina" {...props} />;
   return (
-    <section class="side" aria-labelledby="juegos-title">
-      <div class="folio">Entre dos</div>
-      <h1 id="juegos-title">Juegos</h1>
-      <p class="intro">
-        {device.owner
-          ? 'Rondas de verdad sobre tu aparato. Cerrar el juego las corta.'
-          : `Rondas de verdad, nunca por encima de ${device.cap} %.`}
-      </p>
-      {!allowed && (
-        <div class="band" role="note">
-          <p>Tu permiso no incluye juegos.</p>
-          <div class="sub">Pídeselo a {device.ownerName ?? 'quien te invitó'}.</div>
-        </div>
-      )}
-      {allowed && modes.length === 0 && (
-        <div class="band" role="note">
-          <p>Puedes mirar, no tocar.</p>
-        </div>
-      )}
+    <Sheet key="juegos" title="Juegos" onClose={onClose}>
       <div class="rows">
-        <button class="row" onClick={() => setOpen('ruleta')} disabled={!playable}>
-          <span class="token">
-            <Icon name="wheel" />
-          </span>
-          <span class="text">
-            <strong>Ruleta rusa</strong>
-            <small>Seis recámaras. Una dispara lo que acordéis.</small>
-          </span>
-          <span class="arrow" aria-hidden="true">
-            ↗
-          </span>
-        </button>
-        <button class="row" onClick={() => setOpen('adivina')} disabled={!playable}>
-          <span class="token">
-            <Icon name="wave" />
-          </span>
-          <span class="text">
-            <strong>Adivina la intensidad</strong>
-            <small>Una persona envía un nivel. La otra lo marca en la huella.</small>
-          </span>
-          <span class="arrow" aria-hidden="true">
-            ↗
-          </span>
-        </button>
+        {(['ruleta', 'adivina'] as const).map((game) => (
+          <button class="row" key={game} onClick={() => setOpen(game)}>
+            <span class="token">
+              <Icon name={GAMES[game].icon} />
+            </span>
+            <span class="text">
+              <strong>{GAMES[game].name}</strong>
+              <small>{GAMES[game].note}</small>
+            </span>
+          </button>
+        ))}
       </div>
-      {open === 'ruleta' && playable && (
-        <Ruleta api={api} device={device} modes={modes} onClose={() => setOpen(null)} />
-      )}
-      {open === 'adivina' && playable && (
-        <Adivina api={api} device={device} modes={modes} onClose={() => setOpen(null)} />
-      )}
-    </section>
+    </Sheet>
   );
 }
 

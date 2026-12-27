@@ -12,6 +12,7 @@ import { openapi } from './openapi';
 import { channelOf } from './version';
 import { mcp } from './mcp';
 import { webhooks } from './webhooks';
+import { page } from './page';
 
 export function createApp(fetcher: typeof fetch = fetch) {
   const app = new Hono<AppEnv>();
@@ -122,6 +123,8 @@ export function createApp(fetcher: typeof fetch = fetch) {
   app.route('/', webhooks);
   app.route('/mcp', mcp(app));
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
+  app.get('/', page);
+  app.get('/g/*', page);
   app.get('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()));
   return app;
 }

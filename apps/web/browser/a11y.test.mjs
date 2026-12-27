@@ -40,19 +40,25 @@ for (const [size, options] of [
     for (const touch of ['Anillos', 'Toque', 'Azar', 'Ritmo']) await visit(touch, () => button(touch).click());
     await visit('Cuenta', () => button('Tu cuenta').click());
     await close();
-    await visit('Gente', () => button('Gente').click());
+    await visit('Acceso', () => button('Acceso').click());
     await visit('Permisos', () => page.getByRole('button', { name: /Vera/ }).first().click());
     await close();
     await visit('Invitar', () => page.locator('.between .plain').last().click());
     await close();
-    await visit('Juegos', () => button('Juegos').click());
+    await visit('Juegos', async () => {
+      await button('Control').click();
+      await button('Juegos').click();
+    });
     await visit('Ruleta', () => page.getByRole('button', { name: /Ruleta rusa/ }).click());
     await visit('Ruleta en juego', () => button('Empezar').click());
     await close();
+    await button('Juegos').click();
     await visit('Adivina', () => page.getByRole('button', { name: /Adivina/ }).click());
     await close();
-    await visit('Conexiones', () => button('Conexiones').click());
-    expect(await page.title()).toBe('Conexiones · ConCurrent');
+    await visit('Aparatos', () => button('Aparatos').click());
+    expect(await page.title()).toBe('Aparatos · ConCurrent');
+    await visit('Un aparato', () => page.locator('.side .row').first().click());
+    await close();
     await visit('Botón', () => page.goto(w.origin + '/?boton'));
     const nobody = await open(options, { user: 'leo' });
     await nobody.getByRole('heading', { level: 1 }).waitFor();
@@ -67,7 +73,7 @@ it('fits the narrowest screen, which is also a page zoomed to 400 %', async () =
   w.seed();
   const page = await open({ viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
   await linked(page);
-  for (const name of ['Control', 'Gente', 'Juegos', 'Conexiones']) {
+  for (const name of ['Control', 'Acceso', 'Aparatos']) {
     await page.getByRole('button', { name, exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBeLessThanOrEqual(0);
   }

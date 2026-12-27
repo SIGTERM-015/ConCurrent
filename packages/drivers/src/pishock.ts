@@ -201,6 +201,12 @@ export class PiShockDriver implements DeviceDriver {
     return result;
   }
 
+  /** Without this the first command after a pause goes the slow way, and the hold stutters when it changes over. */
+  warm() {
+    void this.#live?.broker.ping();
+    this.#prepare();
+  }
+
   /** The HTTP API does not say whether a hub is connected. */
   async status(): Promise<DriverStatus> {
     return { online: null };

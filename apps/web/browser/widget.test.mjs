@@ -47,7 +47,7 @@ it('offers what the grant allows on a device of somebody else, and says when the
 
 it('makes the address of a button for an iPhone, and takes it back', async () => {
   w.seed();
-  const page = await open(PHONE);
+  const page = await open({ ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' });
   await page.getByRole('button', { name: 'Tu cuenta' }).click();
   await page.getByRole('link', { name: 'Botón para el iPhone' }).click();
   await page.getByRole('button', { name: 'Electro', exact: true }).click();

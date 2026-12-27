@@ -418,9 +418,14 @@ async function storedInvitation(db: D1Database, id: string) {
 }
 /** Whoever has the link may read this, signed in or not. The id cannot be guessed. */
 export async function previewInvitation(c: Context<AppEnv>) {
-  const db = c.env.DB;
-  const stored = await storedInvitation(db, c.req.param('invitationId')!);
-  if (!stored || stored.invitation.kind === 'key') throw new HTTPException(404, { message: 'invitation_not_found' });
+  const preview = await previewOf(c.env.DB, c.req.param('invitationId')!);
+  if (!preview) throw new HTTPException(404, { message: 'invitation_not_found' });
+  c.header('Cache-Control', 'no-store');
+  return c.json(preview);
+}
+export async function previewOf(db: D1Database, id: string): Promise<InvitationPreview | null> {
+  const stored = await storedInvitation(db, id);
+  if (!stored || stored.invitation.kind === 'key') return null;
   const { spaceId, accepted, invitation } = stored;
   const { kind } = stored.invitation;
   const [devices, ownerName] = await Promise.all([
@@ -430,14 +435,13 @@ export async function previewInvitation(c: Context<AppEnv>) {
       .all<{ name: string }>(),
     ownerNameOf(db, spaceId),
   ]);
-  c.header('Cache-Control', 'no-store');
-  return c.json({
+  return {
     kind,
     ownerName,
     devices: devices.results.map((d) => d.name),
     grant: invitation.grant,
     used: accepted === 1,
-  } satisfies InvitationPreview);
+  };
 }
 resources.post('/invitations/:invitationId/accept', async (c) => {
   const userId = memberId(c);

@@ -26,8 +26,10 @@ it('offers to stop again when the link and the stop both failed', async () => {
 
 it('closing a game stops what it fired', async () => {
   w.seed();
-  const page = await open(PHONE, { path: '/#/juegos' });
+  const page = await open(PHONE, { path: '/' });
+  await linked(page);
   await page.evaluate(() => (Math.random = () => 0));
+  await page.getByRole('button', { name: 'Juegos' }).click();
   await page.getByRole('button', { name: /^Ruleta rusa/ }).click();
   await page.getByRole('button', { name: 'Empezar' }).click();
   await page.getByRole('button', { name: /Probar recámara 1/ }).click();
@@ -48,7 +50,7 @@ it('says that a stop was not confirmed, also over a sheet, until one is', async 
   await shot(page, 'parada-sin-confirmar-phone');
   const [hold, nav] = [await page.locator('.hold').boundingBox(), await page.locator('.nav').boundingBox()];
   expect(hold.y + hold.height).toBeLessThanOrEqual(nav.y);
-  await page.getByRole('button', { name: /^Estado del enlace/ }).tap();
+  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   await page.locator('dialog .stop-failed').waitFor();
   await shot(page, 'parada-sin-confirmar-hoja-phone');
   w.stopRefused = null;
@@ -61,26 +63,27 @@ it('says that a stop was not confirmed, also over a sheet, until one is', async 
 it('labels a simulated device on every page and offers to link it', async () => {
   const { device } = w.seed({ linked: false });
   const page = await open();
-  await page.getByRole('button', { name: 'Estado del enlace: Simulador' }).waitFor();
+  await page.locator('.link', { hasText: 'Simulador' }).waitFor();
   await shot(page, 'simulador-phone');
   const [hold, nav] = [await page.locator('.hold').boundingBox(), await page.locator('.nav').boundingBox()];
   expect(hold.y + hold.height).toBeLessThan(nav.y);
-  for (const p of ['Gente', 'Juegos', 'Conexiones', 'Control']) {
+  for (const p of ['Acceso', 'Aparatos', 'Control']) {
     await page.locator('.nav button', { hasText: p }).tap();
     await page.locator('.strip', { hasText: 'Simulador.' }).waitFor();
   }
   await page.locator('.strip button').tap();
-  await page.getByText(`Vincular ${device.name}`).waitFor();
+  await page.getByText(`Conectar ${device.name}`).waitFor();
   await page.getByLabel('Usuario').waitFor();
 });
 
 it('asks before unlinking, and again when the device did not confirm its stop', async () => {
   w.seed();
   w.stopRefused = 'PiShock did not answer';
-  const page = await open(DESKTOP, { path: '/#/conexiones' });
-  await page.getByRole('button', { name: 'Desvincular Collar' }).click();
+  const page = await open(DESKTOP, { path: '/#/aparatos' });
+  await page.locator('.side .row', { hasText: 'Collar' }).first().click();
+  await page.getByRole('button', { name: /^Desconectar/ }).click();
   expect(w.hits('DELETE', /link$/)).toHaveLength(0);
-  await page.getByRole('button', { name: 'Desvincular', exact: true }).click();
+  await page.getByRole('button', { name: 'Desconectar', exact: true }).click();
   await page.getByText('El aparato no ha confirmado que haya parado.').waitFor();
   await shot(page, 'desvincular-sin-confirmar-desktop');
   await page.getByRole('button', { name: 'Seguir de todas formas' }).click();

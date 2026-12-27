@@ -98,6 +98,8 @@ export interface DeviceDriver {
   readonly timing: PulseTiming;
   send(command: DriverCommand): Promise<DriverResult>;
   stop(): Promise<DriverResult>;
+  /** Gets ready for a command that may come soon. Sends nothing to the device. */
+  warm(): void;
   status(): Promise<DriverStatus>;
 }
 

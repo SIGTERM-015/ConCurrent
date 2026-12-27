@@ -11,7 +11,7 @@ When a device is linked to a PiShock or OpenShock connection, MCP commands reach
 
 Use the Streamable HTTP transport with the URL `https://<your worker>/mcp`. Send the same bearer token as the REST API in the `Authorization` header: a key made for the program, a Clerk session token or the token of a public link. A request without a valid token gets HTTP 401.
 
-To make a key, open **Gente**, **+ Invitar**, **Una IA**, choose what it may do and copy the address and the key (`cg_<code>`). It has its own grant, can be paused or changed at any time, and stops working the moment you revoke it. It cannot be opened as a link.
+To make a key, open **Acceso**, **API**, **+ Crear clave**, choose what it may do and copy the address and the key (`cg_<code>`). It has its own grant, can be paused or changed at any time, and stops working the moment you revoke it. It cannot be opened as a link.
 
 The server speaks protocol revision `2026-07-28`, where every request carries its version, and answers `server/discover`. Older clients that open with `initialize` (revisions `2025-03-26` to `2025-11-25`) work too. The server keeps no session and returns every response as one JSON object. `GET` and `DELETE` on `/mcp` return HTTP 405.
 

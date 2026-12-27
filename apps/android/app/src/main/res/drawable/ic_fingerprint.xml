@@ -11,10 +11,10 @@
         android:translateY="2">
         <path
             android:fillColor="#00000000"
-            android:pathData="M17,5C5,4 2,17 6,25c3,7 11,8 15,1 4,-6 -2,-12 0,-17 1,-3 5,-4 8,-2M16,9C8,9 6,18 9,24c2,4 7,5 10,0M15,13c-5,0 -7,10 -2,12m16,-13c-6,-3 -7,5 -5,11 2,8 -2,10 -5,11m12,-18c-4,-1 -5,3 -3,8"
+            android:pathData="M5 25V15.5a13 13 0 0 1 26 0V28M9.6 32.5V15.5a8.4 8.4 0 0 1 16.8 0V33.5M20.2 13L15.2 20.5H20.8L16.2 29"
             android:strokeColor="@color/ink"
             android:strokeLineCap="round"
             android:strokeLineJoin="round"
-            android:strokeWidth="1.8" />
+            android:strokeWidth="2.6" />
     </group>
 </vector>

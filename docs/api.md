@@ -18,7 +18,7 @@ See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local de
 
 ## Discover and share devices
 
-REST paths below use the prefix `/api/v1`. Authenticate with `Authorization: Bearer <token>` containing a Clerk session JWT or the guest token of a public link: `cg_<code>`, or `cg_<code>_<visitor>` with any id of up to 64 letters, digits, `_` or `-`. The visitor id tells apart people who share the link. Shared wire schemas live in `packages/core/src/contracts.ts`.
+REST paths below use the prefix `/api/v1`. Authenticate with `Authorization: Bearer <token>` containing a Clerk session JWT or the guest token of a public link: `cg_<code>`, or `cg_<code>_<visitor>` with any id of up to 64 letters, digits, `_` or `-`. The visitor id tells apart people who share the link. To make a key for a program, open **Acceso**, **API**, **+ Crear clave** in the app: the key is `cg_<code>`, with its own permissions, and it can be paused or revoked. Shared wire schemas live in `packages/core/src/contracts.ts`.
 
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
 - `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `grant`, `owner`, `online`, `linked`, and `connectionId`. Simulators report `online: true`; linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true`/`false`), and shared OpenShock shockers report `null`.
@@ -80,6 +80,7 @@ Client messages (`LiveMessage`):
 
 - `{"type":"hold","level":20,"mode":"vibrate"}` — start or renew a hold, or change its level (`mode`: `vibrate`, `sound`, or `shock`, default `vibrate`). Send at most 10 a second. Level `0` during a hold is a rest: the device goes quiet and the hold continues with the next level.
 - `{"type":"release"}` — end the caller's hold.
+- `{"type":"ready"}` — keep the connection to the provider open while a control is in view. Send it every 20 seconds. It has no answer and sends nothing to the device.
 - `{"type":"stop"}` — emergency stop for everyone on the device.
 - `{"type":"auth","token":"<new-token>"}` — refresh the socket's bearer token before it expires.
 

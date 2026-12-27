@@ -23,7 +23,7 @@ Source: the [PiShock Public API v1 specification](https://api.pishock.com/swagge
 
 ### Broker
 
-`wss://broker.pishock.com/v2` carries commands with less delay. The driver connects in the background after the first command, which goes over HTTP. It closes the connection after 30 s without use.
+`wss://broker.pishock.com/v2` carries commands with less delay. The driver connects in the background after the first command, which goes over HTTP. It closes the connection after 30 s without use. `warm()` opens it before any command and keeps it open, which the web app asks for while it is in view.
 
 | Fact | How we know |
 | --- | --- |

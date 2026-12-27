@@ -2,24 +2,20 @@ import type { InvitationPreview } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { ApiError, type ApiClient, type Device } from './api/client';
-import { DemoClient } from './api/demo';
 import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { ControlSession, type ControlState } from './control/session';
 import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
-import { Conexiones } from './screens/Conexiones';
+import { Aparatos } from './screens/Aparatos';
 import { Control } from './screens/Control';
-import { Gente, summary } from './screens/Gente';
-import { Juegos } from './screens/Juegos';
+import { Cuenta } from './screens/Cuenta';
+import { Acceso, summary } from './screens/Acceso';
 import { draftStore, Setup, type Draft } from './screens/Setup';
-import { clockTime } from './ui/format';
 import { Brand, Icon } from './ui/icons';
-import { Sheet } from './ui/sheet';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
-import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 
-const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones'] as const;
+const PAGES = ['Control', 'Acceso', 'Aparatos'] as const;
 type Page = (typeof PAGES)[number];
 
 /** Pages live in the hash so a static host never needs to know them, and /g/<code> keeps its path. */
@@ -43,13 +39,17 @@ function savedChoice(): string[] {
   }
 }
 
+/** The connection to PiShock closes after 30 s without use. */
+const WARM_MS = 20_000;
+
 /** Keeps a session linked while the page is in use. */
 function attach(session: ControlSession, onState: (state: ControlState) => void) {
   const off = session.subscribe(onState);
   session.connect();
   const release = () => session.release();
-  const visibility = () => (document.hidden ? session.release() : session.wake());
+  const visibility = () => (document.hidden ? session.release() : (session.warm(), session.wake()));
   const wake = () => session.wake();
+  const warm = setInterval(() => document.hidden || session.warm(), WARM_MS);
   const lose = () => session.lose();
   // Every way of leaving, hiding or turning the screen lifts the finger.
   const leaving = ['blur', 'pagehide', 'hashchange', 'resize', 'orientationchange'] as const;
@@ -59,6 +59,7 @@ function attach(session: ControlSession, onState: (state: ControlState) => void)
   addEventListener('online', wake);
   addEventListener('offline', lose);
   return () => {
+    clearInterval(warm);
     for (const event of leaving) removeEventListener(event, release);
     document.removeEventListener('visibilitychange', visibility);
     removeEventListener('pageshow', wake);
@@ -79,7 +80,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const [userId, setUserId] = useState<string | null>(null);
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [sheet, setSheet] = useState<'link' | 'account' | 'invited' | null>(null);
+  const [sheet, setSheet] = useState<'account' | 'invited' | null>(null);
   const [message, setMessage] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -175,8 +176,9 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   };
   const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
+  const mine = device?.owner ? device : devices?.find((d) => d.owner);
   // Only the owner manages people, and a guest has no account to connect anything with.
-  const pages = PAGES.filter((p) => (p === 'Gente' ? device?.owner : p === 'Conexiones' ? auth.kind !== 'guest' : true));
+  const pages = PAGES.filter((p) => (p === 'Acceso' ? device?.owner : p === 'Aparatos' ? auth.kind !== 'guest' : true));
   const page = pages.includes(asked) ? asked : 'Control';
   useEffect(() => void (document.title = `${page} · ConCurrent`), [page]);
   const firstTime = auth.kind !== 'guest' && devices?.length === 0;
@@ -225,9 +227,9 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         live?.simulated && (
           <p class="strip">
             <span>
-              <b>Simulador.</b> {device.name} no está vinculado: aquí no llega nada.
+              <b>Simulador.</b> {device.name} no está conectado: aquí no llega nada.
             </span>
-            {device.owner && <button onClick={() => link(device)}>Vincular</button>}
+            {device.owner && <button onClick={() => link(device)}>Conectar</button>}
           </p>
         )
       )}
@@ -264,25 +266,21 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <Entry title="Nada que tocar" text="Esta invitación ya no tiene ningún aparato." retry={() => void load()} />
         ) : page === 'Control' ? (
           <Control
+            api={api}
             session={session}
             state={live}
             online={device.online}
             devices={devices}
             others={others}
             onChoose={choose}
-            onLink={() => setSheet('link')}
             onCheck={() => void load()}
           />
-        ) : page === 'Gente' ? (
-          <Gente api={api} device={device} onPause={() => void pause(device, true)} onChange={() => void load()} />
-        ) : page === 'Juegos' ? (
-          <Juegos api={api} device={device} />
+        ) : page === 'Acceso' ? (
+          <Acceso api={api} device={device} onPause={() => void pause(device, true)} onChange={() => void load()} />
         ) : (
-          <Conexiones
+          <Aparatos
             api={api}
             devices={devices.filter((d) => d.owner)}
-            live={live}
-            onLiveLink={() => setSheet('link')}
             onAdd={() => setDraft({})}
             onInvited={() => setSheet('invited')}
             onLink={link}
@@ -290,87 +288,25 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           />
         )}
       </main>
-      {sheet === 'link' && session && live && (
-        <Sheet title="Estado del enlace" onClose={() => setSheet(null)}>
-          <p>
-            {live.link === 'up'
-              ? live.simulated
-                ? 'Enlazado con el simulador. No llega a ningún aparato.'
-                : `Enlazado con ${session.device.name}.`
-              : live.link === 'ended'
-                ? 'Ya no tienes acceso a este aparato.'
-                : live.link === 'connecting'
-                  ? 'Abriendo el enlace…'
-                  : 'Se ha cortado. Sigo intentándolo.'}
-          </p>
-          <p>
-            {live.ackAt === null
-              ? 'El aparato todavía no ha confirmado nada.'
-              : `Última confirmación: ${live.acknowledged} % a las ${clockTime(live.ackAt)}.`}
-          </p>
-          <div class="actions">
-            {live.link !== 'up' && (
-              <button class="action" onClick={() => (session.connect(), setSheet(null))}>
-                Reconectar
-              </button>
-            )}
-            {live.link === 'up' && api instanceof DemoClient && (
-              <button class="plain" onClick={() => (api.dropLink(), setSheet(null))}>
-                Simular pérdida de enlace
-              </button>
-            )}
-          </div>
-        </Sheet>
-      )}
       {sheet === 'invited' && <CodeSheet onClose={() => setSheet(null)} />}
       {sheet === 'account' && (
-        <Sheet title={auth.kind === 'clerk' ? 'Tu cuenta' : auth.kind === 'guest' ? 'Tu invitación' : 'Demostración'} onClose={() => setSheet(null)}>
-          <p>
-            {auth.kind === 'clerk'
-              ? 'Al cerrar sesión se para lo que estés enviando.'
-              : auth.kind === 'guest'
-                ? 'Entras con un enlace, sin cuenta. Para volver necesitarás el mismo enlace.'
-                : 'Estás probando ConCurrent sin cuenta y sin aparato.'}
-          </p>
-          <Look />
-          <div class="actions">
-            <button
-              class="action"
-              onClick={() => {
-                session?.release();
-                auth.signOut().catch((error) => toast(explain(error)));
-              }}
-            >
-              {auth.kind === 'clerk' ? 'Cerrar sesión' : 'Salir'}
-            </button>
-            {auth.kind === 'clerk' && device && (
-              <a class="plain link" href="/?boton">
-                Botón para el iPhone
-              </a>
-            )}
-          </div>
-        </Sheet>
+        <Cuenta
+          auth={auth}
+          name={mine?.ownerName ?? undefined}
+          onRename={
+            mine && userId
+              ? async (name) => {
+                  await api.renameMember(mine.spaceId, userId, name);
+                  await load();
+                }
+              : null
+          }
+          onLeave={() => session?.release()}
+          onClose={() => setSheet(null)}
+        />
       )}
       <Toast />
     </ShellContext.Provider>
-  );
-}
-
-const LOOKS: Record<Theme, string> = { auto: 'Como el sistema', light: 'Claro', dark: 'Oscuro' };
-
-function Look() {
-  const [now, setNow] = useState(theme);
-  return (
-    <>
-      <h3 id="look-title">Aspecto</h3>
-      <div class="modes" role="group" aria-labelledby="look-title">
-        {THEMES.map((t) => (
-          <button key={t} aria-pressed={now === t} class={'mode-pill' + (now === t ? ' active' : '')} onClick={() => (setTheme(t), setNow(t))}>
-            {LOOKS[t]}
-          </button>
-        ))}
-      </div>
-    </>
   );
 }
 
@@ -449,7 +385,7 @@ export function SignIn({ auth, invitation }: { auth: Auth; invitation?: Invitati
             {invitation.ownerName ?? 'Alguien'} te <i>invita</i>
           </h1>
           <p class="offer">
-            {new Intl.ListFormat('es').format(invitation.devices)}. {summary({ kind: 'member', grant: invitation.grant })}.
+            {new Intl.ListFormat('es').format(invitation.devices)}. {summary({ grant: invitation.grant })}.
           </p>
           <p class="intro">Entra o crea tu cuenta y ya está. No necesitas tener ningún aparato.</p>
         </>
