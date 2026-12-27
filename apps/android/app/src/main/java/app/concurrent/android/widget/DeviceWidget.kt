@@ -531,6 +531,7 @@ class DeviceWidgetReceiver : GlanceAppWidgetReceiver() {
         for (id in appWidgetIds) {
             store.removeWidget(id)
         }
+        WidgetRevokeWorker.run(context)
     }
 
     override fun onDisabled(context: Context) {

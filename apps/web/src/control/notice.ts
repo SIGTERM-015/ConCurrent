@@ -91,6 +91,9 @@ export async function startNotice(api: ApiClient, device: Device): Promise<boole
 /** They do not want it. */
 export const refuseNotice = (device: Device) => save(device.id, null);
 
+/** Somebody took this key back. If it was the one of this phone, that is a no, and it does not ask for another. */
+export const noticeGone = (device: Device, key: string) => saved()[device.id]?.key === key && save(device.id, null);
+
 /** Its key goes, and with it the notification. */
 export async function endNotice(api: ApiClient, device: Device) {
   const notice = saved()[device.id];
@@ -102,6 +105,8 @@ export async function endNotice(api: ApiClient, device: Device) {
 export async function renewNotice(api: ApiClient, device: Device) {
   const notice = saved()[device.id];
   if (!notice || !inApp() || permission() !== 'granted') return;
+  // An app installed again leaves its old key behind. One that is not there was taken back, here or on another phone.
+  if (!(await api.keys(device.id)).some((key) => key.id === notice.key)) return void noticeGone(device, notice.key);
   const now = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
   if (now?.endpoint !== notice.push) await startNotice(api, device);
 }

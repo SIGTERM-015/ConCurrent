@@ -11,8 +11,7 @@ import { t } from '../ui/language';
 import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { isNightly } from '../ui/sky';
-import { Botones } from './Botones';
-import { Integraciones } from './Integraciones';
+import { Avanzado } from './Avanzado';
 import { toLocal, toUtc, type Window } from '../ui/zone';
 
 /** Where a new permission starts: they can look, and nothing else. */
@@ -186,31 +185,6 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
             <LinkRows links={shared} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
           </>
         )}
-        <Integraciones key={device.id} api={api} device={device} />
-        <Botones key={`keys/${device.id}`} api={api} device={device} whose={whose} />
-        {people && (
-          <>
-            <div class="between section-head">
-              <h2 class="section-title">API</h2>
-              <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['key'] })}>
-                {t('+ Crear clave', '+ Create key')}
-              </button>
-            </div>
-            <p class="sub">
-              {t(`Usa ${device.name} desde tus programas o desde una IA.`, `Use ${device.name} from your own programs or from an AI.`)}{' '}
-              <span class="unbroken">
-                <a href="/openapi.json" target="_blank">
-                  OpenAPI
-                </a>{' '}
-                ·{' '}
-                <a href={docsOf(isNightly() ? 'nightly' : 'stable') + 'api/'} target="_blank" rel="noreferrer">
-                  {t('Documentación', 'Docs')}
-                </a>
-              </span>
-            </p>
-            {keys.length > 0 && <LinkRows links={keys} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
-          </>
-        )}
       </div>
       {open?.sheet === 'invite' && (
         <InviteSheet
@@ -265,6 +239,31 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
         />
       )}
       {theirs}
+      <Avanzado api={api} device={device} whose={whose} inert={old}>
+        {people && (
+          <>
+            <div class="between section-head">
+              <h2 class="section-title">API</h2>
+              <button class="plain" onClick={() => setOpen({ sheet: 'invite', kinds: ['key'] })}>
+                {t('+ Crear clave', '+ Create key')}
+              </button>
+            </div>
+            <p class="sub">
+              {t(`Usa ${device.name} desde tus programas o desde una IA.`, `Use ${device.name} from your own programs or from an AI.`)}{' '}
+              <span class="unbroken">
+                <a href="/openapi.json" target="_blank">
+                  OpenAPI
+                </a>{' '}
+                ·{' '}
+                <a href={docsOf(isNightly() ? 'nightly' : 'stable') + 'api/'} target="_blank" rel="noreferrer">
+                  {t('Documentación', 'Docs')}
+                </a>
+              </span>
+            </p>
+            {keys.length > 0 && <LinkRows links={keys} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
+          </>
+        )}
+      </Avanzado>
     </section>
   );
 }

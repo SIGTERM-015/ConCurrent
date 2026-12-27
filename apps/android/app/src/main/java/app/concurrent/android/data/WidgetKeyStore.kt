@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import app.concurrent.android.BuildConfig
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -145,8 +146,8 @@ class AndroidKeystoreCipher(
 }
 
 /**
- * Encrypted store of per-widget keys (`appWidgetId -> WidgetKeyEntry`) and pending configuration
- * nonces (`state`) used to validate intents returning from the web page.
+ * Encrypted store of per-widget keys (`appWidgetId -> WidgetKeyEntry`), the keys no widget has any more, and
+ * pending configuration nonces (`state`) used to validate intents returning from the web page.
  * Secrets are never logged and never written to plaintext preferences.
  */
 class WidgetKeyStore(
@@ -210,7 +211,7 @@ class WidgetKeyStore(
         secret: String,
         shot: WidgetShot?,
     ): WidgetKeyEntry {
-        val map = readMapLocked().toMutableMap()
+        val saved = readLocked()
         val entry = WidgetKeyEntry(
             appWidgetId = appWidgetId,
             serverOrigin = serverOrigin,
@@ -219,37 +220,44 @@ class WidgetKeyStore(
             secret = secret,
             shot = shot,
         )
-        map[appWidgetId] = entry
-        writeMapLocked(map)
+        val before = saved.widgets[appWidgetId]?.takeIf { it.secret != secret }
+        writeLocked(Saved(saved.widgets + (appWidgetId to entry), saved.gone + listOfNotNull(before)))
         return entry
     }
 
     @Synchronized
-    fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = readMapLocked()[appWidgetId]
+    fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = readLocked().widgets[appWidgetId]
 
     /** Changes what the button sends. Two quick taps both count. */
     @Synchronized
     fun changeShot(appWidgetId: Int, change: (WidgetShot) -> WidgetShot): WidgetKeyEntry? {
-        val map = readMapLocked().toMutableMap()
-        val entry = map[appWidgetId] ?: return null
+        val saved = readLocked()
+        val entry = saved.widgets[appWidgetId] ?: return null
         val changed = entry.copy(shot = entry.shot?.let(change))
-        if (changed != entry) {
-            map[appWidgetId] = changed
-            writeMapLocked(map)
-        }
+        if (changed != entry) writeLocked(saved.copy(widgets = saved.widgets + (appWidgetId to changed)))
         return changed
     }
 
     @Synchronized
-    fun listEntries(): List<WidgetKeyEntry> = readMapLocked().values.toList()
+    fun listEntries(): List<WidgetKeyEntry> = readLocked().widgets.values.toList()
+
+    /** The keys of widgets that were removed or set up again. The server still takes them, until [forget]. */
+    @Synchronized
+    fun gone(): List<WidgetKeyEntry> = readLocked().gone
+
+    /** The server no longer takes this one. */
+    @Synchronized
+    fun forget(key: WidgetKeyEntry) {
+        val saved = readLocked()
+        writeLocked(saved.copy(gone = saved.gone.filter { it.secret != key.secret }))
+    }
 
     @Synchronized
     fun removeWidget(appWidgetId: Int) {
         clearPendingConfig(appWidgetId)
-        val map = readMapLocked().toMutableMap()
-        if (map.remove(appWidgetId) != null) {
-            writeMapLocked(map)
-        }
+        val saved = readLocked()
+        val entry = saved.widgets[appWidgetId] ?: return
+        writeLocked(Saved(saved.widgets - appWidgetId, saved.gone + entry))
     }
 
     @Synchronized
@@ -258,50 +266,43 @@ class WidgetKeyStore(
         pendingPrefs.edit().clear().apply()
     }
 
-    private fun readMapLocked(): Map<Int, WidgetKeyEntry> {
-        if (!keysFile.exists()) return emptyMap()
+    private data class Saved(val widgets: Map<Int, WidgetKeyEntry> = emptyMap(), val gone: List<WidgetKeyEntry> = emptyList())
+
+    private fun readLocked(): Saved {
+        if (!keysFile.exists()) return Saved()
         return try {
             val encoded = keysFile.readText(StandardCharsets.UTF_8).trim()
-            if (encoded.isEmpty()) return emptyMap()
+            if (encoded.isEmpty()) return Saved()
             val plain = cipher.decrypt(Base64.decode(encoded, Base64.NO_WRAP))
             val root = JSONObject(String(plain, StandardCharsets.UTF_8))
-            buildMap {
-                val keys = root.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val widgetId = key.toIntOrNull() ?: continue
-                    val obj = root.getJSONObject(key)
-                    val shotObj = obj.optJSONObject("shot")
-                    val shot = shotObj?.let(WidgetShot::fromJson)
-                    put(
-                        widgetId,
-                        WidgetKeyEntry(
-                            appWidgetId = widgetId,
-                            serverOrigin = obj.getString("serverOrigin"),
-                            deviceId = obj.getString("deviceId"),
-                            deviceName = obj.getString("deviceName"),
-                            secret = obj.getString("secret"),
-                            shot = shot,
-                        ),
-                    )
-                }
-            }
+            val widgets = root.keys().asSequence().mapNotNull(String::toIntOrNull).associateWith { entryOf(it, root.getJSONObject(it.toString())) }
+            val gone = root.optJSONArray(GONE)
+            Saved(widgets, List(gone?.length() ?: 0) { i -> gone!!.getJSONObject(i).let { entryOf(it.getInt("widget"), it) } })
         } catch (_: Exception) {
-            emptyMap()
+            Saved()
         }
     }
 
-    private fun writeMapLocked(entries: Map<Int, WidgetKeyEntry>) {
+    private fun entryOf(appWidgetId: Int, json: JSONObject) = WidgetKeyEntry(
+        appWidgetId = appWidgetId,
+        serverOrigin = json.getString("serverOrigin"),
+        deviceId = json.getString("deviceId"),
+        deviceName = json.getString("deviceName"),
+        secret = json.getString("secret"),
+        shot = json.optJSONObject("shot")?.let(WidgetShot::fromJson),
+    )
+
+    private fun jsonOf(entry: WidgetKeyEntry): JSONObject = JSONObject()
+        .put("serverOrigin", entry.serverOrigin)
+        .put("deviceId", entry.deviceId)
+        .put("deviceName", entry.deviceName)
+        .put("secret", entry.secret)
+        .apply { entry.shot?.let { put("shot", it.toJson()) } }
+
+    private fun writeLocked(saved: Saved) {
         val root = JSONObject()
-        for ((widgetId, entry) in entries) {
-            val obj = JSONObject()
-                .put("serverOrigin", entry.serverOrigin)
-                .put("deviceId", entry.deviceId)
-                .put("deviceName", entry.deviceName)
-                .put("secret", entry.secret)
-            entry.shot?.let { obj.put("shot", it.toJson()) }
-            root.put(widgetId.toString(), obj)
-        }
+        for ((widgetId, entry) in saved.widgets) root.put(widgetId.toString(), jsonOf(entry))
+        root.put(GONE, JSONArray(saved.gone.map { jsonOf(it).put("widget", it.appWidgetId) }))
         val encrypted = cipher.encrypt(root.toString().toByteArray(StandardCharsets.UTF_8))
         val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
         val tmp = File(keysFile.parentFile, "widget_keys.enc.tmp")
@@ -313,6 +314,7 @@ class WidgetKeyStore(
     }
 
     companion object {
+        private const val GONE = "gone"
         private const val PENDING_TTL_MS = 15 * 60 * 1000L
         private val random = SecureRandom()
 

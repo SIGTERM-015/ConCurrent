@@ -2,6 +2,7 @@ import type { DeviceKeyView } from '@concurrent/core';
 import { useEffect, useState } from 'preact/hooks';
 import type { ApiClient, Device } from '../api/client';
 import { explain } from '../api/errors';
+import { noticeGone } from '../control/notice';
 import { t } from '../ui/language';
 import { useShell } from '../ui/shell';
 
@@ -11,7 +12,15 @@ export function Botones({ api, device, whose }: { api: ApiClient; device: Device
   const [keys, setKeys] = useState<DeviceKeyView[]>([]);
   const load = () => api.keys(device.id).then(setKeys, (error) => toast(explain(error)));
   useEffect(() => void load(), [device]);
-  const revoke = (key: DeviceKeyView) => api.revokeKey(device.id, key.id).then(load, (error) => toast(explain(error)));
+  const revoke = async (key: DeviceKeyView) => {
+    try {
+      await api.revokeKey(device.id, key.id);
+      noticeGone(device, key.id);
+    } catch (error) {
+      toast(explain(error));
+    }
+    await load();
+  };
   if (!keys.length) return null;
   return (
     <>

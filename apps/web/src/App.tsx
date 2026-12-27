@@ -18,8 +18,7 @@ import { later, Puesto } from './screens/Puesto';
 import { Cuenta } from './screens/Cuenta';
 import { Acceso, summary } from './screens/Acceso';
 import { LegalLinks } from './screens/Legal';
-import { Botones } from './screens/Botones';
-import { Integraciones } from './screens/Integraciones';
+import { Avanzado } from './screens/Avanzado';
 import { draftStore, Setup, type Draft } from './screens/Setup';
 import { Brand, Icon } from './ui/icons';
 import { listText, pageLabel, untilTime } from './ui/format';
@@ -394,8 +393,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <section class="side" aria-labelledby="acceso-title">
             <h1 id="acceso-title">{t('Acceso', 'Access')}</h1>
             {sharedWithMe}
-            <Integraciones key={device.id} api={api} device={device} />
-            <Botones key={`keys/${device.id}`} api={api} device={device} />
+            <Avanzado api={api} device={device} />
           </section>
         ) : page === 'Acceso' ? (
           <Acceso api={api} device={device} shared={theirs.length > 0 && sharedWithMe} onPause={() => void change(device, { paused: true })} onChange={() => void load()} />

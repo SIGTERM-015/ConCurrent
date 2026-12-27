@@ -22,7 +22,7 @@ See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local de
 REST paths below use the prefix `/api/v1` unless noted otherwise. Authenticate with `Authorization: Bearer <token>` containing one of:
 
 - A **Clerk session JWT** for a signed-in member.
-- A **guest or API key token**: `cg_<code>`, or `cg_<code>_<visitor>` with a visitor id of up to 64 letters, digits, `_` or `-` (to tell apart people who share a public link). To create an API key in the app, open **Access → API → + Create key**: the key is `cg_<code>` with its own grant and can be paused or revoked.
+- A **guest or API key token**: `cg_<code>`, or `cg_<code>_<visitor>` with a visitor id of up to 64 letters, digits, `_` or `-` (to tell apart people who share a public link). To create an API key in the app, open **Access → Advanced → + Create key**: the key is `cg_<code>` with its own grant and can be paused or revoked.
 - A **per-device key** (`ck_...`), allowlisted to the endpoints for its single device (see [Output, state, keys and stop](#output-state-keys-and-stop)).
 - An **integration token** (`co_...`) that a person gave to a program (see [Integrations with OAuth](#integrations-with-oauth)).
 
@@ -104,9 +104,10 @@ Per-device keys (`ck_...`) are managed by signed-in members with access to the d
 - With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET /devices/{deviceId}` and `PATCH /devices/{deviceId}` to change its pause or set `worn: false`, never `worn: true` or `name`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. Only the push services of browsers are accepted.
 - `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
 - `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
+- `DELETE /devices/{deviceId}/keys/self`, with the per-device key itself, revokes that key. It is how a widget that is removed takes its key with it.
 - `POST /b/{key}` (outside `/api/v1`, no `Authorization` header) triggers the fixed `shot` of a per-device key, or sends a stop when the key has no `shot`. Any other HTTP method returns `405` (`Allow: POST`).
 
-A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop` and (only when created with a `shot`) `POST /devices/{deviceId}/commands` inside that shot (its `mode` or one of its `otherModes`, with intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
+A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop`, `DELETE /devices/{deviceId}/keys/self` and (only when created with a `shot`) `POST /devices/{deviceId}/commands` inside that shot (its `mode` or one of its `otherModes`, with intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
 
 ## Notifications while worn
 

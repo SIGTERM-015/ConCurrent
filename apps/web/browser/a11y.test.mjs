@@ -46,8 +46,9 @@ for (const [size, options, nightly] of [
     await visit('Acceso', () => button('Acceso').click());
     await visit('Permisos', () => page.getByRole('button', { name: /Vera/ }).first().click());
     await close();
-    await visit('Invitar', () => page.locator('.between .plain').last().click());
+    await visit('Invitar', () => button('+ Invitar').click());
     await close();
+    await visit('Avanzado', () => page.getByText('Avanzado').click());
     await visit('Ruleta', async () => {
       await button('Control').click();
       await button('Juegos').click();

@@ -3,7 +3,7 @@ title: OAuth for integrations
 description: Make a program that other people connect to their devices, without asking them for an API key.
 ---
 
-A program for your own devices needs only an [API key](../api/). One for other people should not ask them for theirs. With OAuth it sends each person to ConCurrent, they choose the devices and the limits, and the program gets tokens of its own. They see it under **Access**, **Integrations**, and can change it, switch it off or remove it at any time.
+A program for your own devices needs only an [API key](../api/). One for other people should not ask them for theirs. With OAuth it sends each person to ConCurrent, they choose the devices and the limits, and the program gets tokens of its own. They see it under **Access**, **Advanced**, **Integrations**, and can change it, switch it off or remove it at any time.
 
 Assistants that speak MCP need none of this page: paste `https://<your worker>/mcp` in them. See [MCP server](../mcp/).
 
