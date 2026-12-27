@@ -136,11 +136,19 @@ export const DeviceKeyShotSchema = z.strictObject({
   /** Modes the key may send besides `mode`, for a widget where they can be switched. */
   otherModes: z.array(z.enum(['vibrate', 'sound', 'shock'])).max(2).optional(),
 });
+/** Where a browser takes pushes. Only the services browsers use, so that a key cannot make the server call anything else. */
+export const PushEndpointSchema = z.url({ protocol: /^https$/, hostname: /(?:^|\.)(?:fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)$/ }).max(2048);
 /** POST /api/v1/devices/:id/keys */
-export const DeviceKeyInputSchema = z.strictObject({
-  name: text.max(128),
-  shot: DeviceKeyShotSchema.nullable().optional(),
-});
+export const DeviceKeyInputSchema = z
+  .strictObject({
+    name: text.max(128),
+    shot: DeviceKeyShotSchema.nullable().optional(),
+    /** For the owner's notification: the key reads the device, pauses it and takes it off, and its phone is told of changes. */
+    notice: z.strictObject({ push: PushEndpointSchema }).optional(),
+  })
+  .refine((key) => !(key.shot && key.notice), 'A notification sends nothing');
+/** GET /api/v1/push-key */
+export const PushKeyViewSchema = z.object({ publicKey: z.string().min(1) });
 /** GET /api/v1/devices/:id/keys */
 export const DeviceKeyViewSchema = z.object({
   id: z.string().min(1),
@@ -148,6 +156,8 @@ export const DeviceKeyViewSchema = z.object({
   userId: z.string().min(1),
   name: z.string(),
   shot: DeviceKeyShotSchema.nullable(),
+  /** Whether it is for the notification of a phone. */
+  notice: z.boolean(),
   createdAt: z.iso.datetime(),
 });
 /** Returned once from POST /api/v1/devices/:id/keys. */

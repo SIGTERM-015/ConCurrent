@@ -53,6 +53,7 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 Per-device keys (`ck_...`) are managed by signed-in members with access to the device (never guests):
 
 - `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000, otherModes? } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
+- With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET` the device, and `PATCH` its pause or `worn: false`, never `worn: true` or `name`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. Only the push services of browsers are accepted.
 - `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
 - `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
 

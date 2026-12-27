@@ -14,6 +14,7 @@ import {
 import { access, canView, type Access, type Env } from './access';
 import { createVerifier, type Actor } from './auth';
 import { connectedDriver, isLinked, linkOf, type LinkedDriver } from './connections';
+import { phonesOf, wake } from './push';
 import { simulator } from './simulator';
 
 /** Someone acting on a device. `socket` is null for plain requests. */
@@ -106,11 +107,14 @@ export class DeviceSession extends DurableObject<Env> {
   /** People whose last stop was refused. Their stops no longer hold pulses back. */
   private readonly refused = new Set<string>();
   private readonly verify = createVerifier();
+  /** When the pause of this device ends, to tell the phones that show it. */
+  private pause: { device: string; until: number } | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
-      const saved = await ctx.storage.get<Saved>('state');
+      const [saved, pause] = await Promise.all([ctx.storage.get<Saved>('state'), ctx.storage.get<typeof this.pause>('pause')]);
+      this.pause = pause ?? null;
       if (saved) ({ output: this.output, shown: this.shown, lastCommandAt: this.lastCommandAt, simulated: this.simulated } = saved);
       if (!this.output) return;
       this.interrupted = this.output;
@@ -191,6 +195,18 @@ export class DeviceSession extends DurableObject<Env> {
     }
     for (const ws of this.ctx.getWebSockets()) this.push(ws, { type: 'access' });
     await this.broadcast(device);
+  }
+
+  /** Remembers when a pause ends. Nothing has to happen then for it to end, only to say so. */
+  async pausedUntil(device: string, until: number | null) {
+    if (until === (this.pause?.until ?? null)) return;
+    this.pause = until === null ? null : { device, until };
+    await this.ctx.storage.put('pause', this.pause);
+    if (!this.output) await this.idleAlarm();
+  }
+  /** The alarm while nothing is running. */
+  private idleAlarm() {
+    return this.pause ? this.ctx.storage.setAlarm(this.pause.until) : this.ctx.storage.deleteAlarm();
   }
 
   /** Cancels everything received so far, makes everyone lift, and stops the device. */
@@ -451,6 +467,12 @@ export class DeviceSession extends DurableObject<Env> {
   }
 
   async alarm() {
+    if (this.pause && this.pause.until <= Date.now()) {
+      const { device } = this.pause;
+      this.pause = null;
+      await this.ctx.storage.put('pause', null);
+      this.ctx.waitUntil(phonesOf(this.env, device).then((phones) => wake(this.env, phones)));
+    }
     const out = this.output;
     if (!out) return;
     if (out === this.interrupted) return void (await this.finish(out, { error: 'interrupted' }));
@@ -645,7 +667,7 @@ export class DeviceSession extends DurableObject<Env> {
     }
     await this.ctx.storage.put('state', saved);
     if (this.output !== out) return;
-    if (!out) return this.ctx.storage.deleteAlarm();
+    if (!out) return this.idleAlarm();
     const silentAt = out.client.socket === null ? Infinity : out.heartbeatAt + HEARTBEAT_MS;
     const at = Math.min(out.nextAt, silentAt);
     await this.ctx.storage.setAlarm(at === Infinity ? Date.now() + FALLBACK_ALARM_MS : at);

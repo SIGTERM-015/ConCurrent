@@ -13,6 +13,7 @@ import {
 import { access, type AppEnv } from './access';
 import type { Actor } from './auth';
 import { body } from './http';
+import { wake } from './push';
 
 export const KEY_PREFIX = 'ck_';
 const encoder = new TextEncoder();
@@ -24,6 +25,8 @@ type Row = {
   userId: string;
   name: string;
   shot: string | null;
+  notice: number;
+  push: string | null;
   secretHash: string;
   createdAt: number;
 };
@@ -73,9 +76,13 @@ export function allowedForDeviceKey(
   if (method === 'GET' && path === base + '/state') return true;
   if (method === 'POST' && path === base + '/stop') return true;
   if (method === 'POST' && path === base + '/commands' && actor.shot !== null) return true;
+  // What it may change is checked with the body, by `allowedForNotice`.
+  if ((method === 'GET' || method === 'PATCH') && path === base && actor.notice) return true;
   return false;
 }
 
+/** A notification holds the others back, lets them go on, or takes the device off. It never puts it on. */
+export const allowedForNotice = (change: { name?: string; worn?: boolean }) => change.name === undefined && change.worn !== true;
 /** Checks that a command sent with a per-device key fits the key's shot (one of its modes, not above intensity/duration). */
 export function commandMatchesShot(shot: DeviceKeyShot | null, command: Command): boolean {
   if (!shot || command.mode === 'stop') return false;
@@ -94,9 +101,9 @@ export async function verifyDeviceKey(
   if (!token.startsWith(KEY_PREFIX) || token.length < KEY_PREFIX.length + 32 || token.length > 128) return null;
   const secretHash = await hashDeviceKey(token);
   const row = await db
-    .prepare('SELECT id, spaceId, deviceId, userId, shot FROM device_keys WHERE secretHash=?')
+    .prepare('SELECT id, spaceId, deviceId, userId, shot, notice FROM device_keys WHERE secretHash=?')
     .bind(secretHash)
-    .first<Pick<Row, 'id' | 'spaceId' | 'deviceId' | 'userId' | 'shot'>>();
+    .first<Pick<Row, 'id' | 'spaceId' | 'deviceId' | 'userId' | 'shot' | 'notice'>>();
   if (!row) return null;
   return {
     kind: 'device_key',
@@ -104,17 +111,19 @@ export async function verifyDeviceKey(
     userId: row.userId,
     deviceId: row.deviceId,
     shot: parseShot(row.shot),
+    notice: row.notice === 1,
     expires: Number.MAX_SAFE_INTEGER,
   };
 }
 
-function view(row: Pick<Row, 'id' | 'deviceId' | 'userId' | 'name' | 'shot' | 'createdAt'>): DeviceKeyView {
+function view(row: Pick<Row, 'id' | 'deviceId' | 'userId' | 'name' | 'shot' | 'notice' | 'createdAt'>): DeviceKeyView {
   return {
     id: row.id,
     deviceId: row.deviceId,
     userId: row.userId,
     name: row.name,
     shot: parseShot(row.shot),
+    notice: row.notice === 1,
     createdAt: new Date(row.createdAt).toISOString(),
   };
 }
@@ -138,12 +147,12 @@ deviceKeys.get(listPath, async (c) => {
   const { actor, deviceId, permission } = await memberDeviceAccess(c);
   const query = permission.owner
     ? c.env.DB.prepare(
-        'SELECT id, spaceId, deviceId, userId, name, shot, createdAt FROM device_keys WHERE deviceId=? ORDER BY createdAt, id',
+        'SELECT id, spaceId, deviceId, userId, name, shot, notice, createdAt FROM device_keys WHERE deviceId=? ORDER BY createdAt, id',
       ).bind(deviceId)
     : c.env.DB.prepare(
-        'SELECT id, spaceId, deviceId, userId, name, shot, createdAt FROM device_keys WHERE deviceId=? AND userId=? ORDER BY createdAt, id',
+        'SELECT id, spaceId, deviceId, userId, name, shot, notice, createdAt FROM device_keys WHERE deviceId=? AND userId=? ORDER BY createdAt, id',
       ).bind(deviceId, actor.id);
-  const rows = await query.all<Omit<Row, 'secretHash'>>();
+  const rows = await query.all<Omit<Row, 'secretHash' | 'push'>>();
   return c.json(rows.results.map(view));
 });
 
@@ -155,6 +164,7 @@ deviceKeys.post(listPath, async (c) => {
     const refused = canCreateShot(permission.grant, permission.owner, shot);
     if (refused) throw new HTTPException(403, { message: refused });
   }
+  if (input.notice && !permission.owner) throw new HTTPException(403, { message: 'owner_required' });
   const secret = generateSecret();
   const secretHash = await hashDeviceKey(secret);
   const row = {
@@ -164,12 +174,14 @@ deviceKeys.post(listPath, async (c) => {
     userId: actor.id,
     name: input.name,
     shot: shot ? JSON.stringify(shot) : null,
+    notice: input.notice ? 1 : 0,
+    push: input.notice?.push ?? null,
     createdAt: Date.now(),
   };
   await c.env.DB.prepare(
-    'INSERT INTO device_keys(id, spaceId, deviceId, userId, name, shot, secretHash, createdAt) VALUES (?,?,?,?,?,?,?,?)',
+    'INSERT INTO device_keys(id, spaceId, deviceId, userId, name, shot, notice, push, secretHash, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?)',
   )
-    .bind(row.id, row.spaceId, row.deviceId, row.userId, row.name, row.shot, secretHash, row.createdAt)
+    .bind(row.id, row.spaceId, row.deviceId, row.userId, row.name, row.shot, row.notice, row.push, secretHash, row.createdAt)
     .run();
   c.header('Cache-Control', 'no-store');
   return c.json({ ...view(row), secret } satisfies DeviceKeyCreated, 201);
@@ -178,11 +190,11 @@ deviceKeys.post(listPath, async (c) => {
 deviceKeys.delete(onePath, async (c) => {
   const { actor, deviceId, permission } = await memberDeviceAccess(c);
   const keyId = c.req.param('keyId')!;
-  const result = permission.owner
-    ? await c.env.DB.prepare('DELETE FROM device_keys WHERE id=? AND deviceId=?').bind(keyId, deviceId).run()
-    : await c.env.DB.prepare('DELETE FROM device_keys WHERE id=? AND deviceId=? AND userId=?')
-        .bind(keyId, deviceId, actor.id)
-        .run();
-  if (!result.meta.changes) throw new HTTPException(404, { message: 'key_not_found' });
+  const gone = await c.env.DB.prepare('DELETE FROM device_keys WHERE id=? AND deviceId=? AND (? OR userId=?) RETURNING push')
+    .bind(keyId, deviceId, permission.owner ? 1 : 0, actor.id)
+    .first<Pick<Row, 'push'>>();
+  if (!gone) throw new HTTPException(404, { message: 'key_not_found' });
+  // Its phone finds the key gone, and takes the notification away.
+  if (gone.push) c.executionCtx.waitUntil(wake(c.env, [gone.push]));
   return c.body(null, 204);
 });

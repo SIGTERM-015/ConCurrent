@@ -24,6 +24,8 @@ export type Actor =
       userId: string;
       deviceId: string;
       shot: DeviceKeyShot | null;
+      /** Made for the notification of a phone, so it may pause the device and take it off. */
+      notice: boolean;
       expires: number;
     };
 

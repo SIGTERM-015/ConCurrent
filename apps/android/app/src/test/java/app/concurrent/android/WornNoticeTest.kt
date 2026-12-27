@@ -1,0 +1,182 @@
+package app.concurrent.android
+
+import android.app.Notification
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import app.concurrent.android.data.KeyCipher
+import app.concurrent.android.data.WidgetKeyStore
+import app.concurrent.android.worn.WornDelegationService
+import app.concurrent.android.worn.WornKey
+import app.concurrent.android.worn.WornKeyStore
+import app.concurrent.android.worn.WornNotice
+import app.concurrent.android.worn.WornTap
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Instant
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "en")
+class WornNoticeTest {
+    private object Plain : KeyCipher {
+        override fun encrypt(plaintext: ByteArray) = plaintext
+        override fun decrypt(ciphertext: ByteArray) = ciphertext
+    }
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val server = MockWebServer()
+    private lateinit var store: WornKeyStore
+    private lateinit var key: WornKey
+
+    @Before
+    fun setUp() {
+        WidgetKeyStore.setTestCipherOverride(Plain)
+        runCatching { WorkManager.initialize(context, Configuration.Builder().build()) }
+        server.start()
+        store = WornKeyStore(context)
+        key = WornKey("dev-1", "ck_" + "a".repeat(43), server.url("/").toString().trimEnd('/'))
+        store.save(key)
+    }
+
+    @After
+    fun tearDown() {
+        store.all().forEach { store.remove(it) }
+        WidgetKeyStore.setTestCipherOverride(null)
+        server.shutdown()
+    }
+
+    private fun answer(worn: Boolean = true, paused: Boolean = false, until: Long? = null) {
+        val json = JSONObject().put("name", "Collar").put("worn", worn).put("paused", paused)
+            .put("pausedUntil", until?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
+        server.enqueue(MockResponse().setBody(json.toString()))
+    }
+
+    private fun refresh() = runBlocking { WornNotice.refresh(context, key) }
+    private fun shown(): Notification? = shadowOf(context.getSystemService(NotificationManager::class.java)).getNotification("dev-1", WornNotice.ID)
+    private fun title() = shown()?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+    private fun text() = shown()?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+    private fun buttons() = shown()?.actions.orEmpty().map { it.title.toString() }
+
+    /** Sends what the button holds, as the system would. */
+    private fun press(tap: WornTap, intent: Intent = shadowOf(shown()!!.actions.first { shadowOf(it.actionIntent).savedIntent.action == tap.name }.actionIntent).savedIntent) =
+        runBlocking { WornNotice.tap(context, key, tap, intent) }
+
+    @Test
+    fun showsWhatTheServerSaysAndGoesWhenItIsTakenOff() {
+        answer()
+        assertTrue(refresh())
+        assertEquals("You are wearing it", title())
+        assertEquals(listOf("Pause 10 min", "Take it off"), buttons())
+        assertTrue(shown()!!.flags and Notification.FLAG_ONGOING_EVENT != 0)
+        assertEquals("Bearer ${key.secret}", server.takeRequest().getHeader("Authorization"))
+
+        answer(paused = true)
+        refresh()
+        assertEquals("Paused", title())
+        assertEquals(listOf("Resume", "Take it off"), buttons())
+
+        answer(paused = true, until = System.currentTimeMillis() + 600_000)
+        refresh()
+        assertTrue(title()!!.startsWith("Paused until "))
+        assertEquals(listOf("+10 min", "Resume", "Take it off"), buttons())
+
+        answer(worn = false)
+        refresh()
+        assertNull(shown())
+        assertEquals(key, store.get("dev-1"))
+    }
+
+    @Test
+    fun theButtonsPauseAddTenMinutesResumeAndTakeOff() {
+        answer()
+        refresh()
+        server.takeRequest()
+        val first = System.currentTimeMillis() + 600_000
+        answer(paused = true, until = first)
+        press(WornTap.PAUSE)
+        val pause = server.takeRequest()
+        assertEquals("PATCH /api/v1/devices/dev-1 HTTP/1.1", pause.requestLine)
+        assertEquals(first.toDouble(), Instant.parse(JSONObject(pause.body.readUtf8()).getString("pausedUntil")).toEpochMilli().toDouble(), 5_000.0)
+
+        answer(paused = true, until = first + 600_000)
+        press(WornTap.PAUSE)
+        assertEquals(first + 600_000, Instant.parse(JSONObject(server.takeRequest().body.readUtf8()).getString("pausedUntil")).toEpochMilli())
+
+        answer()
+        press(WornTap.RESUME)
+        assertEquals("""{"paused":false}""", server.takeRequest().body.readUtf8())
+        assertEquals("You are wearing it", title())
+
+        answer(worn = false)
+        press(WornTap.TAKE_OFF)
+        assertEquals("""{"worn":false}""", server.takeRequest().body.readUtf8())
+        assertNull(shown())
+    }
+
+    @Test
+    fun aTapThatDoesNotArriveIsTriedTwiceAndSaysSo() {
+        answer()
+        refresh()
+        server.takeRequest()
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(503)) }
+        press(WornTap.TAKE_OFF)
+        assertEquals("You are wearing it", title())
+        assertEquals("That did not get through. Tap again.", text())
+        assertEquals(3, server.requestCount)
+        assertEquals(listOf("Pause 10 min", "Take it off"), buttons())
+    }
+
+    @Test
+    fun swipedAwayItComesBackOnlyWithTheNextChange() {
+        answer()
+        refresh()
+        val swipe = shadowOf(shown()!!.deleteIntent).savedIntent
+        context.getSystemService(NotificationManager::class.java).cancel("dev-1", WornNotice.ID)
+        press(WornTap.DISMISS, swipe)
+        answer()
+        refresh()
+        assertNull(shown())
+        answer(paused = true, until = System.currentTimeMillis() + 600_000)
+        refresh()
+        assertTrue(title()!!.startsWith("Paused until "))
+    }
+
+    @Test
+    fun aRevokedKeyTakesTheNotificationAway() {
+        answer()
+        refresh()
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertFalse(refresh())
+        assertEquals("You are wearing it", title())
+        server.enqueue(MockResponse().setResponseCode(401))
+        refresh()
+        assertNull(shown())
+        assertNull(store.get("dev-1"))
+    }
+
+    @Test
+    fun takesAKeyOnlyFromTheTagOfThePage() {
+        val secret = "ck_" + "b".repeat(43)
+        val tag = "p#https://concurrent.sigterm.vodka/#1worn-key~dev-2~$secret"
+        assertEquals(WornKey("dev-2", secret), WornDelegationService.keyIn(tag))
+        assertEquals("https://${BuildConfig.CONCURRENT_HOST}", WornDelegationService.keyIn(tag)!!.server)
+        for (other in listOf("p#https://concurrent.sigterm.vodka/#1worn", "worn-key~dev-2~nope", "worn-key~../x~$secret")) assertNull(WornDelegationService.keyIn(other))
+    }
+}

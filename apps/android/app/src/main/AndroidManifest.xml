@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <queries>
         <intent>
@@ -39,6 +43,17 @@
                     android:pathPrefix="/g/"
                     android:scheme="https" />
             </intent-filter>
+
+            <!-- The browser hands the notifications of a site only to an app that opens its address. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="${concurrentHost}"
+                    android:path="/"
+                    android:scheme="https" />
+            </intent-filter>
         </activity>
 
         <activity
@@ -73,6 +88,39 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/Theme.ConCurrent.Invisible" />
+
+        <!-- Asks for the permission when the page does. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity"
+            android:exported="false"
+            android:theme="@style/Theme.ConCurrent.Invisible" />
+
+        <!-- It checks that whoever calls is the browser that the app was opened in. -->
+        <service
+            android:name=".worn.WornDelegationService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.customtabs.trusted.SMALL_ICON"
+                android:resource="@drawable/ic_fingerprint" />
+        </service>
+
+        <receiver
+            android:name=".worn.WornTapReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".worn.WornStartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".widget.DeviceWidgetReceiver"

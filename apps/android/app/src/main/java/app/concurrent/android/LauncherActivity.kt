@@ -6,6 +6,8 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import app.concurrent.android.widget.WidgetRefreshWorker
+import app.concurrent.android.worn.WornKeyStore
+import app.concurrent.android.worn.WornWorker
 import com.google.androidbrowserhelper.trusted.TwaLauncher
 
 /**
@@ -28,6 +30,7 @@ class LauncherActivity : AppCompatActivity() {
         open(intent)
         // Where the system does not wake the app by itself, this is what draws the widgets again after an update.
         WidgetRefreshWorker.runNow(applicationContext)
+        if (WornKeyStore(this).all().isNotEmpty()) WornWorker.runNow(applicationContext)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -50,7 +53,7 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun open(intent: Intent) {
         twaLauncher?.destroy()
-        twaLauncher = BrowserLauncher.launch(this, resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST)) { finish() }
+        twaLauncher = BrowserLauncher.launch(this, resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size)) { finish() }
     }
 
     override fun onDestroy() {
@@ -60,7 +63,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     companion object {
-        fun resolveLaunchUri(intent: Intent?, builtInHost: String): Uri {
+        fun resolveLaunchUri(intent: Intent?, builtInHost: String, notices: Int): Uri {
             val data = intent?.data
             if (data != null &&
                 data.scheme.equals("https", ignoreCase = true) &&
@@ -69,10 +72,11 @@ class LauncherActivity : AppCompatActivity() {
             ) {
                 return data
             }
-            return Uri.Builder()
-                .scheme("https")
-                .authority(builtInHost)
-                .path("/")
+            // Tells the page that this app can show the notification of a worn device, and how many it has.
+            val home = data?.takeIf { it.scheme == "https" && it.host.equals(builtInHost, ignoreCase = true) && it.path == "/" }
+            return (home ?: Uri.Builder().scheme("https").authority(builtInHost).path("/").build())
+                .buildUpon()
+                .appendQueryParameter("android", notices.toString())
                 .build()
         }
     }

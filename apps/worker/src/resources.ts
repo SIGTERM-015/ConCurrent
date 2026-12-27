@@ -21,6 +21,8 @@ import {
 import { connectedDriver, linkDevice, shockersOf } from './connections';
 import { body } from './http';
 import { seal } from './credentials';
+import { allowedForNotice } from './keys';
+import { phonesOf, pushKey, wake } from './push';
 import { access, canView, held, isPaused, ownerGrant, guestInvitation, sessionOf, type AppEnv, type Held } from './access';
 import {
   DeviceInvitationInput,
@@ -79,6 +81,7 @@ async function visibleSpaces(c: Context<AppEnv>) {
 }
 resources.get('/spaces', async (c) => c.json(await visibleSpaces(c)));
 resources.get('/me', async (c) => c.json({ actor: c.get('actor'), spaces: await visibleSpaces(c) }));
+resources.get('/push-key', async (c) => (memberId(c), c.json({ publicKey: await pushKey(c.env) })));
 resources.post('/spaces', async (c) => {
   const ownerId = memberId(c);
   const { name } = await body(c, SpaceInput);
@@ -193,7 +196,11 @@ resources.get('/devices/:deviceId', async (c) => c.json(await deviceView(c, awai
 resources.patch('/devices/:deviceId', async (c) => {
   const row = await oneDevice(c, true);
   const { id } = row.device;
-  const { name = null, worn, paused, pausedUntil } = await body(c, DeviceUpdate);
+  const change = await body(c, DeviceUpdate);
+  const actor = c.get('actor');
+  const key = actor.kind === 'device_key' ? actor : null;
+  if (key && !allowedForNotice(change)) throw new HTTPException(403, { message: 'forbidden' });
+  const { name = null, worn, paused, pausedUntil } = change;
   const flag = (value: boolean | undefined) => (value === undefined ? null : Number(value));
   // One statement, so two changes at once both count. Taking it off also ends a pause that had an end.
   const device = await c.env.DB.prepare(
@@ -206,12 +213,16 @@ resources.patch('/devices/:deviceId', async (c) => {
     .first<DeviceRow>();
   if (!device) throw new HTTPException(404, { message: 'device_not_found' });
   await sessionOf(c.env, id).refresh(id);
+  await sessionOf(c.env, id).pausedUntil(id, isPaused(device) ? device.pausedUntil : null);
+  c.executionCtx.waitUntil(phonesOf(c.env, id, key?.id).then((phones) => wake(c.env, phones)));
   return c.json(await deviceView(c, { ...row, device }));
 });
 resources.delete('/devices/:deviceId', async (c) => {
   const { device } = await oneDevice(c, true);
   await stopFirst(c, [device.id]);
+  const phones = await phonesOf(c.env, device.id);
   await c.env.DB.prepare('DELETE FROM devices WHERE id=?').bind(device.id).run();
+  c.executionCtx.waitUntil(wake(c.env, phones));
   await sessionOf(c.env, device.id).refresh(device.id);
   return c.body(null, 204);
 });

@@ -30,3 +30,14 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(cached(url.pathname).then((hit) => hit ?? fetch(e.request)));
   }
 });
+
+// Something changed on a device that is worn. In the Android app this never shows: the app takes it as a sign to read
+// the device and draw its own notification.
+self.addEventListener('push', (e) => {
+  const spanish = navigator.language.startsWith('es');
+  e.waitUntil(self.registration.showNotification('ConCurrent', { tag: 'worn', silent: true, body: spanish ? 'Tu aparato ha cambiado.' : 'Your device has changed.' }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.openWindow('/'));
+});

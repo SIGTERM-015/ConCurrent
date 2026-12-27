@@ -37,4 +37,17 @@
 
     <string name="no_browser_error">ConCurrent necesita un navegador como Chrome.</string>
     <string name="icon_fingerprint_desc">Logo de ConCurrent</string>
+
+    <string name="worn_channel">Mientras lo llevas puesto</string>
+    <string name="worn_on">Lo llevas puesto</string>
+    <string name="worn_short">Puesto</string>
+    <string name="worn_everyone">Pueden usarlo las personas con acceso.</string>
+    <string name="worn_paused">En pausa</string>
+    <string name="worn_paused_until">En pausa hasta las %1$s</string>
+    <string name="worn_only_you">Solo tú puedes usarlo.</string>
+    <string name="worn_pause">Pausar 10 min</string>
+    <string name="worn_more">+10 min</string>
+    <string name="worn_resume">Reanudar</string>
+    <string name="worn_take_off">Quitármelo</string>
+    <string name="worn_failed">No ha llegado. Vuelve a tocar.</string>
 </resources>

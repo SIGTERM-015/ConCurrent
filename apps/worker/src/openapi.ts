@@ -7,6 +7,7 @@ import {
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
+  PushKeyViewSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceViewSchema,
@@ -39,7 +40,7 @@ function document() {
   for (const [name, description, bearerFormat] of [
     ['ClerkBearer', 'Clerk session JWT', 'JWT'],
     ['GuestToken', 'cg_ and the code of an API key or a public link. Make a key in the app, under Access, API', 'opaque'],
-    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, and optionally sending one fixed shot on one device', 'opaque'],
+    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, and optionally sending one fixed shot on one device. One made for a notification also reads the device, pauses it and takes it off', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {
       type: 'http',
@@ -159,8 +160,8 @@ function document() {
   route('delete', spaces, 'Delete space', 204);
   route('get', spaces + '/devices', 'List visible devices', 200, z.array(device), undefined, true);
   route('post', spaces + '/devices', 'Register device', 201, view, DeviceInput);
-  route('get', devices, 'Read device', 200, view, undefined, true);
-  route('patch', devices, 'Change a device: its name, whether it is worn, and its pause', 200, view, DeviceUpdate);
+  route('get', devices, 'Read device', 200, view, undefined, true, true);
+  route('patch', devices, 'Change a device: its name, whether it is worn, and its pause', 200, view, DeviceUpdate, false, true);
   route('delete', devices, 'Delete device', 204);
   route('get', members, 'List members', 200, z.array(member));
   route('post', members, 'Add member', 201, member, MemberInput);
@@ -180,6 +181,7 @@ function document() {
   route('post', devices + '/stop', 'Stop the device and everyone using it', 200, state, undefined, true, true);
   route('get', devices + '/keys', 'List per-device keys', 200, z.array(DeviceKeyViewSchema));
   route('post', devices + '/keys', 'Create a per-device key, returns its secret once', 201, DeviceKeyCreatedSchema, DeviceKeyInputSchema);
+  route('get', '/push-key', 'Read the public key a browser needs to take pushes from this server', 200, PushKeyViewSchema);
   route('delete', devices + '/keys/{keyId}', 'Revoke a per-device key', 204);
   route(
     'get',

@@ -10,6 +10,7 @@ ConCurrent's web client is a responsive progressive web app (PWA), in Spanish an
 - **Full-screen Trusted Web Activity** tied at build time to `concurrent.sigterm.vodka` (configurable via `-PconcurrentHost=...`), with Custom Tab fallback and verified guest links (`/g/...`).
 - **Jetpack Glance home-screen widget** added from the Android launcher's widget picker. Configuring a widget opens the app's browser session to pick a device, a mode, a starting level and a time, then stores a revocable per-device key (`ck_...`) encrypted in Android Keystore.
 - **Send from the home screen:** switch the mode, move the level with **−** and **+**, and send with one tap. One tap is one request, with no retry and no offline queueing. During a long shot the button becomes **Stop**. Everything is enforced by the creator's current [grant](../concepts/#one-check-for-every-command) on the Worker.
+- **A notification while you wear it:** pause for ten minutes, add ten more, resume or take it off without opening the app. It is offered the first time you tap **I'm wearing it**.
 
 See `docs/android.md` in the repository for installation, custom host builds, signing, and Digital Asset Links (`ANDROID_CERT_SHA256`).
 

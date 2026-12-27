@@ -5,6 +5,7 @@ import { ApiError, type ApiClient, type Device, type DeviceChange } from './api/
 import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
+import { endNotice, noticeUndecided, renewNotice, startNotice } from './control/notice';
 import { ControlSession, type ControlState } from './control/session';
 import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
 import { Aparatos } from './screens/Aparatos';
@@ -186,6 +187,23 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       toast(explain(error));
     }
   };
+  const notice = async (d: Device, on: boolean) => {
+    try {
+      if (!on) await endNotice(api, d);
+      else if (!(await startNotice(api, d))) toast(t('El móvil no deja a ConCurrent mostrar notificaciones.', 'This phone does not let ConCurrent show notifications.'));
+    } catch (error) {
+      toast(explain(error));
+    }
+  };
+  const putOn = async (d: Device) => {
+    await change(d, { worn: true });
+    // The first time is when it makes sense to offer it. The phone asks.
+    if (noticeUndecided(d)) await notice(d, true);
+  };
+  const owned = (devices ?? []).filter((d) => d.owner).map((d) => d.id).join();
+  useEffect(() => {
+    for (const d of devices ?? []) if (d.owner) void renewNotice(api, d).catch(console.error);
+  }, [owned]);
   const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
   const mine = device?.owner ? device : devices?.find((d) => d.owner);
@@ -290,7 +308,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             onChoose={choose}
             onCheck={() => void load()}
             onWorn={() => setSheet('worn')}
-            onPutOn={() => change(device, { worn: true })}
+            onPutOn={() => putOn(device)}
           />
         ) : page === 'Acceso' ? (
           <Acceso api={api} device={device} onPause={() => void change(device, { paused: true })} onChange={() => void load()} />
@@ -305,7 +323,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           />
         )}
       </main>
-      {sheet === 'worn' && device?.owner && <Puesto device={device} onChange={(what) => void change(device, what)} onClose={() => setSheet(null)} />}
+      {sheet === 'worn' && device?.owner && <Puesto device={device} onChange={(what) => void change(device, what)} onNotice={(on) => void notice(device, on)} onClose={() => setSheet(null)} />}
       {sheet === 'invited' && <CodeSheet onClose={() => setSheet(null)} />}
       {sheet === 'account' && (
         <Cuenta
