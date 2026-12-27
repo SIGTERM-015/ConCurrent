@@ -39,6 +39,18 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   await page.reload();
   await linked(page);
   expect(await sky(page)).toBe('aurora');
+
+  // The same again brings the first one back, and once more the second. Only the first time is news.
+  const back = await pull(page, 60);
+  await shot(page, 'cielo-aurora-vuelve');
+  await back.up(1);
+  expect([await sky(page), await icon(page)]).toEqual(['dusk', '/nightly/icon.svg']);
+  await page.waitForTimeout(1000);
+  await shot(page, 'cielo-atardecer-otra-vez');
+  await (await pull(page, 60)).up(1);
+  expect(await sky(page)).toBe('aurora');
+  expect(await page.getByText('Has encontrado la aurora.').count()).toBe(0);
+  await page.waitForTimeout(600);
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   await shot(page, 'cielo-cuenta');
   await choice(page).getByRole('button', { name: 'Atardecer' }).tap();

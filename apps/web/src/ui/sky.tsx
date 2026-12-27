@@ -1,5 +1,6 @@
 // The sky in the header of a nightly. There are two, and the second one is for who finds it: pull the moon down behind
-// the clouds. From then on the account lets them choose. The icon of the app goes with it.
+// the clouds. Doing it again brings the first one back, and from then on the account lets them choose too. The icon of
+// the app goes with it.
 import { useRef } from 'preact/hooks';
 import { inNightlyApp } from '../control/notice';
 
@@ -60,6 +61,7 @@ export function SkyBanner({ onFound }: { onFound: () => void }) {
   return (
     <div class="sky" aria-hidden="true" ref={box}>
       <div class="dusk">
+        <div class="air" />
         <div
           class="moon"
           onPointerDown={(e) => {
@@ -74,8 +76,9 @@ export function SkyBanner({ onFound }: { onFound: () => void }) {
             const set = pull(e) > 0.85;
             letGo();
             if (!set) return;
-            setSky('aurora');
-            onFound();
+            const found = sky() === null;
+            setSky(sky() === 'aurora' ? 'dusk' : 'aurora');
+            if (found) onFound();
           }}
           onPointerCancel={letGo}
         />

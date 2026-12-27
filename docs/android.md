@@ -6,7 +6,7 @@ The app is tied to a single server host chosen at build time (`concurrentHost`, 
 
 The nightly is a second app, `app.concurrent.android.nightly`, with its own name, icon and server (`nightly.concurrent.sigterm.vodka`), so a phone can have both. `-PconcurrentChannel=nightly` builds it from the same code.
 
-The nightly has two icons, and the page chooses with `intent://icon/<dusk|aurora>#Intent;scheme=concurrent;...;end`. `IconActivity` turns on the launcher entry (`activity-alias`) that has it and turns off the other one.
+The nightly has two icons, and the page chooses with `intent://icon/<dusk|aurora>#Intent;scheme=concurrent;...;end`. `IconActivity` turns on the launcher entry (`activity-alias`) that has it and turns off the other one. Android closes whatever was opened from an entry when it is turned off, so the entries open `EntryActivity`, which starts the app in a task of its own and leaves.
 
 ## Install from GitHub Releases
 

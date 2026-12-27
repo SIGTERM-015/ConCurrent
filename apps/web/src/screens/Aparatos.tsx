@@ -2,6 +2,7 @@ import type { ConnectionView } from '@concurrent/core';
 import { useEffect, useState } from 'preact/hooks';
 import type { ApiClient, Device } from '../api/client';
 import { explain } from '../api/errors';
+import { useKept } from '../api/kept';
 import { listText, providerName } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
@@ -23,7 +24,7 @@ type Props = {
 
 export function Aparatos({ api, devices, onAdd, onInvited, onLink, onChange }: Props) {
   const { toast } = useShell();
-  const [accounts, setAccounts] = useState<Account[] | null>(null);
+  const [accounts, setAccounts] = useKept<Account[]>(api, 'accounts');
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Device | null>(null);
   const [removing, setRemoving] = useState<Removal | null>(null);
