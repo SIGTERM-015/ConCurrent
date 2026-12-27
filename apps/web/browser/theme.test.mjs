@@ -42,25 +42,55 @@ it('keeps what the person chose, whatever the system says, from the first paint'
   await page.reload();
   await linked(page);
   expect(await paper(page)).toBe(DARK);
-  await choose('Como el sistema');
+  await choose('Automático');
   expect(await paper(page)).toBe(LIGHT);
+});
+
+it('shows one light for the link, green or red, and nothing to press', async () => {
+  w.seed();
+  const page = await open();
+  await linked(page);
+  const light = () => page.locator('.link .dot').evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(await light()).toBe('rgb(76, 127, 58)');
+  expect(await page.locator('.link').evaluate((el) => el.closest('button') ?? el.querySelector('button'))).toBe(null);
+  await page.context().setOffline(true);
+  w.drop();
+  await page.locator('.link', { hasText: 'Sin conexión' }).waitFor();
+  expect(await light()).toBe('rgb(179, 38, 30)');
+  await shot(page, 'sin-enlace-phone');
+  await page.context().setOffline(false);
+  await linked(page);
 });
 
 it('looks right in the dark', async () => {
   const { space, device } = w.seed();
+  device.name = 'Sigkill';
   w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 40, maxDuration: 5, cooldown: 0, games: true, webhooks: false } } });
   for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]]) {
     const page = await open({ ...options, colorScheme: 'dark' });
     await linked(page);
     await shot(page, `oscuro-control-${size}`);
+    // The tail of a "g" stays inside the box of the name.
+    expect(await page.locator('.name').evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return getComputedStyle(el).overflow === 'visible' || el.clientHeight >= range.getBoundingClientRect().height - 1;
+    })).toBe(true);
     await page.getByRole('button', { name: 'Tu cuenta' }).click();
+    await page.locator('dialog').getByText('ada@example.test').waitFor();
     await shot(page, `oscuro-cuenta-${size}`);
     await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
-    for (const name of ['Gente', 'Juegos', 'Conexiones']) {
+    await page.getByRole('button', { name: 'Juegos' }).click();
+    await shot(page, `oscuro-juegos-${size}`);
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    for (const name of ['Acceso', 'Aparatos']) {
       await page.getByRole('button', { name, exact: true }).click();
       await page.waitForTimeout(150);
       await shot(page, `oscuro-${name.toLowerCase()}-${size}`);
     }
+    await page.locator('.side .row').first().click();
+    await shot(page, `oscuro-aparato-${size}`);
+    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
     if (size === 'desktop') continue;
     await page.getByRole('button', { name: 'Control', exact: true }).click();
     for (const mode of ['Vibración', 'Electro']) {

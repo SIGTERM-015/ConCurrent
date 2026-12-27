@@ -6,6 +6,7 @@ export const simulator = (kind: DriverKind): DeviceDriver => ({
   kind,
   timing: timingFor(kind),
   send: async () => ({ ok: true }),
+  warm() {},
   stop: async () => ({ ok: true }),
   status: async () => ({ online: null }),
 });

@@ -7,10 +7,11 @@ it('shows real grants and saves only what was changed', async () => {
   const { space, device } = w.seed();
   w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: VERA } });
   w.members.push({ spaceId: space.id, userId: 'leo', name: 'Leo', grants: {} });
-  const page = await open(PHONE, { path: '/#/gente' });
+  const page = await open(PHONE, { path: '/#/acceso' });
   await page.getByText('Vibración y sonido, hasta 55 %').waitFor();
   await page.getByText('Sin permiso para este aparato').waitFor();
-  await page.getByText('Lleva el aparato · Sin tope').waitFor();
+  await page.getByRole('button', { name: /^Vera/ }).waitFor();
+  expect(await page.locator('.side .row strong').allInnerTexts()).toEqual(['Vera', 'Leo']);
   await shot(page, 'gente-phone');
   await page.getByRole('button', { name: /^Vera/ }).tap();
   expect(await page.getByRole('button', { name: 'Guardar' }).isDisabled()).toBe(true);
@@ -26,14 +27,14 @@ it('cannot open, and so cannot save, a grant that did not load', async () => {
   const page = await open(PHONE);
   await linked(page);
   await page.context().route('**/members', (r) => r.fulfill({ status: 500, json: { error: 'internal_error' } }));
-  await page.locator('.nav button', { hasText: 'Gente' }).tap();
+  await page.locator('.nav button', { hasText: 'Acceso' }).tap();
   await page.getByText('No he podido cargar la lista.').waitFor();
   expect(await page.locator('.side .row').count()).toBe(0);
 });
 
 it('makes a public link with everything off, and whoever opens it gets in without an account and sees only what is theirs', async () => {
   w.seed();
-  const page = await open(PHONE, { path: '/#/gente' });
+  const page = await open(PHONE, { path: '/#/acceso' });
   await page.getByRole('button', { name: '+ Invitar' }).tap();
   await page.getByRole('button', { name: 'Enlace público' }).tap();
   for (const mode of ['Vibración', 'Sonido', 'Electro']) expect(await page.getByLabel(mode).isChecked()).toBe(false);
@@ -55,7 +56,7 @@ it('makes a public link with everything off, and whoever opens it gets in withou
   await guest.getByRole('button', { name: 'Usar código' }).tap();
   await linked(guest);
   await guest.getByText('Con Ada').waitFor();
-  expect(await guest.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Juegos']);
+  expect(await guest.locator('.nav button').allInnerTexts()).toEqual(['Control']);
   expect(await guest.locator('.mode-pill').allInnerTexts()).toEqual(['Vibración']);
   await shot(guest, 'invitado-phone');
   const touch = await fingers(guest);
@@ -91,8 +92,8 @@ const inviteVera = async (page) => {
 it('invites someone without a device for good: who invites, sign in, and straight to the control', async () => {
   const { space, device } = w.seed();
   w.members[0].name = null;
-  const page = await open(PHONE, { path: '/#/gente' });
-  await page.getByText('Solo tú, de momento.').waitFor();
+  const page = await open(PHONE, { path: '/#/acceso' });
+  await page.getByText('Nadie todavía.').waitFor();
   await page.getByRole('button', { name: '+ Invitar' }).tap();
   await page.getByLabel('¿Y tú, cómo te llamas?').fill('Ada');
   await shot(page, 'invitar-fijo-phone');
@@ -135,7 +136,7 @@ it('invites someone without a device for good: who invites, sign in, and straigh
 
 it('keeps the links that were sent, to change what they allow or take them back', async () => {
   w.seed();
-  const page = await open(PHONE, { path: '/#/gente' });
+  const page = await open(PHONE, { path: '/#/acceso' });
   const path = await inviteVera(page);
   await page.getByRole('button', { name: 'Cerrar' }).tap();
   await page.reload();
@@ -158,7 +159,7 @@ it('keeps the links that were sent, to change what they allow or take them back'
 
 it('someone new types the code they were sent, or pastes its link', async () => {
   w.seed();
-  const owner = await open(PHONE, { path: '/#/gente' });
+  const owner = await open(PHONE, { path: '/#/acceso' });
   const path = await inviteVera(owner);
   const page = await open(PHONE, { user: 'vera' });
   await shot(page, 'codigo-phone');
@@ -173,18 +174,18 @@ it('someone new types the code they were sent, or pastes its link', async () => 
 it('a member sees no owner pages', async () => {
   const { space, device } = w.seed();
   w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: VERA } });
-  const page = await open(PHONE, { user: 'vera', path: '/#/gente' });
+  const page = await open(PHONE, { user: 'vera', path: '/#/acceso' });
   await page.getByText('Con Ada').waitFor();
-  expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Juegos', 'Conexiones']);
-  await page.locator('.nav button', { hasText: 'Conexiones' }).tap();
+  expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Aparatos']);
+  await page.locator('.nav button', { hasText: 'Aparatos' }).tap();
   await page.getByText('Todavía no tienes ninguno propio.').waitFor();
-  expect(await page.getByRole('button', { name: /Eliminar|Desvincular/ }).count()).toBe(0);
+  expect(await page.getByRole('button', { name: /Quitar|Collar/ }).count()).toBe(0);
 });
 
 it('pauses everyone in one tap, and they see it at once', async () => {
   const { space, device } = w.seed();
   w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: VERA } });
-  const page = await open(PHONE, { path: '/#/gente' });
+  const page = await open(PHONE, { path: '/#/acceso' });
   const vera = await open(PHONE, { user: 'vera' });
   await linked(vera);
   const { touch } = await holding(vera);
@@ -211,22 +212,22 @@ it('pauses everyone in one tap, and they see it at once', async () => {
 
 it('makes a key for an assistant, with its address', async () => {
   w.seed();
-  const page = await open(PHONE, { path: '/#/gente' });
-  await page.getByRole('button', { name: '+ Invitar' }).tap();
-  await page.getByRole('button', { name: 'Una IA' }).tap();
+  const page = await open(PHONE, { path: '/#/acceso' });
+  await page.getByRole('button', { name: '+ Crear clave' }).tap();
   await page.getByLabel('Vibración').check();
   await shot(page, 'clave-nueva-phone');
-  await page.getByRole('button', { name: 'Crear clave' }).tap();
-  expect(await page.getByLabel('Dirección', { exact: true }).inputValue()).toBe(w.origin + '/mcp');
+  await page.getByRole('button', { name: 'Crear clave', exact: true }).tap();
+  expect(await page.getByLabel('Dirección MCP, para una IA', { exact: true }).inputValue()).toBe(w.origin + '/mcp');
+  expect(await page.getByLabel('Dirección de la API', { exact: true }).inputValue()).toBe(w.origin + '/api/v1');
   expect(await page.getByLabel('Clave', { exact: true }).inputValue()).toBe('cg_' + [...w.invitations.keys()][0]);
   await shot(page, 'clave-lista-phone');
   await page.getByRole('button', { name: 'Cerrar' }).tap();
-  await page.getByText('Vibración, hasta 20 % · Para un programa').waitFor();
+  await page.getByText('Vibración, hasta 20 % · Sin caducidad').waitFor();
 });
 
 it('gives everything without limits in one tap, and comes back to what was set by hand', async () => {
   w.seed();
-  const page = await open(PHONE, { path: '/#/gente' });
+  const page = await open(PHONE, { path: '/#/acceso' });
   await page.getByRole('button', { name: '+ Invitar' }).tap();
   await page.getByRole('button', { name: 'Enlace público' }).tap();
   await page.getByLabel('Sonido').check();

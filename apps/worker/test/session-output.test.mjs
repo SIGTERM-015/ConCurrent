@@ -73,3 +73,18 @@ it('one person leaving does not disconnect the others', async () => {
   a.close();
   await until(() => stops().length);
 });
+
+it('sends the first pulse of a hold through the broker when the control was in view', async () => {
+  const f = await w.linked();
+  w.provider.broker = 'up';
+  const s = await w.live(f);
+  await until(() => w.provider.brokers.size === 1);
+  s.send({ type: 'ready' });
+  await sleep(200);
+  expect(w.provider.calls).toEqual([]);
+  s.hold(30);
+  await until(() => outputs().length === 3);
+  s.lift();
+  expect(outputs().map((c) => c.via)).toEqual(['broker', 'broker', 'broker']);
+  s.close();
+});

@@ -3,7 +3,7 @@ title: Mini-games
 description: The two mini-games in the web app and how grants limit play.
 ---
 
-Two games are built into the web app (`Juegos`):
+Two games are built into the web app (**Juegos**, on the control screen):
 
 - **Ruleta rusa** (Russian roulette) — uses chance to decide the outcome of a round.
 - **Adivina la intensidad** (Guess the intensity) — asks the player to identify the intensity delivered in a round.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Device, Mode } from '../api/client';
+import type { ApiClient, Device, Mode } from '../api/client';
 import { clamp, levelForTravel, levelWord, ownerLevelForTravel } from '../control/gesture';
 import { PLAYING, type ControlSession, type ControlState, type Grip } from '../control/session';
 import { band, canUseBand, grows, heartPlayer, MAX_LIMIT, MIN_LIMIT, RULES, type BandState, type Rule } from '../control/heart';
@@ -7,11 +7,13 @@ import { draw, heightAt, levelForRing, MAX_TAP_MS, MIN_TAP_MS, player, RHYTHMS, 
 import { useHold } from '../control/useHold';
 import { clockTime, modeLabel, pad, rhythmLabel, ruleLabel, secondsText, touchLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
+import { Juegos, playable } from './Juegos';
 import { Juntos, troubleOf } from './Juntos';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
 import { onTheme } from '../ui/theme';
 
 type Props = {
+  api: ApiClient;
   session: ControlSession;
   state: ControlState;
   online: boolean | null;
@@ -20,7 +22,6 @@ type Props = {
   others: readonly ControlSession[];
   /** The devices to use from now on, the one that leads first. */
   onChoose: (ids: string[]) => void;
-  onLink: () => void;
   onCheck: () => void;
 };
 
@@ -28,10 +29,10 @@ const capName = (device: Device) => (device.ownerName ? `Tope de ${device.ownerN
 
 function linkLabel(state: ControlState, online: boolean | null) {
   if (state.link === 'ended') return 'Sin acceso';
-  if (state.link === 'lost') return 'Sin enlace';
+  if (state.link === 'lost') return 'Sin conexión';
   if (state.link === 'connecting') return 'Conectando';
   if (state.simulated) return 'Simulador';
-  return online === false ? 'Aparato apagado' : 'Enlazado';
+  return online === false ? 'Aparato apagado' : 'Conectado';
 }
 
 function statusLine(state: ControlState, device: Device) {
@@ -68,7 +69,7 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
   if (how.touch === 'ritmo') return ['Toca para empezar', 'Sigue solo hasta que toques otra vez.'];
   if (how.touch === 'corazon') {
     if (heart.link === 'connecting') return ['Buscando tu pulsera', ''];
-    if (heart.link === 'off') return ['Conecta tu pulsera', heart.problem ?? 'Activa antes en ella compartir el pulso.'];
+    if (heart.link === 'off') return ['Al ritmo de tu corazón', heart.problem ?? 'Con una pulsera que comparta el pulso, cada latido se siente.'];
     return ['Toca para empezar', `${pulseText(heart)} ${ruleText(how)}`];
   }
   if (how.touch === 'anillos') return ['Mantén un anillo', 'Más fuera, más fuerte.'];
@@ -102,10 +103,11 @@ function savedHow(cap: number): How {
   return { ...first, high, low: Math.min(first.low, high) };
 }
 
-export function Control({ session, state, online, devices, others, onChoose, onLink, onCheck }: Props) {
+export function Control({ api, session, state, online, devices, others, onChoose, onCheck }: Props) {
   const { device } = session;
   const [how, setHow] = useState(() => savedHow(device.cap));
   const [choosing, setChoosing] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [heart, setHeart] = useState(band.state);
   useEffect(() => band.subscribe(() => setHeart(band.state)), []);
   const tune = (change: Partial<How>) => {
@@ -164,16 +166,20 @@ export function Control({ session, state, online, devices, others, onChoose, onL
               </>
             )}
           </h1>
-          <button class="chip" onClick={onLink} aria-label={`Estado del enlace: ${linkLabel(state, online)}`}>
-            <i class="dot" />
-            <span>{linkLabel(state, online)}</span>
-            <Icon name="chevron" class="small" />
-          </button>
+          <p class="link">
+            <i class={'dot ' + (frozen || online === false ? 'bad' : state.link === 'up' && !state.simulated ? 'good' : '')} />
+            {linkLabel(state, online)}
+            {state.link === 'up' && state.ackAt !== null && (
+              <small>
+                {state.acknowledged} % a las {clockTime(state.ackAt)}
+              </small>
+            )}
+          </p>
         </div>
         {devices.length > 1 ? (
           <div class="devices">
             <label class="device">
-              <Icon name="band" class="small" />
+              <Icon name="Aparatos" class="small" />
               <span class="visually-hidden">Aparato</span>
               <select value={device.id} onChange={(e) => onChoose([e.currentTarget.value])} disabled={state.holding}>
                 {devices.map((d) => (
@@ -191,7 +197,7 @@ export function Control({ session, state, online, devices, others, onChoose, onL
         ) : (
           !device.owner && (
             <p class="device">
-              <Icon name="band" class="small" />
+              <Icon name="Aparatos" class="small" />
               {device.name}
             </p>
           )
@@ -222,6 +228,12 @@ export function Control({ session, state, online, devices, others, onChoose, onL
             </div>
             <div class="read-state">{status}</div>
           </div>
+          {playable(device) && !off && (
+            <button class="games" disabled={state.holding || frozen} onClick={() => setPlaying(true)}>
+              <Icon name="Juegos" />
+              Juegos
+            </button>
+          )}
           <p class="visually-hidden" role="status">
             {`${state.level} %, ${word}. ${state.mode ? modeLabel[state.mode] : 'Sin modo'}. ${status}.`}
           </p>
@@ -231,20 +243,14 @@ export function Control({ session, state, online, devices, others, onChoose, onL
             Última confirmación a las {clockTime(state.ackAt)} · {state.acknowledged} %
           </p>
         )}
-        <div class="ledger">
-          {!device.owner && (
-            <div>
-              <span>{capName(device)}</span>
-              <b>
-                {device.cap} % · {levelWord(device.cap, device.cap)}
-              </b>
-            </div>
-          )}
-          <div>
-            <span>{state.simulated ? 'Confirmado por el simulador' : 'Confirmado por el aparato'}</span>
-            <b>{state.ackAt === null ? 'Nada todavía' : `${state.acknowledged} % · ${clockTime(state.ackAt)}`}</b>
+        {!device.owner && (
+          <div class="ledger">
+            <span>{capName(device)}</span>
+            <b>
+              {device.cap} % · {levelWord(device.cap, device.cap)}
+            </b>
           </div>
-        </div>
+        )}
       </div>
       <div class="plate">
         <Print session={session} state={state} how={how} tune={tune} />
@@ -297,6 +303,7 @@ export function Control({ session, state, online, devices, others, onChoose, onL
           )
         )}
       </div>
+      {playing && playable(device) && <Juegos api={api} device={device} onClose={() => setPlaying(false)} />}
       {choosing && (
         <Juntos
           device={device}

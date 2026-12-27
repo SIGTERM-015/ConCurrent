@@ -95,6 +95,8 @@ export const LiveMessageSchema = z.discriminatedUnion('type', [
     mode: z.enum(['vibrate', 'sound', 'shock']).default('vibrate'),
   }),
   z.strictObject({ type: z.literal('release') }),
+  /** Someone has the control in view: keep the way to the device open. Sent again every 20 s, and has no answer. */
+  z.strictObject({ type: z.literal('ready') }),
   /** A fresh token for the same person, sent before the current one expires. */
   z.strictObject({ type: z.literal('auth'), token: z.string().min(1).max(16_384) }),
 ]);

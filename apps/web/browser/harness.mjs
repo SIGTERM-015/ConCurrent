@@ -33,7 +33,7 @@ afterEach(async () => {
 
 /** Stands in for Clerk's two hosted bundles: a session for `user`, with tokens as short as the server says. */
 const CLERK_JS = `window.Clerk = {
-  user: window.__user ? { id: window.__user } : null,
+  user: window.__user ? { id: window.__user, primaryEmailAddress: { emailAddress: window.__user + '@example.test' } } : null,
   get isSignedIn() { return !!this.user },
   session: window.__user ? { getToken: () => window.__token() } : null,
   async load(options) { if (!options?.ui?.ClerkUI) throw new Error('Clerk was not loaded with Ui components') },
@@ -62,7 +62,7 @@ export async function open(options = PHONE, { user = 'ada', path = '/', block = 
   return page;
 }
 export const shot = async (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
-export const linked = (page) => page.getByRole('button', { name: 'Estado del enlace: Enlazado' }).waitFor();
+export const linked = (page) => page.locator('.link', { hasText: 'Conectado' }).waitFor();
 export const until = (check, what = String(check)) => expect.poll(check, { timeout: 5000, message: what }).toBeTruthy();
 export const holds = () => w.messages.filter((m) => m.type === 'hold');
 export const last = () => w.messages.at(-1)?.type;

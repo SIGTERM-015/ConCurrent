@@ -44,7 +44,7 @@ function world(answer: (body: { m: string }) => object | null = () => ({ IsError
     server.requests.length = 0;
     return driver;
   }
-  return { ready, published, posts, urls, drop: () => sockets.at(-1)?.dispatchEvent(new Event('close')) };
+  return { server, ready, published, posts, urls, drop: () => sockets.at(-1)?.dispatchEvent(new Event('close')) };
 }
 afterEach(() => vi.useRealTimers());
 
@@ -111,4 +111,19 @@ it('leaves to HTTP what PiShock does not allow, because the broker would not say
   await (await w.ready('share:AB12')).send({ mode: 'shock', intensity: 5, durationMs: 1000 });
   expect(w.published).toEqual([]);
   expect(w.posts()).toHaveLength(1);
+});
+
+it('gets ready before the first command, and stays ready while it is asked to', async () => {
+  vi.useFakeTimers();
+  const w = world();
+  const driver = createDriver(account, 'shocker:1001', w.server);
+  driver.warm();
+  for (let s = 0; s < 120; s += 20) {
+    await vi.advanceTimersByTimeAsync(20_000);
+    driver.warm();
+  }
+  expect(await driver.send(vibrate(20))).toEqual({ ok: true });
+  expect(w.published).toHaveLength(1);
+  expect(w.posts()).toEqual([]);
+  expect(w.urls).toHaveLength(1);
 });

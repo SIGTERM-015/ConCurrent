@@ -3,6 +3,8 @@ import { invitationCode } from '@concurrent/core';
 
 export interface Auth {
   readonly kind: 'clerk' | 'guest' | 'demo';
+  /** What the person knows the account by. */
+  readonly name?: string | undefined;
   signedIn(): boolean;
   /** `fresh` skips any cached token. */
   token(fresh?: boolean): Promise<string | null>;

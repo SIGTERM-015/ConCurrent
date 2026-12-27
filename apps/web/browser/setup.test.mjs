@@ -64,7 +64,7 @@ it('resumes at the link when only the link failed, without making a second devic
   await page.getByText('No llego al servidor').waitFor();
   await page.context().unroute('**/link');
   await page.reload();
-  await page.getByText('Vincular Pulsera').waitFor();
+  await page.getByText('Conectar Pulsera').waitFor();
   await page.getByText('Tengo su identificador').click();
   await page.getByLabel('Identificador del aparato').fill('11111111-2222-4333-8444-555555555555');
   await page.getByRole('button', { name: 'Usar este' }).click();
@@ -72,12 +72,12 @@ it('resumes at the link when only the link failed, without making a second devic
   expect(w.devices).toHaveLength(1);
 });
 
-it('adds a second device from Conexiones with an account already saved', async () => {
+it('adds a second device from Aparatos with an account already saved', async () => {
   w.seed();
-  const page = await open(PHONE, { path: '/#/conexiones' });
-  await page.getByText('Cuentas guardadas').waitFor();
-  await shot(page, 'conexiones-phone');
-  await page.getByRole('button', { name: '+ Añadir' }).click();
+  const page = await open(PHONE, { path: '/#/aparatos' });
+  await page.getByText('Tus cuentas').waitFor();
+  await shot(page, 'aparatos-phone');
+  await page.getByRole('button', { name: 'Añadir un aparato' }).click();
   await page.getByLabel('Nombre del aparato').fill('Banda');
   await page.getByRole('button', { name: 'Seguir' }).click();
   await page.getByRole('button', { name: /^PiShock/ }).click();
@@ -113,8 +113,8 @@ it('does not delete an account that another device uses when its provider fails'
   w.providerError = 'PiShock did not answer';
   const page = await open();
   await linked(page);
-  await page.locator('.nav button', { hasText: 'Conexiones' }).tap();
-  await page.getByRole('button', { name: '+ Añadir' }).tap();
+  await page.locator('.nav button', { hasText: 'Aparatos' }).tap();
+  await page.getByRole('button', { name: 'Añadir un aparato' }).tap();
   await page.getByLabel('Nombre del aparato').fill('Banda');
   await page.getByRole('button', { name: 'Seguir' }).tap();
   await page.getByRole('button', { name: /^PiShock/ }).tap();

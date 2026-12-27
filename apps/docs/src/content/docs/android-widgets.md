@@ -17,7 +17,7 @@ See `docs/android.md` in the repository for installation, custom host builds, si
 
 There is no native iOS app. A button made with Apple's **Shortcuts** app does the same as the Android one, and also works from the Shortcuts widget, the Action button, Apple Watch and Siri.
 
-1. In ConCurrent, open your account and tap **Botón para el iPhone**. Choose the device, mode, level and time, or a button that only stops. You get an address such as `https://<host>/b/ck_...`, shown once.
+1. In ConCurrent on your iPhone, open your account and tap **Botón para el iPhone**. Choose the device, mode, level and time, or a button that only stops. You get an address such as `https://<host>/b/ck_...`, shown once.
 2. In Shortcuts, create a shortcut with the action **Get Contents of URL** and paste the address.
 3. Tap **Show More** and change the method from GET to **POST**. A GET does nothing, so that link previews never press the button.
 4. In the shortcut's details, tap **Add to Home Screen**.

@@ -53,6 +53,11 @@ export class Broker {
     return this.#ask({ Operation: 'PUBLISH', PublishCommands: [{ Target, Body }] });
   }
 
+  /** Keeps the connection from closing for lack of use. */
+  ping(): Promise<boolean> {
+    return this.#ask({ Operation: 'PING' });
+  }
+
   #ask(message: object, limitMs = ANSWER_MS): Promise<boolean> {
     if (!this.#open) return Promise.resolve(false);
     clearTimeout(this.#idle);

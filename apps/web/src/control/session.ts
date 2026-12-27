@@ -155,6 +155,11 @@ export class ControlSession {
     else this.lose();
   }
 
+  /** The control is in view, so a touch may come at any moment. */
+  warm() {
+    if (this._state.link === 'up') this.link?.send({ type: 'ready' });
+  }
+
   private onFrame(frame: LiveFrame) {
     clearTimeout(this.watchdog);
     if (this._state.holding) this.watch(STALE_MS);

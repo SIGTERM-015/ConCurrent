@@ -6,7 +6,7 @@ import { color } from '../ui/theme';
 type ClerkGlobal = {
   load(options: { ui: { ClerkUI: unknown }; localization: unknown }): Promise<void>;
   isSignedIn: boolean;
-  user: { id: string } | null | undefined;
+  user: { id: string; primaryEmailAddress?: { emailAddress: string } | null } | null | undefined;
   session: { getToken(options?: { skipCache?: boolean }): Promise<string | null> } | null | undefined;
   mountSignIn(el: HTMLDivElement, props: Record<string, unknown>): void;
   signOut(): Promise<void>;
@@ -72,6 +72,7 @@ export async function startClerk(publishableKey: string): Promise<Auth> {
 
   return {
     kind: 'clerk',
+    name: clerk.user?.primaryEmailAddress?.emailAddress,
     signedIn: () => started !== null,
     token: async (fresh = false) => (await clerk.session?.getToken({ skipCache: fresh })) ?? null,
     mountSignIn: (el) =>

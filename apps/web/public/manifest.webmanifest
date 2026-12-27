@@ -1,7 +1,7 @@
 {
   "name": "ConCurrent",
   "short_name": "ConCurrent",
-  "description": "Un mando compartido. Soltar es parar.",
+  "description": "Controla tu PiShock u OpenShock y compártelo con quien quieras.",
   "lang": "es",
   "start_url": "/",
   "scope": "/",
