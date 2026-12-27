@@ -48,10 +48,16 @@ it('makes the address of a button for an iPhone, and takes it back', async () =>
   await shot(page, 'iphone-boton-phone');
   expect(keys()).toEqual([{ name: 'iPhone · Electro 20 % · 1 s', shot: { mode: 'shock', intensity: 20, durationMs: 1000 } }]);
   expect(w.hits('POST', /commands$/)).toEqual([]);
-  await page.goto(w.origin + '/?boton');
-  await page.getByText('Botones y widgets creados').click();
-  await shot(page, 'iphone-botones-phone');
-  await page.getByRole('button', { name: 'Quitar iPhone · Electro 20 % · 1 s' }).click();
-  await page.getByText('Botones y widgets creados').waitFor({ state: 'detached' });
+  // Whoever has the device sees them in Access, whatever phone they are on, and those of other people too.
+  w.members.push({ spaceId: w.spaces[0].id, userId: 'vera', name: 'Vera', grants: {} });
+  w.keys.push({ ...w.keys[0], id: 'hers', userId: 'vera', name: 'Widget · hasta 12 %' });
+  const android = await open(PHONE);
+  await android.getByRole('button', { name: 'Acceso' }).click();
+  await android.getByText('De Vera', { exact: true }).scrollIntoViewIfNeeded();
+  await shot(android, 'botones-phone');
+  await android.getByRole('button', { name: 'Quitar iPhone · Electro 20 % · 1 s' }).click();
+  await android.getByText('iPhone · Electro 20 % · 1 s').waitFor({ state: 'detached' });
+  await android.getByRole('button', { name: 'Quitar Widget · hasta 12 %' }).click();
+  await android.getByRole('heading', { name: 'Botones y widgets' }).waitFor({ state: 'detached' });
   expect(w.keys).toEqual([]);
 });

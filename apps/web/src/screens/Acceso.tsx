@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
 import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
+import { Botones } from './Botones';
 import { Integraciones } from './Integraciones';
 import { toLocal, toUtc, type Window } from '../ui/zone';
 
@@ -110,6 +111,11 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
   };
   const turnLink = (link: InvitationView, on: boolean) => turn(link.grant, on, (grant) => api.updateInvitation(device.spaceId, link.id, grant));
 
+  /** Nobody when it is their own. */
+  const whose = (userId: string) => {
+    const person = people?.find((m) => m.userId === userId);
+    return person && nameOf(person);
+  };
   const keys = links.filter((link) => link.kind === 'key');
   const shared = links.filter((link) => link.kind !== 'key');
 
@@ -180,6 +186,7 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
           </>
         )}
         <Integraciones key={device.id} api={api} device={device} />
+        <Botones key={`keys/${device.id}`} api={api} device={device} whose={whose} />
         {people && (
           <>
             <div class="between section-head">
