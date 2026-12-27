@@ -37,13 +37,14 @@ export const noticeOn = (device: Device) => !!saved()[device.id]?.push;
 export const noticeUndecided = (device: Device) => inApp() && saved()[device.id] !== null && !noticeOn(device);
 
 const base64url = (key: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(key))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-async function subscribe(api: ApiClient, page: ServiceWorkerRegistration) {
+/** The one subscription of this browser. The owner's notification and the messages of others share it. */
+export async function subscribe(api: ApiClient, page: ServiceWorkerRegistration) {
   const applicationServerKey = await api.pushKey();
   const old = await page.pushManager.getSubscription();
   const theirs = old?.options.applicationServerKey;
-  if (old && theirs && base64url(theirs) === applicationServerKey) return old.endpoint;
+  if (old && theirs && base64url(theirs) === applicationServerKey) return old;
   await old?.unsubscribe();
-  return (await page.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })).endpoint;
+  return page.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
 }
 
 /** False when the phone does not let the app show notifications. */
@@ -53,7 +54,7 @@ export async function startNotice(api: ApiClient, device: Device): Promise<boole
     return false;
   }
   const page = await navigator.serviceWorker.ready;
-  const push = await subscribe(api, page);
+  const push = (await subscribe(api, page)).endpoint;
   const before = saved()[device.id];
   const { id, secret } = await api.createKey(device.id, { name: t('Notificación de Android', 'Android notification'), notice: { push } });
   // The app takes this one for itself, and shows its own.

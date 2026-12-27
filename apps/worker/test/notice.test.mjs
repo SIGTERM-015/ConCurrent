@@ -63,7 +63,7 @@ it('tells every phone of a change but the one that made it, with a push signed b
   expect(paths()).toEqual(['a', 'b']);
   const { publicKey } = await json('/push-key');
   for (const { authorization, body } of provider.pushes) {
-    expect(body).toBe('');
+    expect(body.length).toBe(0);
     const [, unsigned, signature, key] = /^vapid t=(.+)\.([\w-]+), k=([\w-]+)$/.exec(authorization);
     expect(key).toBe(publicKey);
     const raw = Buffer.from(key, 'base64url');

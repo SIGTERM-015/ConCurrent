@@ -11,7 +11,7 @@ it('shows real grants and saves only what was changed', async () => {
   await page.getByText('Vibración y sonido, hasta 55 %').waitFor();
   await page.getByText('Sin permiso para este aparato').waitFor();
   await page.getByRole('button', { name: /^Vera/ }).waitFor();
-  expect(await page.locator('.side .row strong').allInnerTexts()).toEqual(['Vera', 'Leo']);
+  expect(await page.locator('.side .row .opens strong').allInnerTexts()).toEqual(['Vera', 'Leo']);
   await shot(page, 'gente-phone');
   await page.getByRole('button', { name: /^Vera/ }).tap();
   expect(await page.getByRole('button', { name: 'Guardar' }).isDisabled()).toBe(true);

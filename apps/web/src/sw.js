@@ -31,13 +31,14 @@ self.addEventListener('fetch', (e) => {
   }
 });
 
-// Something changed on a device that is worn. In the Android app this never shows: the app takes it as a sign to read
-// the device and draw its own notification.
+// A message says that somebody put their device on. Without one, something changed on a device that this person wears:
+// in the Android app that never shows, the app takes it as a sign to read the device and draw its own notification.
 self.addEventListener('push', (e) => {
   const spanish = navigator.language.startsWith('es');
-  e.waitUntil(self.registration.showNotification('ConCurrent', { tag: 'worn-changed', silent: true, body: spanish ? 'Tu aparato ha cambiado.' : 'Your device has changed.' }));
+  const { title, ...rest } = e.data?.json() ?? { title: 'ConCurrent', tag: 'worn-changed', silent: true, body: spanish ? 'Tu aparato ha cambiado.' : 'Your device has changed.' };
+  e.waitUntil(self.registration.showNotification(title, { icon: '/icon-192.png', ...rest }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.openWindow('/'));
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then(([open]) => (open ? open.focus() : self.clients.openWindow('/'))));
 });

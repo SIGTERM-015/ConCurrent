@@ -30,6 +30,7 @@ import {
   type ConnectionView,
   type DeviceKeyCreated,
   type DeviceKeyInput,
+  type PushSubscriptionInput,
   type DeviceKeyView,
   type DeviceLink,
   type DeviceMemberView,
@@ -125,6 +126,10 @@ export interface ApiClient {
   revokeKey(deviceId: string, keyId: string): Promise<void>;
   /** What a browser needs to take pushes from this server. */
   pushKey(): Promise<string>;
+  takePushes(input: PushSubscriptionInput): Promise<void>;
+  dropPushes(endpoint: string): Promise<void>;
+  /** Whether someone is told when the owner puts the device on. */
+  setTold(deviceId: string, userId: string, told: boolean): Promise<void>;
   /** Goes over plain HTTP so it works when the live socket does not. */
   stop(deviceId: string): Promise<StateFrame>;
   live(deviceId: string, handlers: LiveHandlers): LiveLink;
@@ -292,6 +297,15 @@ export class HttpClient implements ApiClient {
   }
   async pushKey() {
     return (await this.read(PushKeyViewSchema, 'GET', '/push-key')).publicKey;
+  }
+  async takePushes(input: PushSubscriptionInput) {
+    await this.request('PUT', '/push', input);
+  }
+  async dropPushes(endpoint: string) {
+    await this.request('DELETE', '/push', { endpoint });
+  }
+  async setTold(deviceId: string, userId: string, told: boolean) {
+    await this.request(told ? 'PUT' : 'DELETE', `/devices/${enc(deviceId)}/told/${enc(userId)}`);
   }
   createKey(deviceId: string, input: DeviceKeyInput) {
     const body = DeviceKeyInputSchema.parse(input);

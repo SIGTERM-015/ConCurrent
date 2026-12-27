@@ -66,6 +66,7 @@ function setup({ owner = false } = {}) {
     ownerName: 'Inés',
     linked: true,
     worn: true,
+    told: false,
     paused: false,
     pausedUntil: null,
     online: null,
