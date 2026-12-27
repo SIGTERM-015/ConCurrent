@@ -107,7 +107,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 				body: body && JSON.stringify(body),
 			});
 		const shot = { mode: 'shock', intensity: 20, durationMs: 1000 };
-		assert.equal((await call('POST', '/commands', { ...shot, intensity: 21 })).status, 403);
+		assert.equal((await call('POST', '/commands', { ...shot, durationMs: 1100 })).status, 403);
 		assert.equal((await call('GET', '')).status, 403);
 		assert.equal(world.sent().at(-1), 'stop');
 		assert.equal((await call('POST', '/commands', shot)).status, 200);

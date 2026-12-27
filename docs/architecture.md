@@ -21,7 +21,7 @@ Invitation modes default to off. The Worker checks grants before every command a
 
 ## Device sessions and pulses
 
-Each device has a Durable Object (`DeviceSession`) that is the single path to that device across the web app, REST API, MCP server, and inbound webhooks. One actor drives a device at a time (the owner can take over; others receive `device_busy`). Explicit stop always wins: it overtakes queued work, ends output for every actor, and does not queue behind pending sends.
+Each device has a Durable Object (`DeviceSession`) that is the single path to that device across the web app, REST API, MCP server, and inbound webhooks. One actor drives a device at a time (the owner can take over; others receive `busy`, and see it in the state before they try). Explicit stop always wins: it overtakes queued work, ends output for every actor, and does not queue behind pending sends.
 
 Unlinked devices use a built-in simulator. Linked devices send commands to the configured PiShock or OpenShock provider API as a chain of short pulses:
 

@@ -29,7 +29,7 @@ it('says that a stop was not confirmed, also over a sheet, until one is', async 
   const page = await open();
   await linked(page);
   w.stopRefused = 'PiShock did not answer';
-  w.push({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 20, lastAckAt: Date.now(), stopUnconfirmed: true });
+  w.push({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 20, lastAckAt: Date.now(), stopUnconfirmed: true, busy: false });
   const again = page.getByRole('button', { name: 'Parar otra vez' });
   await again.tap();
   await page.getByText('PiShock no responde.').waitFor();

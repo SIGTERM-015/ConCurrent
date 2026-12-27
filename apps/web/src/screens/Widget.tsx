@@ -18,10 +18,10 @@ export function widgetRequest(search: string): WidgetRequest | null {
 }
 
 /** The way back into the app, with the key on board. Only our own app can take it. */
-export function returnIntent({ widget, state }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated) {
-  const extras = { widget, state, server, device: device.id, name: device.name, key: key.secret, ...(key.shot && { mode: key.shot.mode }) };
+export function returnIntent({ widget, state }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated, start: number) {
+  const extras = { widget, state, server, device: device.id, name: device.name, key: key.secret, ...(key.shot && { mode: key.shot.mode, modes: [key.shot.mode, ...(key.shot.otherModes ?? [])].join() }) };
   const text = Object.entries(extras).map(([name, value]) => `S.${name}=${encodeURIComponent(value)};`);
-  const numbers = key.shot ? `i.intensity=${key.shot.intensity};i.durationMs=${key.shot.durationMs};` : '';
+  const numbers = key.shot ? `i.intensity=${start};i.max=${key.shot.intensity};i.durationMs=${key.shot.durationMs};` : '';
   return `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;${text.join('')}${numbers}end`;
 }
 
@@ -64,14 +64,16 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   };
   useEffect(() => void load(), [api]);
 
+  /** On a widget the mode and the level can be changed later, so its key goes up to what this person may send. */
+  const widgetShot = (shot: DeviceKeyShot): DeviceKeyShot => ({ ...shot, intensity: device!.cap, otherModes: modesOf(device!).filter((m) => m !== shot.mode) });
   const create = async (shot: DeviceKeyShot | null) => {
     setBusy(true);
     setError('');
     try {
-      const what = shot ? `${modeLabel[shot.mode]} ${shot.intensity} % · ${secondsText(shot.durationMs)}` : 'Parar';
-      const key = await api.createKey(device!.id, { name: `${request ? 'Widget' : 'iPhone'} · ${what}`, shot });
+      const what = request ? `hasta ${device!.cap} %` : shot ? `${modeLabel[shot.mode]} ${shot.intensity} % · ${secondsText(shot.durationMs)}` : 'Parar';
+      const key = await api.createKey(device!.id, { name: `${request ? 'Widget' : 'iPhone'} · ${what}`, shot: request && shot ? widgetShot(shot) : shot });
       if (request) {
-        const href = returnIntent(request, location.origin, device!, key);
+        const href = returnIntent(request, location.origin, device!, key, level);
         setBack(href);
         location.href = href;
       } else setAddress(`${location.origin}/b/${key.secret}`);
@@ -97,7 +99,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   return (
     <main id="main" class={'widget' + (mode === 'shock' ? ' electro' : '')}>
       <h1>
-        ¿Qué manda <i>el botón?</i>
+        {request ? <>Tu <i>widget</i></> : <>¿Qué manda <i>el botón?</i></>}
       </h1>
       {device && devices!.length > 1 ? (
         <label class="device">
@@ -158,7 +160,10 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
           {request ? 'Poner en el widget' : 'Crear el botón'}
         </button>
       )}
-      {device && (
+      {device && request && (
+        <p class="sub">{mode ? 'El modo y el nivel se cambian luego en el propio widget.' : 'No tienes permiso para enviar nada a este aparato.'}</p>
+      )}
+      {device && !request && (
         <button class="quiet" disabled={busy} onClick={() => create(null)}>
           Solo el botón de parar
         </button>

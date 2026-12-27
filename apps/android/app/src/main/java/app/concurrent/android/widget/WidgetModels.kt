@@ -5,9 +5,6 @@ import android.content.Context
 import android.content.Intent
 import app.concurrent.android.R
 import app.concurrent.android.data.WidgetShot
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 data class WidgetReturnPayload(
     val appWidgetId: Int,
@@ -32,12 +29,13 @@ data class WidgetDisplayState(
     val configured: Boolean,
     val deviceName: String,
     val statusLine: String,
-    val updatedAtMillis: Long?,
     val shot: WidgetShot?,
     val feedbackKind: WidgetFeedbackKind = WidgetFeedbackKind.NONE,
     val feedbackText: String? = null,
-    val busyStop: Boolean = false,
-    val busySend: Boolean = false,
+    /** What was tapped is on its way. */
+    val waiting: Boolean = false,
+    /** A long shot is playing, so the button stops it. */
+    val running: Boolean = false,
 )
 
 object WidgetFormatting {
@@ -49,12 +47,6 @@ object WidgetFormatting {
 
     fun shotLabel(context: Context, shot: WidgetShot): String =
         shot.formatLabel(modeLabel(context, shot.mode))
-
-    fun formatUpdatedAt(context: Context, millis: Long?): String {
-        if (millis == null || millis <= 0L) return context.getString(R.string.state_never_updated)
-        val formatted = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(millis))
-        return context.getString(R.string.state_updated_at, formatted)
-    }
 
     fun formatRefusal(context: Context, errorCode: String): String = when (errorCode) {
         "mode_denied" -> context.getString(R.string.refused_mode_denied)
@@ -97,7 +89,8 @@ object WidgetFormatting {
             val mode = intent.getStringExtra("mode")?.trim()
             val intensity = if (hasIntensity) intent.getIntExtra("intensity", -1) else null
             val durationMs = if (hasDuration) intent.getIntExtra("durationMs", -1) else null
-            WidgetShot.validated(mode, intensity, durationMs) ?: return null
+            val max = if (intent.hasExtra("max")) intent.getIntExtra("max", -1) else null
+            WidgetShot.validated(mode, intensity, durationMs, max, intent.getStringExtra("modes")) ?: return null
         } else {
             null
         }

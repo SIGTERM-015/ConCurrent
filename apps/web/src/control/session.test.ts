@@ -18,6 +18,7 @@ const quiet: StateFrame = {
   acknowledgedLevel: 0,
   lastAckAt: null,
   stopUnconfirmed: false,
+  busy: false,
 };
 const grant: Grant = {
   view: true,
@@ -203,11 +204,15 @@ describe('when the Worker ends a hold', () => {
     session.press(1);
     links[0]!.onFrame({ type: 'error', error: 'busy' });
     links[0]!.onFrame({ type: 'error', error: 'release_required' });
-    expect(session.state).toMatchObject({ holding: false, notice: 'Otra persona lo está usando ahora mismo.' });
+    expect(session.state).toMatchObject({ holding: false, busy: true });
     vi.advanceTimersByTime(1000);
     expect(levels(sent)).toEqual([20, 'release']);
+    // Not while the other person goes on.
+    expect(session.press(1)).toBe(session.device.owner);
+    session.release();
+    links[0]!.onFrame(quiet);
+    expect(session.state.busy).toBe(false);
     expect(session.press(1)).toBe(true);
-    expect(session.state.notice).toBe(null);
   });
 
   it('needs a new touch after a server failure or a relink', () => {

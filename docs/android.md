@@ -18,24 +18,26 @@ The app is tied to a single server host chosen at build time (`concurrentHost`, 
 
 ## Home-screen widget
 
-Add the widget from the Android launcher's widget picker (**ConCurrent**). You can add several widgets for the same or different devices, each with its own fixed shot.
+Add the widget from the Android launcher's widget picker (**ConCurrent**). You can add several widgets for the same or different devices, each with its own mode, level and time.
 
 1. Dropping the widget on the home screen opens `https://<host>/?widget=<appWidgetId>&state=<nonce>` in the app's browser session (where you are already signed in).
-2. Pick the device and optional fixed one-shot (`mode`, `intensity`, `durationMs`). The page creates a revocable per-device key (`POST /api/v1/devices/:id/keys`) and returns via `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;...;end`.
+2. Pick the device, the mode, the level it starts at and the time. The page creates a revocable per-device key (`POST /api/v1/devices/:id/keys`) and returns via `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;...;end`.
 3. The app checks that `S.server` matches the built-in host and `S.state` matches the pending configuration nonce for `S.widget`, encrypts the key with an AES-256-GCM key in Android Keystore (excluded from cloud and device backups), and updates the widget.
 4. Long-press a widget to reconfigure it at any time.
 
 ### What the widget does
 
-- Shows the device name, the last known state (`En reposo`, `En marcha · 20 %`, `Sin conexión`), and the timestamp of the last refresh (`Actualizado HH:mm`). Tapping the timestamp refreshes the state; Android also refreshes periodically via WorkManager (every 15 minutes, the platform minimum).
-- **Parar** sends `POST /api/v1/devices/:id/stop` directly from the widget, retries transient failures, and shows `Parado` or `No confirmado`.
-- If a fixed shot was configured, a second button labelled with the shot (for example `Electro 30 % · 1 s`, tinted `#a84423` for shock and `#421d37` otherwise) sends that exact one-shot on a single tap and shows `Enviado` or the refusal reason. A send is **never retried or queued**: one tap is at most one HTTP request, and a tap made offline fails immediately.
+- Shows the device name and the last known state (`En reposo`, `En marcha · 20 %`, `Ocupado`, `Sin conexión`). Tapping the state refreshes it; Android also refreshes it after a send and every 15 minutes, the platform minimum.
+- The modes this person may use are on the widget, and **−** and **+** move the level in steps of 5, up to their cap. Every mode begins at the level chosen when the widget was set up. None of this sends anything. A low widget hides the modes.
+- The big button says what it sends (for example `Electro 30 % · 1 s`) and sends it on a single tap and shows `Enviado` or the refusal reason. A send is **never retried or queued**: one tap is at most one HTTP request, and a tap made offline fails immediately.
+- During a shot of 3 seconds or more the big button becomes **Parar**. It sends `POST /api/v1/devices/:id/stop`, retries transient failures, and shows `Parado` or `No confirmado`.
 - Each button opens an activity that shows nothing (`WidgetTapActivity`), sends the request and closes within 1.5 seconds, even when the answer takes longer. It is not a broadcast because some phones do not let a broadcast start an app that is not running, and then a tap does nothing.
-- A widget whose saved key cannot be read opens its configuration on the next tap.
+- A widget made before the level could be changed keeps sending its one shot. Set it up again to get the rest.
+- A widget whose saved key cannot be read, or one that only stopped, opens its configuration on the next tap.
 - Tapping the rest of the widget opens ConCurrent.
 - The widget is light or dark as the phone is. The theme chosen inside ConCurrent, in **Tu cuenta**, is only for the app.
 
-Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` for that exact shot. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
+Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` inside that shot: one of its modes, and no stronger or longer. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
 
 ## Build with your own server host
 

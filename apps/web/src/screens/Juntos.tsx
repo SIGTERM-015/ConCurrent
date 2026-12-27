@@ -10,6 +10,7 @@ export function troubleOf({ state, device, modes }: ControlSession, online: bool
   if (device.grant.paused) return 'en pausa.';
   if (mode && !modes.includes(mode)) return `no puedes usar ${modeLabel[mode]}.`;
   if (online === false && !state.simulated) return 'está apagado.';
+  if (state.busy && !device.owner) return 'ocupado.';
   return state.notice;
 }
 

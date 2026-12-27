@@ -90,6 +90,7 @@ main { padding-bottom: calc(var(--nav-h) + env(safe-area-inset-bottom)); }
 .link small { grid-column: 2; display: none; color: var(--muted); font-size: 12px; }
 .dot { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--muted); }
 .dot.good { border-color: var(--good); background: var(--good); }
+.dot.busy { border-color: var(--accent); background: var(--accent); }
 .dot.bad { border-color: var(--bad); background: var(--bad); }
 .name { font-size: clamp(32px, 10vw, 44px); line-height: 1.2; letter-spacing: -0.05em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 0.1em; }
 p.device { margin: 0; }
@@ -148,7 +149,8 @@ p.device { margin: 0; }
 /* Ways to touch, and their numbers */
 .touches, .rhythms { display: flex; width: min(100%, 390px); }
 .touches { border-block: 1px solid var(--hair); margin-top: 6px; }
-.touches button, .rhythms button { flex: 1; position: relative; color: var(--muted); font: 17px/1 var(--serif); letter-spacing: -0.03em; min-height: 46px; }
+/* Each one takes what its name needs, and the space left is shared, so the gaps are equal. */
+.touches button, .rhythms button { flex: auto; position: relative; color: var(--muted); font: 17px/1 var(--serif); letter-spacing: -0.03em; min-height: 46px; }
 .touches button { display: grid; justify-items: center; align-content: center; gap: 5px; padding: 7px 0 9px; font-size: 14px; }
 .touches svg { width: 22px; height: 22px; }
 .touches button:disabled { opacity: 0.45; }

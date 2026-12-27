@@ -345,3 +345,18 @@ it('sends the shot of a key, or stops, with one POST to its address and nothing 
   expect(await press(send.secret)).toEqual([401, { error: 'unauthorized' }]);
   expect((await press('ck_' + 'x'.repeat(43)))[0]).toBe(401);
 });
+
+it('a widget key sends any of its modes, up to its level, and only what its creator may send', async () => {
+  const f = await fixture();
+  await json(f.space + '/members', owner, 'POST', { userId: 'member' }, 201);
+  await json(f.device + '/grants/member', owner, 'PUT', { ...grant, sound: true });
+  const shot = { mode: 'vibrate', intensity: 25, durationMs: 1000 };
+  await json(f.device + '/keys', member, 'POST', { name: 'Widget', shot: { ...shot, otherModes: ['shock'] } }, 403);
+  const key = await json(f.device + '/keys', member, 'POST', { name: 'Widget', shot: { ...shot, otherModes: ['sound'] } }, 201);
+  const send = (change, status) => json(f.device + '/commands', key.secret, 'POST', { ...shot, ...change }, status);
+  expect(await send({ mode: 'sound', intensity: 10 })).toMatchObject({ mode: 'sound', requestedLevel: 10, busy: false });
+  expect(await send({ mode: 'shock' }, 403)).toEqual({ error: 'shot_mismatch' });
+  expect(await send({ intensity: 26 }, 403)).toEqual({ error: 'shot_mismatch' });
+  await json(f.device + '/grants/member', owner, 'PUT', grant);
+  expect(await send({ mode: 'sound' }, 403)).toEqual({ error: 'mode_denied' });
+});

@@ -105,6 +105,10 @@ class WidgetConfigAndRoutingTest {
         assertTrue(file.exists())
         assertFalse(file.readText().contains(validSecret))
 
+        val changed = WidgetShot("shock", 45, 1000, maxIntensity = 80, modes = listOf("shock", "sound"), start = 20)
+        store.changeShot(11) { changed }
+        assertEquals(changed, store.getForWidget(11)?.shot)
+        store.changeShot(11) { shotA }
         assertEquals(shotA, store.getForWidget(11)?.shot)
         assertEquals(shotB, store.getForWidget(12)?.shot)
         assertNull(store.getForWidget(13)?.shot)
@@ -141,6 +145,8 @@ class WidgetConfigAndRoutingTest {
             putExtra("key", validSecret)
             putExtra("mode", "shock")
             putExtra("intensity", 30)
+            putExtra("max", 80)
+            putExtra("modes", "shock,vibrate")
             putExtra("durationMs", 1000)
         }
         assertFalse(store.wasAnswered(42, nonce))
@@ -152,7 +158,7 @@ class WidgetConfigAndRoutingTest {
         assertNotNull(saved)
         assertEquals("dev-42", saved!!.deviceId)
         assertEquals("Collar", saved.deviceName)
-        assertEquals(WidgetShot("shock", 30, 1000), saved.shot)
+        assertEquals(WidgetShot("shock", 30, 1000, maxIntensity = 80, modes = listOf("shock", "vibrate")), saved.shot)
 
         // Replaying the same nonce is ignored.
         val replay = Intent(validReturn).apply { putExtra("name", "Replay") }

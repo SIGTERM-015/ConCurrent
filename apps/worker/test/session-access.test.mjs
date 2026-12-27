@@ -48,14 +48,20 @@ it('tells a second person the device is busy, and lets the owner take over', asy
   await until(() => outputs().length);
   b.hold(9);
   await until(() => b.errors().includes('busy'));
+  // Everyone else sees it, and nobody sees themselves as somebody else.
+  await until(() => b.last().busy && o.last().busy);
+  expect(a.last().busy).toBe(false);
   o.hold(70);
   await until(() => outputs().some((c) => c.intensity === 70));
+  await until(() => a.last().busy && !o.last().busy);
   const taken = Date.now();
   await sleep(1200);
   expect(after(taken).every((c) => c.intensity === 70)).toBe(true);
   a.lift();
   await sleep(1200);
   expect(after(taken).length).toBeGreaterThan(1);
+  o.lift();
+  await until(() => !a.last().busy && !b.last().busy);
   for (const s of [a, b, o]) s.close();
 });
 

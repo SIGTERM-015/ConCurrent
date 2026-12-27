@@ -33,6 +33,7 @@ const state = {
   acknowledgedLevel: 0,
   lastAckAt: 5,
   stopUnconfirmed: false,
+  busy: false,
 };
 
 /** Answers in order and records what was asked. */

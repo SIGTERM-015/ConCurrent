@@ -53,7 +53,7 @@ function canStop(grant: Grant, owner: boolean): boolean {
 function canCreateShot(grant: Grant, owner: boolean, shot: DeviceKeyShot): string | null {
   if (owner) return null;
   if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) return 'expired';
-  if (!grant[shot.mode] || grant.maxIntensity === 0) return 'mode_denied';
+  if (![shot.mode, ...(shot.otherModes ?? [])].every((mode) => grant[mode]) || grant.maxIntensity === 0) return 'mode_denied';
   if (shot.intensity > grant.maxIntensity) return 'intensity_exceeded';
   if (shot.durationMs > longestMs(grant)) return 'duration_exceeded';
   return null;
@@ -76,11 +76,11 @@ export function allowedForDeviceKey(
   return false;
 }
 
-/** Checks that a command sent with a per-device key matches the key's fixed shot (same mode, not above intensity/duration). */
+/** Checks that a command sent with a per-device key fits the key's shot (one of its modes, not above intensity/duration). */
 export function commandMatchesShot(shot: DeviceKeyShot | null, command: Command): boolean {
   if (!shot || command.mode === 'stop') return false;
   return (
-    command.mode === shot.mode &&
+    (command.mode === shot.mode || !!shot.otherModes?.includes(command.mode)) &&
     command.intensity >= 1 &&
     command.intensity <= shot.intensity &&
     command.durationMs <= shot.durationMs

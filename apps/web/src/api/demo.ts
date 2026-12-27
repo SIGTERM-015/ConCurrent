@@ -50,6 +50,7 @@ const quiet = (): StateFrame => ({
   acknowledgedLevel: 0,
   lastAckAt: null,
   stopUnconfirmed: false,
+  busy: false,
 });
 const id = () => crypto.randomUUID();
 
