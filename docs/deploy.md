@@ -25,11 +25,7 @@ A **Clerk development instance** (`pk_test_...`) is enough for a first try on `*
 In the Clerk Dashboard:
 
 1. Create an application (or open an existing one).
-2. Under **User & Authentication**, enable the sign-in methods you want to offer:
-   - **Discord** (SSO / OAuth)
-   - **Google** (SSO / OAuth)
-   - **Email address with password**
-   - **Passkeys**
+2. Under **User & Authentication**, enable whichever sign-in methods you want to offer on your instance (for example **Discord**, **Email address**, **Google** or **Passkeys**). Our own servers offer Discord and email.
 3. Copy the **Publishable Key** (`pk_test_...` for development, or `pk_live_...` once you move to a production instance on your own domain).
 
 You only configure `CLERK_PUBLISHABLE_KEY` on the Worker. The Worker derives the Clerk issuer and JWKS URL (`https://<host>/.well-known/jwks.json`) from that key and serves it to the web app from `GET /config` at runtime.
@@ -57,14 +53,14 @@ cf d1 migrations apply <DATABASE_UUID> --dir migrations
 
 ConCurrent needs two cryptographic secrets and your Clerk publishable key:
 
-- `GUEST_TOKEN_SECRET` — at least 32 random bytes, used to derive webhook signing secrets.
-- `CREDENTIALS_KEY` — standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials and device links in D1.
-- `CLERK_PUBLISHABLE_KEY` — the `pk_test_...` or `pk_live_...` key from Clerk.
+- `GUEST_TOKEN_SECRET`: at least 32 random bytes, used to derive webhook signing secrets.
+- `CREDENTIALS_KEY`: standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials, device links and the Web Push signing key in D1.
+- `CLERK_PUBLISHABLE_KEY`: the `pk_test_...` or `pk_live_...` key from Clerk.
 
 Optional text settings (environment variables when building):
 
-- `CONTACT` — an email address where people can reach you. With it, the app has a privacy page at `/privacy` and terms at `/terms`, and links to them. Read `apps/web/src/screens/Legal.tsx` first: they describe this code and have to be true of your server too.
-- `ANDROID_CERT_SHA256` — comma-separated SHA-256 certificate fingerprints for `app.concurrent.android`. When set, the Worker serves `GET /.well-known/assetlinks.json` for full-screen Trusted Web Activity verification and `/g/...` App Links. When unset, that path returns `404`. See [Android app and widget](android.md).
+- `CONTACT`: an email address where people can reach you. With it, the app has a privacy page at `/privacy` and terms at `/terms`, and links to them. Read `apps/web/src/screens/Legal.tsx` first: they describe this code and have to be true of your server too.
+- `ANDROID_CERT_SHA256`: comma-separated SHA-256 certificate fingerprints for both `app.concurrent.android` and `app.concurrent.android.nightly`. When set, the Worker serves `GET /.well-known/assetlinks.json` for full-screen Trusted Web Activity verification and `/g/...` App Links. When unset, that path returns `404`. See [Android app and widget](android.md).
 
 Generate the two random secrets:
 
@@ -182,7 +178,8 @@ To run locally against Miniflare without a Cloudflare account:
 ```sh
 pnpm install
 pnpm setup:local
+pnpm --filter @concurrent/web build
 pnpm dev
 ```
 
-`pnpm setup:local` is idempotent: it generates random local values for `GUEST_TOKEN_SECRET` and `CREDENTIALS_KEY` in `apps/worker/.dev.vars` (preserving any values already set) and applies all D1 migrations in `apps/worker/migrations/` to the local database that `cf dev` uses.
+`pnpm setup:local` is idempotent: it generates random local values for `GUEST_TOKEN_SECRET` and `CREDENTIALS_KEY` in `apps/worker/.dev.vars` (preserving any values already set) and applies all D1 migrations in `apps/worker/migrations/` to the local database that `cf dev` uses. Building `@concurrent/web` first gives `cf dev` the static web assets to serve at `/`.

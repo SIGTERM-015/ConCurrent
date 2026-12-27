@@ -13,13 +13,13 @@ pnpm build
 pnpm test:browser
 ```
 
-For local development with a seeded D1 database and `.dev.vars`, run `pnpm setup:local` before `pnpm dev` (see [Quick start](../quick-start/)).
+For local development with a seeded D1 database and `.dev.vars`, run `pnpm setup:local` and `pnpm --filter @concurrent/web build` before `pnpm dev` (see [Quick start](../quick-start/)).
 
-The test suite covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider/Clerk harness in `e2e/`, and this docs site (build plus internal link check). `pnpm test:browser` needs Chromium (`pnpm --filter @concurrent/e2e exec playwright install chromium`). It drives the web app on its own, and then the built Worker and web app together with fake providers: sign in, link, hold, stop and invite. The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing.
+The test suite (`pnpm test`) covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider and Clerk harness in `e2e/`, and this docs site (build plus internal link check). `pnpm test:browser` needs Chromium (`pnpm --filter @concurrent/e2e exec playwright install chromium`). It drives the web app on its own (including accessibility checks), and then the built Worker and web app together with fake providers: sign in, link, hold, stop and invite. The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing. When `apps/android` changes, CI also runs Gradle lint, unit tests, APK builds and Android emulator instrumented tests.
 
 ## Edit the docs
 
-Edit `docs/deploy.md`, `docs/architecture.md`, `docs/api.md`, and `docs/releases.md` in the root `docs/` directory. The docs build (`apps/docs/scripts/sync-docs.mjs`) copies them into the site and extracts the grant table for the concepts page. Edit other pages under `apps/docs/src/content/docs/`.
+Edit `docs/deploy.md`, `docs/architecture.md`, `docs/api.md` and `docs/releases.md` in the root `docs/` directory. The docs build (`apps/docs/scripts/sync-docs.mjs`) copies them into the site and extracts the grant table for the concepts page. Edit `docs/android.md` in `docs/` for Android build and signing details, and other site pages under `apps/docs/src/content/docs/`.
 
 ## Prepare a pull request
 
@@ -27,4 +27,4 @@ Use a Conventional Commit subject for each commit and the PR title, for example 
 
 ## From merge to release
 
-Target `main` for normal changes. Maintainers squash merge PRs, so the PR title becomes the commit subject used in release notes. The nightly workflow checks for changes to anything that ships (`apps/worker`, `apps/web`, `packages/*`, root workspace manifests—excluding tests and Markdown) and a passing `ci-ok`. A maintainer can promote the latest nightly commit to stable. The workflow creates the tags and stamps the version into the Worker. See [releases and channels](../releases/) for stable fixes and release procedures.
+Target `main` for normal changes. Maintainers squash merge PRs, so the PR title becomes the commit subject used in release notes. The nightly workflow checks for changes to anything that ships (`apps/worker`, `apps/web`, `apps/android`, `packages/*`, root workspace manifests, excluding tests and Markdown) and a passing `ci-ok`. A maintainer can promote the latest nightly commit to stable. The workflow creates the tags and stamps the version into the Worker. See [Releases and channels](../releases/) for stable fixes and release procedures.

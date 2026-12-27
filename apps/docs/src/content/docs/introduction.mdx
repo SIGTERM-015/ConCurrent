@@ -6,8 +6,8 @@ hero:
   title: ConCurrent
   tagline: Wrapped around your finger. A better control UI for PiShock and OpenShock, on one Cloudflare Worker.
   actions:
-    - text: Quick start
-      link: ../quick-start/
+    - text: Using the app
+      link: ../using/devices/
       variant: primary
     - text: Deploy guide
       link: ../deploy/
@@ -18,8 +18,8 @@ import Channels from '../../components/Channels.astro';
 
 ## Sharing a device
 
-An owner creates a space, links a PiShock or OpenShock shocker (or tests on the built-in simulator), and invites people with per-device limits. Members accept a link and sign in through Clerk, with no device of their own; guests use a public link with no account. Every surface—the web app, REST API, MCP server and inbound webhooks—runs through the same grant check and Durable Object session. See [how grants work](../concepts/).
+An owner creates a space, links a PiShock or OpenShock shocker (or tests on the built-in simulator), and invites people with per-device limits. Members accept a link and sign in with an account, with no device of their own; guests use a public link with no account. Every surface (the web app, Android app, REST API, MCP server and inbound webhooks) runs through the same grant check and Durable Object session. See [Using the app](../using/devices/) or [how grants work](../concepts/).
 
-The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.
+The PiShock driver is used with real hardware. OpenShock support is experimental and has only been tested against a stand-in of its API.
 
 <Channels />

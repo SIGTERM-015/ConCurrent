@@ -49,8 +49,12 @@ export default defineConfig({
 			routeMiddleware: './src/route-data.ts',
 			sidebar: [
 				{ label: 'Start here', items: ['introduction', 'quick-start', 'deploy'] },
+				{
+					label: 'Using the app',
+					items: ['using/devices', 'using/control', 'using/sharing', 'using/wearing', 'android-widgets'],
+				},
 				{ label: 'Understand', items: ['concepts', 'architecture', 'api', 'releases'] },
-				{ label: 'Features', items: ['integrations', 'mcp', 'webhooks', 'mini-games', 'android-widgets'] },
+				{ label: 'Features', items: ['integrations', 'mcp', 'webhooks', 'mini-games'] },
 				{ label: 'Project', items: ['contributing', 'roadmap'] },
 			],
 		}),
