@@ -1,5 +1,6 @@
 // The pressed fingerprint, generated once into an offscreen canvas, plus the paper grain.
 import { clamp } from '../control/gesture';
+import { isDark } from './theme';
 
 export const PRINT_W = 510;
 export const PRINT_H = 620;
@@ -65,21 +66,24 @@ export function printURL(): string {
   return (url ||= printCanvas().toDataURL());
 }
 
-let electro: HTMLCanvasElement | null = null;
+const tinted = new Map<string, HTMLCanvasElement>();
 
-/** The same print in the red ink of Electro. */
-function electroCanvas(): HTMLCanvasElement {
-  if (electro) return electro;
-  electro = document.createElement('canvas');
-  electro.width = PRINT_W;
-  electro.height = PRINT_H;
-  const ctx = electro.getContext('2d')!;
+/** The same print in another ink. */
+function tint(color: string): HTMLCanvasElement {
+  const done = tinted.get(color);
+  if (done) return done;
+  const canvas = Object.assign(document.createElement('canvas'), { width: PRINT_W, height: PRINT_H });
+  tinted.set(color, canvas);
+  const ctx = canvas.getContext('2d')!;
   ctx.drawImage(printCanvas(), 0, 0);
   ctx.globalCompositeOperation = 'source-in';
-  ctx.fillStyle = '#a02c12';
+  ctx.fillStyle = color;
   ctx.fillRect(0, 0, PRINT_W, PRINT_H);
-  return electro;
+  return canvas;
 }
+
+/** The everyday ink and the red one of Electro. */
+const inks = () => (isDark() ? { plain: tint('#dccdbd'), electro: tint('#ec6a3e') } : { plain: printCanvas(), electro: tint('#a02c12') });
 
 export type Ink = {
   /** Where the ink starts, as a fraction of the print. */
@@ -106,10 +110,11 @@ export function drawInk(ctx: CanvasRenderingContext2D, ink: Ink) {
   const { level, press, time } = ink;
   const cx = ink.x * PRINT_W, cy = ink.y * PRINT_H;
   const heat = ink.mode === 'shock' ? 1 : 0.75 * level ** 2;
+  const { plain, electro } = inks();
 
   ctx.clearRect(0, 0, PRINT_W, PRINT_H);
   ctx.globalAlpha = 0.34 - 0.12 * press;
-  ctx.drawImage(ink.mode === 'shock' ? electroCanvas() : printCanvas(), 0, 0);
+  ctx.drawImage(ink.mode === 'shock' ? electro : plain, 0, 0);
   ctx.globalAlpha = 1;
   if (level <= 0) return;
 
@@ -121,7 +126,7 @@ export function drawInk(ctx: CanvasRenderingContext2D, ink: Ink) {
     for (const age of ink.ripples) swell += 0.07 * (1 - age) * Math.exp(-((Math.abs(far) - age) ** 2) / 0.002);
     const w = PRINT_W * (1 + swell);
     const x = (PRINT_W - w) * ink.x + (time === null ? 0 : tremble(ink.mode, y, time) * level * press);
-    for (const [src, alpha] of [[printCanvas(), 1 - heat], [electroCanvas(), heat]] as const) {
+    for (const [src, alpha] of [[plain, 1 - heat], [electro, heat]] as const) {
       if (alpha <= 0) continue;
       wet.globalAlpha = alpha;
       wet.drawImage(src, 0, y, PRINT_W, STRIP, x, y, w, STRIP);
@@ -138,7 +143,7 @@ export function drawInk(ctx: CanvasRenderingContext2D, ink: Ink) {
   wet.fillRect(0, 0, PRINT_W, PRINT_H);
   ctx.globalAlpha = 0.72 + 0.28 * press;
   ctx.drawImage(layer, 0, 0);
-  // Wet ink is darker. Past the middle it soaks in twice.
+  // Wet ink is stronger. Past the middle it soaks in twice.
   ctx.globalAlpha = press * clamp((level - 0.35) * 1.2);
   ctx.drawImage(layer, 0, 0);
   ctx.globalAlpha = 1;

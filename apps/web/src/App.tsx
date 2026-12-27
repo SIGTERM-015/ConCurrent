@@ -17,6 +17,7 @@ import { clockTime } from './ui/format';
 import { Brand, Icon } from './ui/icons';
 import { Sheet } from './ui/sheet';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
+import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 
 const PAGES = ['Control', 'Gente', 'Juegos', 'Conexiones'] as const;
 type Page = (typeof PAGES)[number];
@@ -331,6 +332,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
                 ? 'Entras con un enlace, sin cuenta. Para volver necesitarás el mismo enlace.'
                 : 'Estás probando ConCurrent sin cuenta y sin aparato.'}
           </p>
+          <Look />
           <div class="actions">
             <button
               class="action"
@@ -351,6 +353,24 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       )}
       <Toast />
     </ShellContext.Provider>
+  );
+}
+
+const LOOKS: Record<Theme, string> = { auto: 'Como el sistema', light: 'Claro', dark: 'Oscuro' };
+
+function Look() {
+  const [now, setNow] = useState(theme);
+  return (
+    <>
+      <h3 id="look-title">Aspecto</h3>
+      <div class="modes" role="group" aria-labelledby="look-title">
+        {THEMES.map((t) => (
+          <button key={t} aria-pressed={now === t} class={'mode-pill' + (now === t ? ' active' : '')} onClick={() => (setTheme(t), setNow(t))}>
+            {LOOKS[t]}
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 

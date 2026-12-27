@@ -1,6 +1,7 @@
 // Clerk through its hosted browser bundles, as its JavaScript quickstart loads them. Since v6 the forms ship
 // apart from the SDK. Both come from the instance's own address, which pairs their versions.
 import type { Auth } from './index';
+import { color } from '../ui/theme';
 
 type ClerkGlobal = {
   load(options: { ui: { ClerkUI: unknown }; localization: unknown }): Promise<void>;
@@ -82,13 +83,15 @@ export async function startClerk(publishableKey: string): Promise<Auth> {
         signUpFallbackRedirectUrl: location.pathname + location.search,
         appearance: {
           variables: {
-            colorPrimary: '#421d37',
-            colorBackground: '#f6f0e2',
-            colorForeground: '#421d37',
-            colorMutedForeground: '#6a535c',
-            colorInput: '#f6f0e2',
-            colorInputForeground: '#421d37',
-            colorDanger: '#a84423',
+            colorPrimary: color('ink'),
+            colorPrimaryForeground: color('paper'),
+            colorBackground: color('paper'),
+            colorForeground: color('ink'),
+            colorMutedForeground: color('muted'),
+            colorNeutral: color('ink'),
+            colorInput: color('paper'),
+            colorInputForeground: color('ink'),
+            colorDanger: color('accent'),
             fontFamily: "'Helvetica Neue', Arial, 'Liberation Sans', sans-serif",
             borderRadius: '8px',
           },

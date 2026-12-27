@@ -5,6 +5,7 @@ import { explain } from '../api/errors';
 import { modeLabel, secondsText } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
+import { onTheme } from '../ui/theme';
 import { Slide } from './Control';
 
 /** What the Android app asks for: a key for this widget, and a word that proves the answer is to its question. */
@@ -227,7 +228,10 @@ function Buttons({ api, device }: { api: ApiClient; device: Device }) {
 function Gauge({ level, mode }: { level: number; mode: Mode }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    drawInk(canvas.current!.getContext('2d')!, { x: 0.5, y: 0.57, level: level / 100, press: 1, ripples: [], mode, time: null });
+    const paint = () =>
+      drawInk(canvas.current!.getContext('2d')!, { x: 0.5, y: 0.57, level: level / 100, press: 1, ripples: [], mode, time: null });
+    paint();
+    return onTheme(paint);
   }, [level, mode]);
   return <canvas ref={canvas} aria-hidden="true" width={PRINT_W} height={PRINT_H} />;
 }

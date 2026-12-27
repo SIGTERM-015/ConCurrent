@@ -1,0 +1,69 @@
+package app.concurrent.android
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
+import android.widget.FrameLayout
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
+import androidx.glance.appwidget.GlanceRemoteViews
+import androidx.test.core.app.ApplicationProvider
+import app.concurrent.android.data.WidgetShot
+import app.concurrent.android.widget.DeviceWidgetContent
+import app.concurrent.android.widget.WidgetDisplayState
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/** Draws the widget as a launcher would, by day and by night. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WidgetThemeTest {
+    @OptIn(ExperimentalGlanceRemoteViewsApi::class)
+    private fun draw(name: String): Bitmap {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val display = WidgetDisplayState(
+            appWidgetId = 7,
+            configured = true,
+            deviceName = "Collar",
+            statusLine = "En reposo",
+            updatedAtMillis = null,
+            shot = WidgetShot("shock", 20, 1000),
+        )
+        val views = runBlocking {
+            GlanceRemoteViews().compose(context, DpSize(320.dp, 140.dp)) { DeviceWidgetContent(display) }.remoteViews
+        }
+        val parent = FrameLayout(context)
+        parent.addView(views.apply(context, parent))
+        fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+        parent.measure(exactly(320), exactly(140))
+        parent.layout(0, 0, 320, 140)
+        val bitmap = Bitmap.createBitmap(320, 140, Bitmap.Config.ARGB_8888)
+        parent.draw(Canvas(bitmap))
+        System.getenv("SHOTS")?.let { folder ->
+            File(folder, "widget-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        return bitmap
+    }
+
+    private fun Bitmap.hex(x: Int, y: Int) = "%06x".format(getPixel(x, y) and 0xffffff)
+
+    /** Paper between the text and the buttons, then the left end of each button. */
+    private fun Bitmap.colors() = listOf(hex(160, 72), hex(30, 107), hex(182, 107))
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun isPaperByDay() = assertEquals(listOf("f6f0e2", "421d37", "a84423"), draw("day").colors())
+
+    @Test
+    @Config(qualifiers = "night")
+    fun isDarkByNight() = assertEquals(listOf("1c1418", "dccdbd", "e0805c"), draw("night").colors())
+}

@@ -27,6 +27,7 @@ import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
 import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -44,7 +45,6 @@ import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -63,11 +63,12 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
-private val PaperColor = Color(0xFFF6F0E2)
-private val PlateColor = Color(0xFFEEE3CF)
-private val InkColor = Color(0xFF421D37)
-private val MutedColor = Color(0xFF6A535C)
-private val AccentColor = Color(0xFFA84423)
+/** The widget goes with the system, as the launcher around it does. The same colours as apps/web/src/styles.css. */
+private val PaperColor = ColorProvider(day = Color(0xFFF6F0E2), night = Color(0xFF1C1418))
+private val PlateColor = ColorProvider(day = Color(0xFFEEE3CF), night = Color(0xFF261B21))
+private val InkColor = ColorProvider(day = Color(0xFF421D37), night = Color(0xFFDCCDBD))
+private val MutedColor = ColorProvider(day = Color(0xFF6A535C), night = Color(0xFFA99799))
+private val AccentColor = ColorProvider(day = Color(0xFFA84423), night = Color(0xFFE0805C))
 
 object WidgetStateKeys {
     val CONFIGURED = booleanPreferencesKey("configured")
@@ -241,7 +242,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
     Column(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(ColorProvider(PaperColor))
+            .background(PaperColor)
             .cornerRadius(18.dp)
             .padding(12.dp)
             .clickable(cardAction),
@@ -259,7 +260,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
             Text(
                 text = display.deviceName,
                 style = TextStyle(
-                    color = ColorProvider(InkColor),
+                    color = InkColor,
                     fontSize = 18.sp,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Medium,
@@ -270,7 +271,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
             if (display.configured) {
                 Box(
                     modifier = GlanceModifier
-                        .background(ColorProvider(PlateColor))
+                        .background(PlateColor)
                         .cornerRadius(12.dp)
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         .clickable(tapAction(WidgetTap.REFRESH)),
@@ -279,7 +280,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                     Text(
                         text = WidgetFormatting.formatUpdatedAt(context, display.updatedAtMillis),
                         style = TextStyle(
-                            color = ColorProvider(MutedColor),
+                            color = MutedColor,
                             fontSize = 11.sp,
                         ),
                         maxLines = 1,
@@ -299,7 +300,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
         Text(
             text = secondaryLine,
             style = TextStyle(
-                color = ColorProvider(secondaryColor),
+                color = secondaryColor,
                 fontSize = 13.sp,
                 fontWeight = if (display.feedbackKind != WidgetFeedbackKind.NONE) FontWeight.Bold else FontWeight.Normal,
             ),
@@ -327,7 +328,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                     modifier = GlanceModifier
                         .defaultWeight()
                         .height(42.dp)
-                        .background(ColorProvider(stopBg))
+                        .background(stopBg)
                         .cornerRadius(21.dp)
                         .clickable(tapAction(WidgetTap.STOP)),
                     contentAlignment = Alignment.Center,
@@ -335,7 +336,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                     Text(
                         text = stopLabel,
                         style = TextStyle(
-                            color = ColorProvider(PaperColor),
+                            color = PaperColor,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
                         ),
@@ -356,7 +357,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                         modifier = GlanceModifier
                             .defaultWeight()
                             .height(42.dp)
-                            .background(ColorProvider(sendBg))
+                            .background(sendBg)
                             .cornerRadius(21.dp)
                             .clickable(tapAction(WidgetTap.SEND)),
                         contentAlignment = Alignment.Center,
@@ -364,7 +365,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                         Text(
                             text = sendLabel,
                             style = TextStyle(
-                                color = ColorProvider(PaperColor),
+                                color = PaperColor,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                             ),

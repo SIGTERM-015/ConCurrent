@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same dark colours as apps/web/src/styles.css and DeviceWidget.kt. -->
+<resources>
+    <color name="paper">#1c1418</color>
+    <color name="plate">#261b21</color>
+    <color name="ink">#dccdbd</color>
+    <color name="muted">#a99799</color>
+    <color name="hair">#46363d</color>
+    <color name="accent">#e0805c</color>
+    <color name="peach">#63402f</color>
+    <bool name="light_bars">false</bool>
+</resources>
