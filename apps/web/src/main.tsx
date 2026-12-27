@@ -7,6 +7,7 @@ import { startClerk } from './auth/clerk';
 import { App, Entry, Failed, SignIn } from './App';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
+import { startTheme } from './ui/theme';
 import './styles.css';
 
 const root = document.getElementById('app')!;
@@ -74,6 +75,7 @@ async function start() {
   }
 }
 
+startTheme();
 applyGrain();
 void start();
 

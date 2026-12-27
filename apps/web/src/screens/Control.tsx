@@ -9,6 +9,7 @@ import { clockTime, modeLabel, pad, rhythmLabel, ruleLabel, secondsText, touchLa
 import { Icon } from '../ui/icons';
 import { Juntos, troubleOf } from './Juntos';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
+import { onTheme } from '../ui/theme';
 
 type Props = {
   session: ControlSession;
@@ -386,8 +387,10 @@ function Print({ session, state, how, tune }: { session: ControlSession; state: 
       if (!frame) frame = requestAnimationFrame(paint);
     };
     const off = session.subscribe(() => wake.current());
+    const same = onTheme(() => wake.current());
     return () => {
       off();
+      same();
       cancelAnimationFrame(frame);
     };
   }, [session]);

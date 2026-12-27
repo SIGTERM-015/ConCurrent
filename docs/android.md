@@ -33,6 +33,7 @@ Add the widget from the Android launcher's widget picker (**ConCurrent**). You c
 - Each button opens an activity that shows nothing (`WidgetTapActivity`), sends the request and closes within 1.5 seconds, even when the answer takes longer. It is not a broadcast because some phones do not let a broadcast start an app that is not running, and then a tap does nothing.
 - A widget whose saved key cannot be read opens its configuration on the next tap.
 - Tapping the rest of the widget opens ConCurrent.
+- The widget is light or dark as the phone is. The theme chosen inside ConCurrent, in **Tu cuenta**, is only for the app.
 
 Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` for that exact shot. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
 
