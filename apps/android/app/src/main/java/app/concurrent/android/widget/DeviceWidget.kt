@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -59,6 +60,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.concurrent.android.AppLanguage.inAppLanguage
 import app.concurrent.android.LauncherActivity
 import app.concurrent.android.R
 import app.concurrent.android.data.ApiResult
@@ -119,8 +121,10 @@ class DeviceWidget : GlanceAppWidget() {
 
         provideContent {
             val prefs = currentState<Preferences>()
-            val display = readDisplayState(context, appWidgetId, prefs, entry)
-            DeviceWidgetContent(display = display)
+            // Read again each time: the widget outlives a change of language.
+            val words = context.inAppLanguage()
+            val display = readDisplayState(words, appWidgetId, prefs, entry)
+            CompositionLocalProvider(LocalContext provides words) { DeviceWidgetContent(display = display) }
         }
     }
 
@@ -469,7 +473,7 @@ class WidgetRefreshWorker(
             val appWidgetId = runCatching { manager.getAppWidgetId(glanceId) }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)
             if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) continue
             val entry = store.getForWidget(appWidgetId) ?: continue
-            DeviceWidget.refreshWidget(applicationContext, glanceId, entry, api)
+            DeviceWidget.refreshWidget(applicationContext.inAppLanguage(), glanceId, entry, api)
         }
         return Result.success()
     }

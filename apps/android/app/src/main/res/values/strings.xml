@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Which of the two this file is. -->
+    <string name="language">en</string>
     <string name="app_name" translatable="false">ConCurrent</string>
     <string name="widget_label" translatable="false">ConCurrent</string>
     <string name="widget_description">Pick a mode and a level, and send from the home screen.</string>
@@ -41,12 +43,9 @@
     <string name="icon_fingerprint_desc">ConCurrent logo</string>
 
     <string name="worn_channel">While you wear it</string>
-    <string name="worn_on">You are wearing it</string>
-    <string name="worn_short">Worn</string>
-    <string name="worn_everyone">People with access can use it.</string>
+    <string name="worn_on">Wearing</string>
     <string name="worn_paused">Paused</string>
     <string name="worn_paused_until">Paused until %1$s</string>
-    <string name="worn_only_you">Only you can use it.</string>
     <string name="worn_pause">Pause 10 min</string>
     <string name="worn_more">+10 min</string>
     <string name="worn_resume">Resume</string>

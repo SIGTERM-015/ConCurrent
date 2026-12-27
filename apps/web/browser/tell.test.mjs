@@ -30,7 +30,7 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
     expect(await asked(guest).count()).toBe(0);
     await ada.getByRole('button', { name: /^Avisar cuando me lo pongo A nadie/ }).tap();
     await ada.getByRole('switch', { name: 'Avisar a Vera' }).tap();
-    await ada.getByText('Aún no las ha aceptado.').waitFor();
+    await ada.getByText('No los tiene activados.').waitFor();
     await ada.waitForTimeout(200);
     await shot(ada, `avisar-${size}`);
     // At once, without opening it again.

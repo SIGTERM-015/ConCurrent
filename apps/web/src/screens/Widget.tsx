@@ -5,7 +5,7 @@ import { explain } from '../api/errors';
 import { modeLabel, percent, secondsText, theirs } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
-import { t } from '../ui/language';
+import { language, t } from '../ui/language';
 import { onTheme } from '../ui/theme';
 import { Slide } from './Control';
 
@@ -20,7 +20,7 @@ export function widgetRequest(search: string): WidgetRequest | null {
 
 /** The way back into the app, with the key on board. Only our own app can take it. */
 export function returnIntent({ widget, state }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated, start: number) {
-  const extras = { widget, state, server, device: device.id, name: device.name, key: key.secret, ...(key.shot && { mode: key.shot.mode, modes: [key.shot.mode, ...(key.shot.otherModes ?? [])].join() }) };
+  const extras = { widget, state, server, device: device.id, name: device.name, key: key.secret, language, ...(key.shot && { mode: key.shot.mode, modes: [key.shot.mode, ...(key.shot.otherModes ?? [])].join() }) };
   const text = Object.entries(extras).map(([name, value]) => `S.${name}=${encodeURIComponent(value)};`);
   const numbers = key.shot ? `i.intensity=${start};i.max=${key.shot.intensity};i.durationMs=${key.shot.durationMs};` : '';
   return `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;${text.join('')}${numbers}end`;

@@ -53,7 +53,7 @@ class LauncherActivity : AppCompatActivity() {
 
     private fun open(intent: Intent) {
         twaLauncher?.destroy()
-        twaLauncher = BrowserLauncher.launch(this, resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size)) { finish() }
+        twaLauncher = BrowserLauncher.launch(this, resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size, AppLanguage.of(this))) { finish() }
     }
 
     override fun onDestroy() {
@@ -63,7 +63,7 @@ class LauncherActivity : AppCompatActivity() {
     }
 
     companion object {
-        fun resolveLaunchUri(intent: Intent?, builtInHost: String, notices: Int): Uri {
+        fun resolveLaunchUri(intent: Intent?, builtInHost: String, notices: Int, language: String): Uri {
             val data = intent?.data
             if (data != null &&
                 data.scheme.equals("https", ignoreCase = true) &&
@@ -72,14 +72,15 @@ class LauncherActivity : AppCompatActivity() {
             ) {
                 return data
             }
-            // Tells the page that this app can show the notification of a worn device, how many it has, and which app
-            // this is, so that the page can say when there is a newer one.
+            // Tells the page that this app can show the notification of a worn device, how many it has, which app
+            // this is, so that the page can say when there is a newer one, and the language it draws in.
             val home = data?.takeIf { it.scheme == "https" && it.host.equals(builtInHost, ignoreCase = true) && it.path == "/" }
             return (home ?: Uri.Builder().scheme("https").authority(builtInHost).path("/").build())
                 .buildUpon()
                 .appendQueryParameter("android", notices.toString())
                 .appendQueryParameter("version", BuildConfig.VERSION_NAME)
                 .appendQueryParameter("revision", BuildConfig.APP_REVISION.toString())
+                .appendQueryParameter("language", language)
                 .build()
         }
     }

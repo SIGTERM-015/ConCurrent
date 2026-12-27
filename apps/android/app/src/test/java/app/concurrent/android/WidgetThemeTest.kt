@@ -4,17 +4,23 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceRemoteViews
+import androidx.glance.appwidget.compose
 import androidx.test.core.app.ApplicationProvider
 import app.concurrent.android.data.WidgetShot
+import app.concurrent.android.widget.DeviceWidget
 import app.concurrent.android.widget.DeviceWidgetContent
 import app.concurrent.android.widget.WidgetDisplayState
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -66,6 +72,25 @@ class WidgetThemeTest {
     fun fitsSmallSizes() {
         draw("low", 320, 100)
         draw("narrow", 190, 160)
+    }
+
+    @Test
+    @Config(qualifiers = "en")
+    fun isInTheLanguageChosenInTheApp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        fun texts(): List<String> {
+            val views = runBlocking { DeviceWidget().compose(context, size = DpSize(320.dp, 160.dp), state = emptyPreferences()) }
+            val parent = FrameLayout(context)
+            fun within(view: View): List<String> = when (view) {
+                is TextView -> listOf(view.text.toString())
+                is ViewGroup -> (0 until view.childCount).flatMap { within(view.getChildAt(it)) }
+                else -> emptyList()
+            }
+            return within(views.apply(context, parent))
+        }
+        assertTrue("Tap to set up" in texts())
+        AppLanguage.choose(context, "es")
+        assertTrue("Toca para configurar" in texts())
     }
 
     @Test

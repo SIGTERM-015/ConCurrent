@@ -1,10 +1,12 @@
 // The notification of the Android app while a device is worn. The app draws it and sends what its buttons say. The
 // page only gives it a key, over the channel that Chrome keeps between a site and its own verified app.
 import type { ApiClient, Device } from '../api/client';
-import { t } from '../ui/language';
+import { language, t } from '../ui/language';
 import { installedIn, noteInstalled } from './update';
 
 const APP_KEY = 'concurrent-app';
+/** The language the app draws in. Only an app that can change it says so. */
+const LANGUAGE_KEY = 'concurrent-app-language';
 const NOTICES_KEY = 'concurrent-notices';
 
 /** An app that can show it opens the page with `?android` and how many it has. Older ones do not, and neither does a browser. */
@@ -14,11 +16,25 @@ export function noteApp() {
   if (shown === null) return;
   const app = installedIn(url.searchParams);
   if (app) noteInstalled(app);
-  for (const name of ['android', 'version', 'revision']) url.searchParams.delete(name);
+  const speaks = url.searchParams.get('language');
+  if (speaks) sessionStorage.setItem(LANGUAGE_KEY, speaks);
+  for (const name of ['android', 'version', 'revision', 'language']) url.searchParams.delete(name);
   history.replaceState(null, '', url);
   sessionStorage.setItem(APP_KEY, '1');
   // Installed again: what the last one had is gone.
   if (shown === '0') for (const [id, notice] of Object.entries(saved())) if (notice) save(id, { ...notice, push: '' });
+}
+/** The app takes these for itself instead of showing them. */
+async function hand(page: ServiceWorkerRegistration, tag: string) {
+  await page.showNotification('ConCurrent', { tag, silent: true });
+  for (const shown of await page.getNotifications({ tag })) shown.close();
+}
+/** The notification and the widgets of the app follow the language chosen here. */
+export async function tellLanguage() {
+  const speaks = sessionStorage.getItem(LANGUAGE_KEY);
+  if (!speaks || speaks === language || !inApp() || Notification.permission !== 'granted') return;
+  await hand(await navigator.serviceWorker.ready, `app-language~${language}`);
+  sessionStorage.setItem(LANGUAGE_KEY, language);
 }
 export const inApp = () => sessionStorage.getItem(APP_KEY) !== null && 'PushManager' in window;
 
@@ -57,10 +73,9 @@ export async function startNotice(api: ApiClient, device: Device): Promise<boole
   const push = (await subscribe(api, page)).endpoint;
   const before = saved()[device.id];
   const { id, secret } = await api.createKey(device.id, { name: t('Notificación de Android', 'Android notification'), notice: { push } });
-  // The app takes this one for itself, and shows its own.
-  const tag = `worn-key~${device.id}~${secret}`;
-  await page.showNotification('ConCurrent', { tag, silent: true });
-  for (const shown of await page.getNotifications({ tag })) shown.close();
+  // First, so that what the app draws with the key is already in it.
+  await tellLanguage();
+  await hand(page, `worn-key~${device.id}~${secret}`);
   save(device.id, { key: id, push });
   if (before) await api.revokeKey(device.id, before.key).catch(() => {});
   return true;

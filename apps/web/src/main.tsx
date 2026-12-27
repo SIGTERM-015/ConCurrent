@@ -5,7 +5,7 @@ import { explain } from './api/errors';
 import { demoAuth, guestAuth, invitationIn, type Auth } from './auth';
 import { startClerk } from './auth/clerk';
 import { App, Entry, Failed, SignIn } from './App';
-import { noteApp } from './control/notice';
+import { noteApp, tellLanguage } from './control/notice';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
 import { language, t } from './ui/language';
@@ -79,6 +79,7 @@ async function start() {
 
 document.documentElement.lang = language;
 noteApp();
+void tellLanguage().catch(console.error);
 startTheme();
 applyGrain();
 void start();

@@ -57,6 +57,7 @@ class WornNoticeTest {
     @After
     fun tearDown() {
         store.all().forEach { store.remove(it) }
+        context.getSharedPreferences("concurrent_app", Context.MODE_PRIVATE).edit().clear().commit()
         WidgetKeyStore.setTestCipherOverride(null)
         server.shutdown()
     }
@@ -81,7 +82,8 @@ class WornNoticeTest {
     fun showsWhatTheServerSaysAndGoesWhenItIsTakenOff() {
         answer()
         assertTrue(refresh())
-        assertEquals("You are wearing it", title())
+        assertEquals("Wearing", title())
+        assertNull(text())
         assertEquals(listOf("Pause 10 min", "Take it off"), buttons())
         assertTrue(shown()!!.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals("Bearer ${key.secret}", server.takeRequest().getHeader("Authorization"))
@@ -121,7 +123,7 @@ class WornNoticeTest {
         answer()
         press(WornTap.RESUME)
         assertEquals("""{"paused":false}""", server.takeRequest().body.readUtf8())
-        assertEquals("You are wearing it", title())
+        assertEquals("Wearing", title())
 
         answer(worn = false)
         press(WornTap.TAKE_OFF)
@@ -136,7 +138,7 @@ class WornNoticeTest {
         server.takeRequest()
         repeat(2) { server.enqueue(MockResponse().setResponseCode(503)) }
         press(WornTap.TAKE_OFF)
-        assertEquals("You are wearing it", title())
+        assertEquals("Wearing", title())
         assertEquals("That did not get through. Tap again.", text())
         assertEquals(3, server.requestCount)
         assertEquals(listOf("Pause 10 min", "Take it off"), buttons())
@@ -164,11 +166,37 @@ class WornNoticeTest {
         server.enqueue(MockResponse().setResponseCode(500))
         server.enqueue(MockResponse().setResponseCode(500))
         assertFalse(refresh())
-        assertEquals("You are wearing it", title())
+        assertEquals("Wearing", title())
         server.enqueue(MockResponse().setResponseCode(401))
         refresh()
         assertNull(shown())
         assertNull(store.get("dev-1"))
+    }
+
+    @Test
+    fun isInTheLanguageChosenInTheAppAndNotInTheOneOfThePhone() {
+        assertEquals("en", AppLanguage.of(context))
+        AppLanguage.choose(context, "es")
+        AppLanguage.choose(context, "fr")
+        AppLanguage.choose(context, null)
+        assertEquals("es", AppLanguage.of(context))
+        answer()
+        refresh()
+        assertEquals("Puesto", title())
+        assertEquals(listOf("Pausar 10 min", "Quitármelo"), buttons())
+        answer(paused = true)
+        refresh()
+        assertEquals("En pausa", title())
+        AppLanguage.choose(context, "en")
+        answer()
+        refresh()
+        assertEquals("Wearing", title())
+    }
+
+    @Test
+    fun takesTheLanguageFromTheTagOfThePage() {
+        assertEquals("es", WornDelegationService.languageIn("p#https://concurrent.sigterm.vodka/#1app-language~es"))
+        for (other in listOf("app-language~fr", "app-language~es2", "worn-changed")) assertNull(WornDelegationService.languageIn(other))
     }
 
     @Test

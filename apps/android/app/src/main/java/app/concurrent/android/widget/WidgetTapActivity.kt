@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.util.Log
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import app.concurrent.android.AppLanguage.inAppLanguage
 import app.concurrent.android.data.DeviceApiClient
 import app.concurrent.android.data.WidgetKeyEntry
 import app.concurrent.android.data.WidgetKeyStore
@@ -41,7 +42,7 @@ class WidgetTapActivity : Activity() {
             startActivity(configureIntent(this, widgetId))
             return finish()
         }
-        val app = applicationContext
+        val app = applicationContext.inAppLanguage()
         val work = scope.launch {
             runCatching { perform(app, widgetId, entry, tap) }.onFailure { Log.e("ConCurrent", "Widget tap failed", it) }
         }

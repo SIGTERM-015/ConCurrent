@@ -71,6 +71,26 @@ it('turns it on from the light, and makes another key when the app was installed
   expect(w.keys[0].id).not.toBe(first.id);
 });
 
+it('tells the app the language chosen in the page, once, and only an app that asks for it', async () => {
+  w.seed();
+  const page = await openApp('granted', '/?android=1&language=en');
+  await linked(page);
+  await until(async () => (await tags(page)).length === 1);
+  expect(await tags(page)).toEqual(['app-language~es']);
+  expect(new URL(page.url()).search).toBe('');
+  await page.reload();
+  await linked(page);
+  await page.waitForTimeout(200);
+  expect(await tags(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Tu cuenta' }).click();
+  await page.getByRole('button', { name: 'English' }).click();
+  await until(async () => (await tags(page))?.[0] === 'app-language~en');
+  const older = await openApp('granted', '/?android=1');
+  await linked(older);
+  await older.waitForTimeout(200);
+  expect(await tags(older)).toEqual([]);
+});
+
 it('says so when the phone does not allow it, and offers nothing in a browser', async () => {
   w.seed();
   const page = await openApp('denied');
