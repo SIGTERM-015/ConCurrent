@@ -6,8 +6,9 @@ import { band, canUseBand, grows, heartPlayer, MAX_LIMIT, MIN_LIMIT, RULES, type
 import { draw, heightAt, levelForRing, maxTapMs, MIN_TAP_MS, player, RHYTHMS, ringLevels, tapMs, TOUCHES, type Rhythm, type Touch } from '../control/touch';
 import { useHold } from '../control/useHold';
 import { GAMES, playable, type Game } from '../games/logic';
-import { clockTime, gameLabel, modeLabel, pad, rhythmLabel, ruleLabel, secondsText, touchLabel } from '../ui/format';
+import { clockTime, gameLabel, modeLabel, pad, percent, rhythmLabel, ruleLabel, secondsText, theirs, touchLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
+import { t } from '../ui/language';
 import { Answer, OnPrint, useGame, type Table } from './Juegos';
 import { Juntos, troubleOf } from './Juntos';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
@@ -25,67 +26,91 @@ type Props = {
   onCheck: () => void;
 };
 
-const capName = (device: Device) => (device.ownerName ? `Tope de ${device.ownerName}` : 'Tope acordado');
+const capName = (device: Device) => (device.ownerName ? t(`Límite de ${device.ownerName}`, `${device.ownerName}'s limit`) : t('Tu límite', 'Your limit'));
 
 function linkLabel(state: ControlState, online: boolean | null) {
-  if (state.link === 'ended') return 'Sin acceso';
-  if (state.link === 'lost') return 'Sin conexión';
-  if (state.link === 'connecting') return 'Conectando';
-  if (state.simulated) return 'Simulador';
-  if (online === false) return 'Aparato apagado';
-  return state.busy ? 'Ocupado' : 'Conectado';
+  if (state.link === 'ended') return t('Sin acceso', 'No access');
+  if (state.link === 'lost') return t('Sin conexión', 'Offline');
+  if (state.link === 'connecting') return t('Conectando', 'Connecting');
+  if (state.simulated) return t('Simulador', 'Simulator');
+  if (online === false) return t('Aparato apagado', 'Device off');
+  return state.busy ? t('Ocupado', 'Busy') : t('Conectado', 'Connected');
 }
 
 function statusLine(state: ControlState, device: Device) {
   if (state.link === 'lost' || state.link === 'ended')
-    return state.ackAt === null ? 'Todavía no he podido enlazar' : 'Último nivel confirmado';
-  if (state.link === 'connecting') return 'Conectando…';
-  if (state.holding) return state.atCap ? 'En contacto · Tope' : state.level === 0 ? 'Pausa' : 'En contacto';
-  if (state.busy) return `En uso · ${state.acknowledged} %`;
-  if (state.acknowledged > 0) return `En marcha ahora · ${state.acknowledged} %`;
-  if (device.grant.paused) return 'En pausa';
-  if (state.mode === null) return device.grant.shock ? 'Elige un modo' : 'Solo mirar';
-  return 'En reposo';
+    return state.ackAt === null ? t('Sin conexión todavía', 'Not connected yet') : t('Último nivel confirmado', 'Last confirmed level');
+  if (state.link === 'connecting') return t('Conectando…', 'Connecting…');
+  if (state.holding) return state.atCap ? t('Enviando · Límite', 'Sending · Limit') : state.level === 0 ? t('Pausa', 'Rest') : t('Enviando', 'Sending');
+  if (state.busy) return `${t('En uso', 'In use')} · ${percent(state.acknowledged)}`;
+  if (state.acknowledged > 0) return `${t('En marcha', 'Running')} · ${percent(state.acknowledged)}`;
+  if (device.grant.paused) return t('En pausa', 'Paused');
+  if (state.mode === null) return device.grant.shock ? t('Elige un modo', 'Pick a mode') : t('Solo mirar', 'View only');
+  return t('Parado', 'Idle');
 }
 
+const START = t('Toca para empezar', 'Tap to start');
+const ONCE = t('Toca una vez', 'Tap once');
+const AGAIN = t('Toca otra vez para parar.', 'Tap again to stop.');
+
 function captionOf(state: ControlState, device: Device, online: boolean | null, how: How, heart: BandState, table: Table): [string, string] {
-  const electro = state.mode === 'shock';
-  if (state.link === 'ended') return ['Ya no tienes acceso', 'Pregunta a quien te invitó.'];
-  if (state.link === 'lost') return ['Enlace interrumpido', 'Sigo intentándolo. Nada se enviará solo al volver.'];
+  const host = device.ownerName ?? t('Quien te invitó', 'Whoever invited you');
+  if (state.link === 'ended') return [t('Ya no tienes acceso', 'You no longer have access'), t('Pregunta a quien te invitó.', 'Ask whoever invited you.')];
+  if (state.link === 'lost') return [t('Sin conexión', 'Offline'), t('Reconectando. Al volver no se envía nada solo.', 'Reconnecting. Nothing is sent by itself afterwards.')];
   if (state.holding && how.touch === 'juegos') return table.caption;
   if (state.holding)
     return [
-      state.atCap ? capName(device) : electro ? 'Descargando' : modeLabel[state.mode!],
+      state.atCap ? capName(device) : modeLabel[state.mode!],
       how.touch === 'corazon'
-        ? `${pulseText(heart)} Toca otra vez para parar.`
-        : how.touch === 'ritmo' ? 'Toca otra vez para parar.' : how.touch === 'toque' || how.touch === 'azar' ? '' : how.touch === 'anillos' ? 'Hacia fuera sube. Suelta para parar.' : 'Hacia arriba sube, hacia abajo baja. Suelta para parar.',
+        ? `${pulseText(heart)} ${AGAIN}`
+        : how.touch === 'ritmo'
+          ? AGAIN
+          : how.touch === 'toque' || how.touch === 'azar'
+            ? ''
+            : how.touch === 'anillos'
+              ? t('Hacia fuera sube. Suelta para parar.', 'Outwards is stronger. Let go to stop.')
+              : t('Arriba sube, abajo baja. Suelta para parar.', 'Up is stronger, down is weaker. Let go to stop.'),
     ];
-  if (device.grant.paused) return ['En pausa', `${device.ownerName ?? 'Quien te invitó'} lo ha pausado. Podrás seguir cuando lo reanude.`];
-  if (state.busy) return ['Ocupado', device.owner ? 'Lo está usando otra persona. Si tocas, tomas tú el control.' : 'Lo está usando otra persona. Espera a que termine.'];
-  if (state.notice) return ['No se envía nada', state.notice];
+  if (device.grant.paused) return [t('En pausa', 'Paused'), t(`${host} lo ha pausado.`, `${host} paused it.`)];
+  if (state.busy) return [
+      t('Ocupado', 'Busy'),
+      device.owner
+        ? t('Lo está usando otra persona. Si tocas, tomas el control.', 'Someone else is using it. Touch to take over.')
+        : t('Lo está usando otra persona.', 'Someone else is using it.'),
+    ];
+  if (state.notice) return [t('No se envía nada', 'Nothing is being sent'), state.notice];
   if (state.mode === null)
     return device.grant.shock
-      ? ['Elige un modo', 'Aquí solo puedes usar Electro.']
-      : ['Puedes mirar, no tocar', `${device.ownerName ?? 'Quien te invitó'} decide qué puedes usar.`];
-  if (online === false && !state.simulated) return ['El aparato está apagado', 'O se ha quedado sin red.'];
+      ? [t('Elige un modo', 'Pick a mode'), t('Aquí solo puedes usar Electro.', 'You can only use Shock here.')]
+      : [t('Solo puedes mirar', 'You can only watch'), t(`${host} decide qué puedes usar.`, `${host} decides what you can use.`)];
+  if (online === false && !state.simulated) return [t('El aparato está apagado', 'The device is off'), t('O no tiene red.', 'Or it has no network.')];
   if (how.touch === 'juegos') return table.caption;
-  if (how.touch === 'toque') return ['Toca una vez', `Envía ${state.level} % durante ${secondsText(how.ms)}.`];
-  if (how.touch === 'azar') return ['Toca una vez', `Sale un nivel entre ${how.low} y ${how.high} %, hasta ${secondsText(how.ms)}.`];
-  if (how.touch === 'ritmo') return ['Toca para empezar', `Va solo entre ${how.low} y ${how.high} %. Toca otra vez para parar.`];
+  if (how.touch === 'toque') return [ONCE, t(`Envía ${percent(state.level)} durante ${secondsText(how.ms)}.`, `Sends ${percent(state.level)} for ${secondsText(how.ms)}.`)];
+  if (how.touch === 'azar') return [
+      ONCE,
+      t(`Envía un nivel al azar entre ${how.low} y ${percent(how.high)}, hasta ${secondsText(how.ms)}.`, `Sends a random level between ${how.low} and ${percent(how.high)}, for up to ${secondsText(how.ms)}.`),
+    ];
+  if (how.touch === 'ritmo') return [START, `${t(`Va solo entre ${how.low} y ${percent(how.high)}.`, `Runs by itself between ${how.low} and ${percent(how.high)}.`)} ${AGAIN}`];
   if (how.touch === 'corazon') {
-    if (heart.link === 'connecting') return ['Buscando tu pulsera', ''];
-    if (heart.link === 'off') return ['Al ritmo de tu corazón', heart.problem ?? 'Con una pulsera que comparta el pulso, cada latido se siente.'];
-    return ['Toca para empezar', `${pulseText(heart)} ${ruleText(how)}`];
+    if (heart.link === 'connecting') return [t('Buscando la pulsera', 'Looking for the band'), ''];
+    if (heart.link === 'off') return [
+        t('Conecta una pulsera', 'Connect a band'),
+        heart.problem ?? t('Tu pulso controla el nivel. Vale cualquiera que lo comparta por Bluetooth.', 'Your pulse sets the level. Any band that shares it over Bluetooth works.'),
+      ];
+    return [START, `${pulseText(heart)} ${ruleText(how)}`];
   }
-  if (how.touch === 'anillos') return ['Mantén pulsado un anillo', 'Cuanto más fuera, más fuerte.'];
-  return ['Mantén pulsado y desliza', 'Hacia arriba sube, hacia abajo baja.'];
+  if (how.touch === 'anillos') return [t('Mantén pulsado un anillo', 'Hold a ring'), t('Cuanto más fuera, más fuerte.', 'Further out is stronger.')];
+  return [t('Mantén pulsado y desliza', 'Hold and slide'), t('Arriba sube, abajo baja.', 'Up is stronger, down is weaker.')];
 }
 
-const pulseText = ({ link, bpm }: BandState) => (link === 'on' ? (bpm === null ? 'Sin pulso todavía.' : `${bpm} pulsaciones.`) : 'Pulsera desconectada.');
+const pulseText = ({ link, bpm }: BandState) => {
+  if (link !== 'on') return t('Pulsera desconectada.', 'Band disconnected.');
+  return bpm === null ? t('Sin pulso todavía.', 'No pulse yet.') : t(`${bpm} pulsaciones.`, `${bpm} bpm.`);
+};
 function ruleText({ rule, limit }: How) {
-  if (rule === 'late') return 'Un toque por latido.';
-  if (rule === 'sube') return 'Más pulso, más fuerte.';
-  return rule === 'pasa' ? `Salta al pasar de ${limit}.` : `Salta al bajar de ${limit}.`;
+  if (rule === 'late') return t('Un toque por latido.', 'One hit per beat.');
+  if (rule === 'sube') return t('Más pulso, más fuerte.', 'Faster pulse, stronger.');
+  return rule === 'pasa' ? t(`Se activa por encima de ${limit}.`, `Fires above ${limit}.`) : t(`Se activa por debajo de ${limit}.`, `Fires below ${limit}.`);
 }
 
 /** How the print answers a touch, and what each way needs to know. */
@@ -136,7 +161,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
   const game = how.touch === 'juegos' && !frozen ? table : null;
   const secret = game?.secret ?? false;
   const word = levelWord(state.level, device.cap);
-  const status = secret ? 'Nivel secreto' : statusLine(state, device);
+  const status = secret ? t('Nivel secreto', 'Secret level') : statusLine(state, device);
   /** At rest these ways have no single level to show. */
   const ranged = !state.holding && !frozen && (how.touch === 'azar' || how.touch === 'ritmo' || how.touch === 'corazon');
   const single = how.touch === 'corazon' && !grows(how.rule);
@@ -162,24 +187,14 @@ export function Control({ session, state, online, devices, others, onChoose, onC
       <div class="identity">
         <div class="meta">
           <h1 class="name" id="who">
-            {device.owner ? (
-              device.name
-            ) : device.ownerName ? (
-              <>
-                Con <i>{device.ownerName}</i>
-              </>
-            ) : (
-              <>
-                Un mando <i>compartido</i>
-              </>
-            )}
+            {device.name}
           </h1>
           <p class="link">
             <i class={'dot ' + (frozen || online === false ? 'bad' : state.busy ? 'busy' : state.link === 'up' && !state.simulated ? 'good' : '')} />
             {linkLabel(state, online)}
             {state.link === 'up' && state.ackAt !== null && !secret && (
               <small>
-                {state.acknowledged} % a las {clockTime(state.ackAt)}
+                {percent(state.acknowledged)} {t('a las', 'at')} {clockTime(state.ackAt)}
               </small>
             )}
           </p>
@@ -188,30 +203,29 @@ export function Control({ session, state, online, devices, others, onChoose, onC
           <div class="devices">
             <label class="device">
               <Icon name="Aparatos" class="small" />
-              <span class="visually-hidden">Aparato</span>
+              <span class="visually-hidden">{t('Aparato', 'Device')}</span>
               <select value={device.id} onChange={(e) => onChoose([e.currentTarget.value])} disabled={state.holding}>
                 {devices.map((d) => (
                   <option value={d.id} key={d.id}>
-                    {d.owner ? `${d.name} (tuyo)` : d.ownerName ? `${d.name} de ${d.ownerName}` : d.name}
+                    {d.owner ? t(`${d.name} (tuyo)`, `${d.name} (yours)`) : d.ownerName ? theirs(d.name, d.ownerName) : d.name}
                   </option>
                 ))}
               </select>
               <Icon name="chevron" class="small" />
             </label>
             <button class={'device along' + (troubles.length ? ' trouble' : '')} disabled={state.holding} onClick={() => setChoosing(true)}>
-              {names.length === 0 ? '+ Otro a la vez' : names.length === 1 ? `y ${names[0]}` : `y ${names.length} más`}
+              {names.length === 0 ? t('+ Otro a la vez', '+ Another at once') : names.length === 1 ? t(`y ${names[0]}`, `and ${names[0]}`) : t(`y ${names.length} más`, `and ${names.length} more`)}
             </button>
           </div>
         ) : (
           !device.owner && (
             <p class="device">
-              <Icon name="Aparatos" class="small" />
-              {device.name}
+              {device.ownerName ? t(`De ${device.ownerName}`, `Shared by ${device.ownerName}`) : t('Compartido contigo', 'Shared with you')}
             </p>
           )
         )}
         {session.modes.length > 0 && (
-          <div class="modes" role="group" aria-label="Modo">
+          <div class="modes" role="group" aria-label={t('Modo', 'Mode')}>
             {session.modes.map((m) => (
               <button
                 key={m}
@@ -232,24 +246,24 @@ export function Control({ session, state, online, devices, others, onChoose, onC
           </div>
           <div>
             <div class="word" aria-hidden="true">
-              {game ? gameLabel[game.game] : !ranged ? word : how.touch === 'azar' ? 'Al azar' : how.touch === 'ritmo' ? rhythmLabel[how.rhythm] : ruleLabel[how.rule]}
+              {game ? gameLabel[game.game] : !ranged ? word : how.touch === 'azar' ? touchLabel.azar : how.touch === 'ritmo' ? rhythmLabel[how.rhythm] : ruleLabel[how.rule]}
             </div>
             <div class="read-state">{status}</div>
           </div>
           <p class="visually-hidden" role="status">
-            {game ? `${caption}. ${hint}` : `${state.level} %, ${word}. ${state.mode ? modeLabel[state.mode] : 'Sin modo'}. ${status}.`}
+            {game ? `${caption}. ${hint}` : `${percent(state.level)}, ${word}. ${state.mode ? modeLabel[state.mode] : t('Sin modo', 'No mode')}. ${status}.`}
           </p>
         </div>
         {frozen && state.ackAt !== null && (
           <p class="last" role="alert">
-            Última confirmación a las {clockTime(state.ackAt)} · {state.acknowledged} %
+            {t('Última confirmación a las', 'Last confirmed at')} {clockTime(state.ackAt)} · {percent(state.acknowledged)}
           </p>
         )}
         {!device.owner && (
           <div class="ledger">
             <span>{capName(device)}</span>
             <b>
-              {device.cap} % · {levelWord(device.cap, device.cap)}
+              {percent(device.cap)} · {levelWord(device.cap, device.cap)}
             </b>
           </div>
         )}
@@ -262,12 +276,12 @@ export function Control({ session, state, online, devices, others, onChoose, onC
         </div>
         {off ? (
           <button class="plain spaced" onClick={onCheck}>
-            Comprobar otra vez
+            {t('Comprobar otra vez', 'Check again')}
           </button>
         ) : (
           session.modes.length > 0 && (
             <>
-              <div class="touches" role="group" aria-label="Forma de tocar">
+              <div class="touches" role="group" aria-label={t('Forma de tocar', 'Way of touching')}>
                 {touches(device).map((touch) => (
                   <button key={touch} aria-pressed={touch === how.touch} disabled={state.holding && touch !== how.touch} onClick={() => tune({ touch })}>
                     <Icon name={touch} />
@@ -279,7 +293,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
                 {(how.touch === 'arrastre' || how.touch === 'toque') && <Stepper session={session} state={state} touch={how.touch} />}
                 {game?.asking && <Answer table={game} />}
                 {game && !game.asking && (
-                  <div class="rhythms games" role="group" aria-label="Juego">
+                  <div class="rhythms games" role="group" aria-label={t('Juego', 'Game')}>
                     {GAMES.map((name) => (
                       <button key={name} aria-pressed={name === how.game} disabled={state.holding && name !== how.game} onClick={() => tune({ game: name })}>
                         <Icon name={name} />
@@ -290,7 +304,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
                 )}
                 {how.touch === 'corazon' &&
                   (heart.link === 'on' || state.holding ? (
-                    <div class="rhythms rules" role="group" aria-label="Qué hace el pulso">
+                    <div class="rhythms rules" role="group" aria-label={t('Qué hace el pulso', 'What the pulse does')}>
                       {RULES.map((rule) => (
                         <button key={rule} aria-pressed={rule === how.rule} onClick={() => tune({ rule })}>
                           {ruleLabel[rule]}
@@ -299,11 +313,11 @@ export function Control({ session, state, online, devices, others, onChoose, onC
                     </div>
                   ) : (
                     <button class="plain" disabled={heart.link === 'connecting'} onClick={() => void band.choose()}>
-                      Conectar pulsera
+                      {t('Conectar pulsera', 'Connect band')}
                     </button>
                   ))}
                 {how.touch === 'ritmo' && (
-                  <div class="rhythms" role="group" aria-label="Ritmo">
+                  <div class="rhythms" role="group" aria-label={touchLabel.ritmo}>
                     {RHYTHMS.map((rhythm) => (
                       <button key={rhythm} aria-pressed={rhythm === how.rhythm} onClick={() => tune({ rhythm })}>
                         <Trace rhythm={rhythm} />
@@ -438,7 +452,10 @@ function Print({ session, state, how, tune, table }: { session: ControlSession; 
     <div class="field">
       <button
         class="touch"
-        aria-label={`Huella. ${touchLabel[how.touch]}${state.simulated ? ', con el simulador' : ''}. Con teclado, usa espacio y las flechas arriba y abajo.`}
+        aria-label={t(
+          `Huella. ${touchLabel[how.touch]}${state.simulated ? ', con el simulador' : ''}. Con teclado, usa espacio y las flechas arriba y abajo.`,
+          `Print. ${touchLabel[how.touch]}${state.simulated ? ', on the simulator' : ''}. With a keyboard, use space and the up and down arrows.`,
+        )}
         aria-pressed={state.holding}
         aria-disabled={!state.holding && !session.ready()}
         onPointerDown={(e) => {
@@ -494,26 +511,28 @@ function Print({ session, state, how, tune, table }: { session: ControlSession; 
       </button>
       {how.touch === 'arrastre' && session.modes.length > 0 && (
         <div class="guide" aria-hidden="true" style={{ '--at': state.level / device.cap }}>
-          <b>Más</b>
+          <b>{t('Más', 'More')}</b>
           <span />
-          <b>Menos</b>
+          <b>{t('Menos', 'Less')}</b>
         </div>
       )}
       {!table?.secret && <Dials device={device} how={how} tune={tune} />}
       {!device.owner && session.modes.length > 0 && (how.touch === 'arrastre' || how.touch === 'anillos') && (
         <div class="mark" aria-hidden="true">
           <span>{capName(device)}</span>
-          <b>{device.cap} %</b>
+          <b>{percent(device.cap)}</b>
         </div>
       )}
       {(frozen || state.simulated) && (
         <span class={frozen ? 'frozen' : 'frozen pretend'} aria-hidden="true">
-          {frozen ? 'Congelada' : 'Simulador'}
+          {frozen ? t('Sin conexión', 'Offline') : t('Simulador', 'Simulator')}
         </span>
       )}
     </div>
   );
 }
+
+const LEVEL = t('Nivel', 'Level');
 
 /** The numbers of a way to touch, standing at both sides of the print. They can move while it plays. */
 function Dials({ device, how, tune }: { device: Device; how: How; tune: (change: Partial<How>) => void }) {
@@ -528,39 +547,39 @@ function Dials({ device, how, tune }: { device: Device; how: How; tune: (change:
     <>
       {(touch === 'azar' || touch === 'ritmo' || heart || games) && (
         <div class="dial left" style={{ '--from': single ? 0 : low / cap, '--to': high / cap }}>
-          <b>{high} %</b>
+          <b>{percent(high)}</b>
           <span>
-            <Slide label={single ? 'Nivel' : 'Nivel más alto'} text={`${high} %`} value={high} max={cap} onInput={(v) => tune({ high: v, low: Math.min(v, low) })} />
-            {!single && <Slide label="Nivel más bajo" text={`${low} %`} value={low} max={cap} onInput={(v) => tune({ low: v, high: Math.max(v, high) })} />}
+            <Slide label={single ? LEVEL : t('Nivel más alto', 'Highest level')} text={percent(high)} value={high} max={cap} onInput={(v) => tune({ high: v, low: Math.min(v, low) })} />
+            {!single && <Slide label={t('Nivel más bajo', 'Lowest level')} text={percent(low)} value={low} max={cap} onInput={(v) => tune({ low: v, high: Math.max(v, high) })} />}
           </span>
-          {single ? <small>Nivel</small> : <b>{low} %</b>}
+          {single ? <small>{LEVEL}</small> : <b>{percent(low)}</b>}
         </div>
       )}
       {(touch === 'azar' || touch === 'toque' || games) && (
         <div class="dial right" style={{ '--from': 0, '--to': (ms - MIN_TAP_MS) / Math.max(1, maxMs - MIN_TAP_MS) }}>
           <b>{secondsText(ms)}</b>
           <span>
-            <Slide label="Duración" text={secondsText(ms)} value={ms} min={MIN_TAP_MS} max={maxMs} step={100} onInput={(v) => tune({ ms: v })} />
+            <Slide label={t('Duración', 'Duration')} text={secondsText(ms)} value={ms} min={MIN_TAP_MS} max={maxMs} step={100} onInput={(v) => tune({ ms: v })} />
           </span>
-          <small>{touch === 'azar' ? 'Hasta' : 'Dura'}</small>
+          <small>{touch === 'azar' ? t('Hasta', 'Up to') : t('Dura', 'Lasts')}</small>
         </div>
       )}
       {touch === 'ritmo' && (
         <div class="dial right" style={{ '--from': 0, '--to': (speed - 25) / 175 }}>
-          <b>{speed} %</b>
+          <b>{percent(speed)}</b>
           <span>
-            <Slide label="Velocidad" text={`${speed} %`} value={speed} min={25} max={200} step={5} onInput={(v) => tune({ speed: v })} />
+            <Slide label={t('Velocidad', 'Speed')} text={percent(speed)} value={speed} min={25} max={200} step={5} onInput={(v) => tune({ speed: v })} />
           </span>
-          <small>Velocidad</small>
+          <small>{t('Velocidad', 'Speed')}</small>
         </div>
       )}
       {heart && (
         <div class="dial right" style={{ '--from': 0, '--to': (limit - MIN_LIMIT) / (MAX_LIMIT - MIN_LIMIT) }}>
           <b>{limit}</b>
           <span>
-            <Slide label="Pulsaciones" text={`${limit} pulsaciones por minuto`} value={limit} min={MIN_LIMIT} max={MAX_LIMIT} onInput={(v) => tune({ limit: v })} />
+            <Slide label={t('Pulsaciones', 'Heart rate')} text={t(`${limit} pulsaciones por minuto`, `${limit} beats per minute`)} value={limit} min={MIN_LIMIT} max={MAX_LIMIT} onInput={(v) => tune({ limit: v })} />
           </span>
-          <small>{single ? 'Pulso' : 'Máximo'}</small>
+          <small>{single ? t('Pulso', 'Pulse') : t('Máximo', 'Max')}</small>
         </div>
       )}
     </>
@@ -586,14 +605,14 @@ function Stepper({ session, state, touch }: { session: ControlSession; state: Co
   const { device } = session;
   const up = state.link === 'up' && state.mode !== null && !device.grant.paused;
   return (
-    <div class="stepper" role="group" aria-label="Nivel">
-      <button class="step" aria-label="Bajar un nivel" onClick={() => session.step(-1)} disabled={!up || state.level <= 0}>
+    <div class="stepper" role="group" aria-label={LEVEL}>
+      <button class="step" aria-label={t('Bajar el nivel', 'Lower the level')} onClick={() => session.step(-1)} disabled={!up || state.level <= 0}>
         −
       </button>
       <span>
-        {state.holding ? 'Ahora' : touch === 'toque' ? 'Nivel' : 'Empieza en'} <b>{state.level} %</b>
+        {state.holding ? t('Ahora', 'Now') : touch === 'toque' ? LEVEL : t('Empieza en', 'Starts at')} <b>{percent(state.level)}</b>
       </span>
-      <button class="step" aria-label="Subir un nivel" onClick={() => session.step(1)} disabled={!up || state.level >= device.cap}>
+      <button class="step" aria-label={t('Subir el nivel', 'Raise the level')} onClick={() => session.step(1)} disabled={!up || state.level >= device.cap}>
         +
       </button>
     </div>

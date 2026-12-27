@@ -2,9 +2,10 @@ import { longestMs, type DeviceKeyCreated, type DeviceKeyShot, type DeviceKeyVie
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
-import { modeLabel, secondsText } from '../ui/format';
+import { modeLabel, percent, secondsText, theirs } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
+import { t } from '../ui/language';
 import { onTheme } from '../ui/theme';
 import { Slide } from './Control';
 
@@ -70,7 +71,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
     setBusy(true);
     setError('');
     try {
-      const what = request ? `hasta ${device!.cap} %` : shot ? `${modeLabel[shot.mode]} ${shot.intensity} % · ${secondsText(shot.durationMs)}` : 'Parar';
+      const what = request ? `${t('hasta', 'up to')} ${percent(device!.cap)}` : shot ? `${modeLabel[shot.mode]} ${percent(shot.intensity)} · ${secondsText(shot.durationMs)}` : t('Parar', 'Stop');
       const key = await api.createKey(device!.id, { name: `${request ? 'Widget' : 'iPhone'} · ${what}`, shot: request && shot ? widgetShot(shot) : shot });
       if (request) {
         const href = returnIntent(request, location.origin, device!, key, level);
@@ -86,11 +87,9 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   if (back)
     return (
       <main id="main" class="widget">
-        <h1>
-          Ya está <i>puesto</i>
-        </h1>
+        <h1>{t('Widget listo', 'Widget ready')}</h1>
         <a class="action big link" href={back}>
-          Volver a la pantalla de inicio
+          {t('Volver a la pantalla de inicio', 'Back to the home screen')}
         </a>
       </main>
     );
@@ -99,27 +98,27 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   return (
     <main id="main" class={'widget' + (mode === 'shock' ? ' electro' : '')}>
       <h1>
-        {request ? <>Tu <i>widget</i></> : <>¿Qué manda <i>el botón?</i></>}
+        {request ? t(<>Tu <i>widget</i></>, <>Your <i>widget</i></>) : t(<>Botón para <i>el iPhone</i></>, <>iPhone <i>button</i></>)}
       </h1>
       {device && devices!.length > 1 ? (
         <label class="device">
           <Icon name="Aparatos" class="small" />
-          <span class="visually-hidden">Aparato</span>
+          <span class="visually-hidden">{t('Aparato', 'Device')}</span>
           <select value={device.id} onChange={(e) => pick(devices!.find((d) => d.id === e.currentTarget.value)!)}>
             {devices!.map((d) => (
               <option value={d.id} key={d.id}>
-                {d.owner || !d.ownerName ? d.name : `${d.name} de ${d.ownerName}`}
+                {d.owner || !d.ownerName ? d.name : theirs(d.name, d.ownerName)}
               </option>
             ))}
           </select>
           <Icon name="chevron" class="small" />
         </label>
       ) : (
-        <p class="sub">{device ? device.name : devices ? 'Todavía no tienes ningún aparato. Añádelo en ConCurrent y vuelve a poner el widget.' : error ? '' : 'Buscando tus aparatos…'}</p>
+        <p class="sub">{device ? device.name : devices ? t('No tienes ningún aparato. Añade uno en ConCurrent y vuelve aquí.', 'You have no devices. Add one in ConCurrent and come back.') : error ? '' : t('Cargando…', 'Loading…')}</p>
       )}
       {device && mode && (
         <>
-          <div class="modes" role="group" aria-label="Modo">
+          <div class="modes" role="group" aria-label={t('Modo', 'Mode')}>
             {modes.map((m) => (
               <button key={m} aria-pressed={mode === m} class={'mode-pill' + (m === 'shock' ? ' mode-electro' : '') + (mode === m ? ' active' : '')} onClick={() => setMode(m)}>
                 {modeLabel[m]}
@@ -129,18 +128,18 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
           <div class="field">
             <Gauge level={level} mode={mode} />
             <div class="dial left" style={{ '--from': 0, '--to': (level - 1) / Math.max(1, device.cap - 1) }}>
-              <b>{level} %</b>
+              <b>{percent(level)}</b>
               <span>
-                <Slide label="Intensidad" text={`${level} %`} value={level} max={device.cap} onInput={setLevel} />
+                <Slide label={t('Intensidad', 'Intensity')} text={percent(level)} value={level} max={device.cap} onInput={setLevel} />
               </span>
-              <small>Nivel</small>
+              <small>{t('Nivel', 'Level')}</small>
             </div>
             <div class="dial right" style={{ '--from': 0, '--to': (ms - MIN_MS) / Math.max(1, longest(device) - MIN_MS) }}>
               <b>{secondsText(ms)}</b>
               <span>
-                <Slide label="Duración" text={secondsText(ms)} value={ms} min={MIN_MS} max={longest(device)} step={100} onInput={setMs} />
+                <Slide label={t('Duración', 'Duration')} text={secondsText(ms)} value={ms} min={MIN_MS} max={longest(device)} step={100} onInput={setMs} />
               </span>
-              <small>Dura</small>
+              <small>{t('Dura', 'Lasts')}</small>
             </div>
           </div>
         </>
@@ -152,20 +151,20 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
       )}
       {error && !devices && (
         <button class="action big" onClick={load}>
-          Reintentar
+          {t('Reintentar', 'Try again')}
         </button>
       )}
       {device && mode && (
         <button class="action big" disabled={busy} onClick={() => create({ mode, intensity: level, durationMs: ms })}>
-          {request ? 'Poner en el widget' : 'Crear el botón'}
+          {request ? t('Guardar widget', 'Save widget') : t('Crear botón', 'Create button')}
         </button>
       )}
       {device && request && (
-        <p class="sub">{mode ? 'El modo y el nivel se cambian luego en el propio widget.' : 'No tienes permiso para enviar nada a este aparato.'}</p>
+        <p class="sub">{mode ? t('El modo y el nivel se pueden cambiar en el widget.', 'You can change the mode and the level on the widget.') : t('No tienes permiso para enviar nada a este aparato.', 'You are not allowed to send anything to this device.')}</p>
       )}
       {device && !request && (
         <button class="quiet" disabled={busy} onClick={() => create(null)}>
-          Solo el botón de parar
+          {t('Crear un botón de parar', 'Create a stop button')}
         </button>
       )}
       {device && !request && <Buttons key={device.id} api={api} device={device} />}
@@ -181,21 +180,26 @@ function Shortcut({ address }: { address: string }) {
   return (
     <main id="main" class="widget">
       <h1>
-        Ponlo en <i>tu iPhone</i>
+        {t(<>Ponlo en <i>tu iPhone</i></>, <>Put it on <i>your iPhone</i></>)}
       </h1>
-      <input ref={field} class="ink-input" readOnly value={address} aria-label="Dirección del botón" onFocus={(e) => e.currentTarget.select()} />
+      <input ref={field} class="ink-input" readOnly value={address} aria-label={t('Dirección del botón', 'Button address')} onFocus={(e) => e.currentTarget.select()} />
       <button class="action big" onClick={copy}>
-        {copied ? 'Copiada' : 'Copiar la dirección'}
+        {copied ? t('Copiada', 'Copied') : t('Copiar la dirección', 'Copy the address')}
       </button>
       <ol class="steps">
-        <li>Abre la app Atajos y crea un atajo nuevo.</li>
-        <li>Añade la acción «Obtener contenido de URL» y pega la dirección.</li>
-        <li>Toca «Mostrar más» y cambia GET por POST.</li>
-        <li>En los detalles del atajo, toca «Añadir a pantalla de inicio».</li>
+        <li>{t('Abre la app Atajos y crea un atajo nuevo.', 'Open the Shortcuts app and create a new shortcut.')}</li>
+        <li>{t('Añade la acción «Obtener contenido de URL» y pega la dirección.', 'Add the “Get Contents of URL” action and paste the address.')}</li>
+        <li>{t('Toca «Mostrar más» y cambia GET por POST.', 'Tap “Show More” and change GET to POST.')}</li>
+        <li>{t('En los detalles del atajo, toca «Añadir a pantalla de inicio».', 'In the shortcut details, tap “Add to Home Screen”.')}</li>
       </ol>
-      <p class="sub">También puedes usarlo desde el widget de Atajos, el botón de acción, el Apple Watch o Siri. Quien tenga la dirección puede usar el botón, y no la volverás a ver aquí.</p>
+      <p class="sub">
+        {t(
+          'También funciona desde el widget de Atajos, el botón de acción, el Apple Watch y Siri. Quien tenga la dirección puede usarlo. Cópiala ahora, no se vuelve a mostrar.',
+          'It also works from the Shortcuts widget, the Action button, Apple Watch and Siri. Anyone with the address can use it. Copy it now, it is not shown again.',
+        )}
+      </p>
       <a class="quiet" href="/">
-        Volver a ConCurrent
+        {t('Volver a ConCurrent', 'Back to ConCurrent')}
       </a>
     </main>
   );
@@ -211,12 +215,12 @@ function Buttons({ api, device }: { api: ApiClient; device: Device }) {
   if (!keys.length && !error) return null;
   return (
     <details class="buttons">
-      <summary>Botones que ya existen</summary>
+      <summary>{t('Botones y widgets creados', 'Buttons and widgets you made')}</summary>
       {keys.map((key) => (
         <div class="formrow" key={key.id}>
           <span>{key.name}</span>
-          <button class="quiet" aria-label={`Quitar ${key.name}`} onClick={() => void revoke(key)}>
-            Quitar
+          <button class="quiet" aria-label={`${t('Quitar', 'Remove')} ${key.name}`} onClick={() => void revoke(key)}>
+            {t('Quitar', 'Remove')}
           </button>
         </div>
       ))}

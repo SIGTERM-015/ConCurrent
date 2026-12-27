@@ -31,11 +31,15 @@ function serviceWorker(): Plugin {
   };
 }
 
+/** For Vitest, whose own types come with another Vite. */
+const tests = { test: { setupFiles: ['src/test-setup.ts'] } };
+
 // Preact needs no plugin: the automatic JSX runtime is enough, and hooks need no refresh transform.
 export default defineConfig({
   oxc: { jsx: { runtime: 'automatic', importSource: 'preact' } },
   build: { outDir: 'dist', target: 'es2022' },
   plugins: [serviceWorker()],
+  ...tests,
   server: {
     // `cf dev` takes Vite's default port, 5173. Point WORKER_URL at any other Worker.
     port: 5174,

@@ -1,6 +1,7 @@
 // Clerk through its hosted browser bundles, as its JavaScript quickstart loads them. Since v6 the forms ship
 // apart from the SDK. Both come from the instance's own address, which pairs their versions.
 import type { Auth } from './index';
+import { language } from '../ui/language';
 import { color } from '../ui/theme';
 
 type ClerkGlobal = {
@@ -47,9 +48,9 @@ const who = (clerk: ClerkGlobal) => (clerk.isSignedIn ? (clerk.user?.id ?? null)
 
 export async function startClerk(publishableKey: string): Promise<Auth> {
   const npm = `https://${frontendApi(publishableKey)}/npm`;
-  const [spanish] = await Promise.all([
-    // Without it the form still works, in English.
-    import('@clerk/localizations/es-ES').then(({ esES }) => ({
+  const [localization] = await Promise.all([
+    // The form comes in English. Without this it still works.
+    language === 'es' && import('@clerk/localizations/es-ES').then(({ esES }) => ({
       ...esES,
       // Their Spanish has no text for the combined form yet.
       signIn: { ...esES.signIn, start: { ...esES.signIn?.start, titleCombined: 'Tu cuenta' } },
@@ -59,7 +60,7 @@ export async function startClerk(publishableKey: string): Promise<Auth> {
   ]);
   const clerk = window.Clerk;
   if (!clerk) throw new Error('Clerk did not start');
-  await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor }, localization: spanish });
+  await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor }, localization: localization || undefined });
 
   // Another person, or nobody: start again so nothing of the last one stays on screen.
   const started = who(clerk);

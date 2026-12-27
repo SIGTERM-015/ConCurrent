@@ -94,7 +94,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		const phone = await world.person({ user: 'user_owner' });
 		await phone.goto(`${world.origin}/?widget=7&state=nonce-of-the-widget`);
 		await phone.getByRole('button', { name: 'Electro', exact: true }).tap();
-		await phone.getByRole('button', { name: 'Poner en el widget' }).tap();
+		await phone.getByRole('button', { name: 'Guardar widget' }).tap();
 		const href = await phone.getByRole('link', { name: 'Volver a la pantalla de inicio' }).getAttribute('href');
 		const extra = (name) => decodeURIComponent(new RegExp(`;S\\.${name}=([^;]*);`).exec(href)[1]);
 		assert.equal(extra('server'), world.origin);
@@ -122,14 +122,15 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await owner.getByRole('button', { name: '+ Invitar' }).tap();
 		await owner.getByRole('button', { name: 'Enlace público' }).tap();
 		await owner.getByLabel('Vibración').check();
-		await owner.getByLabel(/^Tope/).fill('10');
+		await owner.getByLabel(/^Intensidad/).fill('10');
 		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
 		const link = await owner.getByLabel('Enlace de invitación').inputValue();
 
-		const preview = await (await fetch(link)).text();
+		const preview = await (await fetch(link, { headers: { 'Accept-Language': 'es-ES,es;q=0.9' } })).text();
 		const shown = (property) => new RegExp(`property="og:${property}" content="([^"]*)"`).exec(preview)?.[1];
 		assert.match(shown('title'), /invitado$/);
 		assert.match(shown('description'), /^Abre el enlace para controlar .+\.$/);
+		assert.match(await (await fetch(link)).text(), /content="Open the link to control /);
 		const picture = await fetch(shown('image'));
 		assert.equal(picture.headers.get('content-type'), 'image/jpeg');
 
@@ -147,14 +148,14 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await owner.locator('.action.danger').tap();
 		await owner.getByText('Enlace anulado').waitFor();
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');
-		await guest.getByText('Esta invitación terminó').waitFor({ timeout: 15_000 });
+		await guest.getByText('Invitación terminada').waitFor({ timeout: 15_000 });
 		await staysStopped();
 		await guestTouch.up(1);
 	});
 
 	await t.test('someone with no device accepts an invitation with a new account, uses it and loses it', async () => {
 		await owner.getByRole('button', { name: '+ Invitar' }).tap();
-		await owner.getByLabel('¿A quién invitas?').fill('Vera');
+		await owner.getByLabel('Su nombre').fill('Vera');
 		await owner.getByLabel('Vibración').check();
 		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
 		const link = await owner.getByLabel('Enlace de invitación').inputValue();
@@ -177,7 +178,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await owner.getByRole('button', { name: 'Quitar acceso' }).tap();
 		await owner.getByRole('button', { name: 'Quitar', exact: true }).tap();
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');
-		await vera.getByText('Ya estás dentro').waitFor({ timeout: 15_000 });
+		await vera.getByText('¿Qué vas a controlar?').waitFor({ timeout: 15_000 });
 		await staysStopped();
 		await veraTouch.up(1);
 	});

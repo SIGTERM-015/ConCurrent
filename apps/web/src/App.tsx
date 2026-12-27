@@ -13,6 +13,8 @@ import { Cuenta } from './screens/Cuenta';
 import { Acceso, summary } from './screens/Acceso';
 import { draftStore, Setup, type Draft } from './screens/Setup';
 import { Brand, Icon } from './ui/icons';
+import { listText, pageLabel } from './ui/format';
+import { language, LANGUAGES, setLanguage, t } from './ui/language';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
 
 const PAGES = ['Control', 'Acceso', 'Aparatos'] as const;
@@ -169,7 +171,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     try {
       const next = await api.pauseDevice(d.id, paused);
       setDevices((list) => list && list.map((x) => (x.id === next.id ? next : x)));
-      toast(paused ? 'Todos en pausa' : 'Pueden seguir');
+      toast(paused ? t('Todos en pausa', 'Everyone paused') : t('Todos reanudados', 'Everyone resumed'));
     } catch (error) {
       toast(explain(error));
     }
@@ -180,7 +182,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   // Only the owner manages people, and a guest has no account to connect anything with.
   const pages = PAGES.filter((p) => (p === 'Acceso' ? device?.owner : p === 'Aparatos' ? auth.kind !== 'guest' : true));
   const page = pages.includes(asked) ? asked : 'Control';
-  useEffect(() => void (document.title = `${page} · ConCurrent`), [page]);
+  useEffect(() => void (document.title = `${pageLabel[page]} · ConCurrent`), [page]);
   const firstTime = auth.kind !== 'guest' && devices?.length === 0;
   const setup = !loadError && draft;
   const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
@@ -188,7 +190,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   return (
     <ShellContext.Provider value={{ live: troubled === session ? session && live : troubled!.state, about: others.length ? troubled?.device.name : undefined, stop: () => void troubled?.stop(), toast, message }}>
       <a class="skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
-        Ir al contenido
+        {t('Ir al contenido', 'Skip to content')}
       </a>
       <header class="top">
         <div class="brand">
@@ -196,17 +198,17 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <span>ConCurrent</span>
         </div>
         {device && !loadError && (
-          <nav class="nav" aria-label="Pantallas">
+          <nav class="nav" aria-label={t('Pantallas', 'Screens')}>
             {pages.map((p) => (
               <button key={p} aria-current={p === page && !setup ? 'page' : undefined} onClick={() => go(p)}>
                 <Icon name={p} />
-                <span>{p}</span>
+                <span>{pageLabel[p]}</span>
               </button>
             ))}
           </nav>
         )}
         <div class="top-end">
-          <button class="account" aria-label="Tu cuenta" onClick={() => setSheet('account')}>
+          <button class="account" aria-label={t('Tu cuenta', 'Your account')} onClick={() => setSheet('account')}>
             <Icon name="cuenta" />
           </button>
         </div>
@@ -214,44 +216,39 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       <StopFailed />
       {api.kind === 'demo' && !(device?.owner && device.paused) ? (
         <p class="strip">
-          <b>Demostración.</b> Nada de lo que toques llega a un aparato.
+          <b>Demo.</b> {t('No hay ningún aparato conectado.', 'No device is connected.')}
         </p>
       ) : !device || setup || loadError ? null : device.owner && device.paused ? (
         <p class="strip">
           <span>
-            <b>En pausa.</b> Solo tú puedes usar {device.name}.
+            <b>{t('En pausa.', 'Paused.')}</b> {t(`Solo tú puedes usar ${device.name}.`, `Only you can use ${device.name}.`)}
           </span>
-          <button onClick={() => void pause(device, false)}>Reanudar</button>
+          <button onClick={() => void pause(device, false)}>{t('Reanudar', 'Resume')}</button>
         </p>
       ) : (
         live?.simulated && (
           <p class="strip">
             <span>
-              <b>Simulador.</b> {device.name} no está conectado: aquí no llega nada.
+              <b>{t('Simulador.', 'Simulator.')}</b> {t(`${device.name} no está conectado.`, `${device.name} is not connected.`)}
             </span>
-            {device.owner && <button onClick={() => link(device)}>Conectar</button>}
+            {device.owner && <button onClick={() => link(device)}>{t('Conectar', 'Connect')}</button>}
           </p>
         )
       )}
       <main id="main" tabIndex={-1}>
         {guestOver ? (
           <Entry
-            title={
-              <>
-                Esta invitación <i>terminó</i>
-              </>
-            }
-            text="Pide un enlace nuevo a quien te invitó."
+            title={t('Invitación terminada', 'Invitation over')}
+            text={t('Pide un enlace nuevo a quien te invitó.', 'Ask whoever invited you for a new link.')}
           />
         ) : loadError ? (
-          <Failed title="No puedo cargar tus aparatos" error={loadError} retry={() => load()} />
+          <Failed title={t('Tus aparatos no han cargado', 'Your devices did not load')} error={loadError} retry={() => load()} />
         ) : !devices ? (
-          <Entry title="Un momento" text="Buscando tus aparatos…" />
+          <Entry title={t('Cargando', 'Loading')} text="" />
         ) : setup ? (
           <Setup
             api={api}
             draft={setup}
-            first={firstTime}
             onDraft={setDraft}
             onLeave={() => setDraft(null)}
             onDone={async (id) => {
@@ -263,7 +260,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         ) : firstTime ? (
           <Bienvenida onAdd={() => setDraft({})} />
         ) : !device || !session || !live ? (
-          <Entry title="Nada que tocar" text="Esta invitación ya no tiene ningún aparato." retry={() => void load()} />
+          <Entry title={t('Sin aparatos', 'No devices')} text={t('Esta invitación ya no tiene ningún aparato.', 'This invitation no longer has any device.')} retry={() => void load()} />
         ) : page === 'Control' ? (
           <Control
             session={session}
@@ -313,20 +310,19 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
 export function Entry({ title, text, retry, home }: { title: ComponentChildren; text: string; retry?: () => void; home?: boolean }) {
   return (
     <section class="side entry">
-      <div class="folio">La huella</div>
       <h1>{title}</h1>
-      <p class="intro">{text}</p>
+      {text && <p class="intro">{text}</p>}
       {retry && (
         <div class="actions">
           <button class="action" onClick={retry}>
-            Reintentar
+            {t('Reintentar', 'Try again')}
           </button>
         </div>
       )}
       {home && (
         <div class="actions">
           <a class="action link" href="/">
-            Ir a ConCurrent
+            {t('Ir a ConCurrent', 'Go to ConCurrent')}
           </a>
         </div>
       )}
@@ -358,7 +354,7 @@ export function Failed({ title, error, retry }: { title: string; error: unknown;
     };
   }, [waiting]);
   return waiting ? (
-    <Entry title="Sin conexión" text="No llego al servidor. Sigo intentándolo y entraré solo." retry={go} />
+    <Entry title={t('Sin conexión', 'Offline')} text={t('Se abrirá en cuanto vuelva.', 'It will open as soon as you are back online.')} retry={go} />
   ) : (
     <Entry title={title} text={explain(error)} retry={go} />
   );
@@ -367,6 +363,7 @@ export function Failed({ title, error, retry }: { title: string; error: unknown;
 /** Signed-out view: Clerk's sign-in, in the house colours. With an invitation, who sends it and what it allows. */
 export function SignIn({ auth, invitation }: { auth: Auth; invitation?: InvitationPreview }) {
   const el = useRef<HTMLDivElement>(null);
+  const other = language === 'es' ? 'en' : 'es';
   useEffect(() => {
     // The form routes in the hash too, and would take one of our pages for a step of its own.
     if (pageInHash()) history.replaceState(null, '', location.pathname + location.search);
@@ -381,32 +378,35 @@ export function SignIn({ auth, invitation }: { auth: Auth; invitation?: Invitati
       {invitation && !invitation.used ? (
         <>
           <h1>
-            {invitation.ownerName ?? 'Alguien'} te <i>invita</i>
+            {t(<>{invitation.ownerName ?? 'Alguien'} te <i>invita</i></>, <>{invitation.ownerName ?? 'Someone'} <i>invited</i> you</>)}
           </h1>
           <p class="offer">
-            {new Intl.ListFormat('es').format(invitation.devices)}. {summary({ grant: invitation.grant })}.
+            {listText(invitation.devices)}. {summary({ grant: invitation.grant })}.
           </p>
-          <p class="intro">Entra o crea tu cuenta y ya está. No necesitas tener ningún aparato.</p>
+          <p class="intro">{t('Entra o crea una cuenta para usarlo. No necesitas tener un aparato.', 'Sign in or create an account to use it. You do not need a device of your own.')}</p>
         </>
       ) : (
         <>
-          <h1>Entra</h1>
+          <h1>{t('Entra', 'Sign in')}</h1>
           <p class="intro">
             {invitation
-              ? 'Este enlace ya se usó. Si fuiste tú, entra con la misma cuenta.'
-              : 'Para usar tu aparato, o el de quien te invite. No hace falta tener uno.'}
+              ? t('Este enlace ya se ha usado. Si fuiste tú, entra con la misma cuenta.', 'This link was already used. If it was you, sign in with the same account.')
+              : t('Controla tu PiShock u OpenShock, o el de quien te invite.', 'Control your PiShock or OpenShock, or the one of whoever invites you.')}
           </p>
         </>
       )}
       <div ref={el} />
       {!invitation && (
         <details class="by-hand">
-          <summary>Tengo un código de invitación</summary>
+          <summary>{t('Tengo un código de invitación', 'I have an invitation code')}</summary>
           <CodeForm />
         </details>
       )}
       <p class="sub">
-        ¿Solo quieres mirar? <a href="/?demo">Abre la demostración</a>.
+        <a href="/?demo">{t('Probar sin cuenta', 'Try it without an account')}</a> ·{' '}
+        <button class="quiet" lang={other} onClick={() => setLanguage(other)}>
+          {LANGUAGES[other]}
+        </button>
       </p>
     </main>
   );

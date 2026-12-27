@@ -107,7 +107,7 @@ describe('HttpClient', () => {
     const { calls, fetcher } = server();
     const stop = new HttpClient(() => new Promise(() => {}), fetcher).stop('d1').catch((e) => e);
     await vi.advanceTimersByTimeAsync(5000);
-    expect(explain(await stop)).toBe('No llego al servidor. Comprueba tu conexión.');
+    expect(explain(await stop)).toBe('No hay conexión con el servidor. Comprueba tu red.');
     expect(calls).toEqual([]);
     vi.useRealTimers();
   });

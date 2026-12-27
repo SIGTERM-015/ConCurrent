@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError } from '../api/client';
 import { explain } from '../api/errors';
+import { t } from './language';
 import { StopFailed, Toast } from './shell';
 
 /** A modal sheet on the native dialog. Everything behind it goes inert, so it carries its own notices. */
@@ -25,7 +26,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
       <div class="sheet-inner">
         <div class="between">
           <h2 id="sheet-title">{title}</h2>
-          <button class="x" aria-label="Cerrar" onClick={() => ref.current?.close()}>
+          <button class="x" aria-label={t('Cerrar', 'Close')} onClick={() => ref.current?.close()}>
             ×
           </button>
         </div>
@@ -76,7 +77,10 @@ export function ConfirmSheet({
       <p>{text}</p>
       {unconfirmed && (
         <p class="error" role="alert">
-          El aparato no ha confirmado que haya parado. Si sigues, ya no podré pararlo desde aquí: apágalo o quítalo antes.
+          {t(
+            'El aparato no ha confirmado la parada. Si sigues, ya no se podrá parar desde aquí. Apágalo o quítatelo antes.',
+            'The device did not confirm it stopped. If you go on, it can no longer be stopped from here. Turn it off or take it off first.',
+          )}
         </p>
       )}
       {error && (
@@ -86,10 +90,10 @@ export function ConfirmSheet({
       )}
       <div class="actions">
         <button class="action danger" disabled={busy} onClick={go}>
-          {unconfirmed ? 'Seguir de todas formas' : action}
+          {unconfirmed ? t('Seguir de todas formas', 'Continue anyway') : action}
         </button>
         <button class="plain" onClick={onClose}>
-          Cancelar
+          {t('Cancelar', 'Cancel')}
         </button>
       </div>
     </Sheet>

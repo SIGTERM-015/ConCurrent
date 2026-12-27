@@ -2,6 +2,7 @@
 import { useState } from 'preact/hooks';
 import { invitationPath } from '../auth';
 import { printURL } from '../ui/ink';
+import { t } from '../ui/language';
 import { Sheet } from '../ui/sheet';
 
 export function Bienvenida({ onAdd }: { onAdd: () => void }) {
@@ -9,12 +10,12 @@ export function Bienvenida({ onAdd }: { onAdd: () => void }) {
     <section class="side setup" aria-labelledby="hola-title">
       <img class="setup-print" src={printURL()} alt="" />
       <h1 id="hola-title">
-        Ya estás <i>dentro</i>
+        {t(<>¿Qué vas a <i>controlar</i>?</>, <>What will you <i>control</i>?</>)}
       </h1>
       <button class="action big" onClick={onAdd}>
-        Añadir un aparato
+        {t('Añadir un aparato', 'Add a device')}
       </button>
-      <p class="or">o</p>
+      <p class="or">{t('o', 'or')}</p>
       <CodeForm />
     </section>
   );
@@ -30,11 +31,11 @@ export function CodeForm() {
         e.preventDefault();
         const path = invitationPath(typed, location.origin);
         if (path) location.assign(path);
-        else setError('Ese código no es válido. Son 12 letras y números.');
+        else setError(t('Ese código no es válido. Son 12 letras y números.', 'That code is not valid. It has 12 letters and numbers.'));
       }}
     >
       <label class="ink-field">
-        <span>Código de invitación</span>
+        <span>{t('Código de invitación', 'Invitation code')}</span>
         <input
           class="ink-input"
           required
@@ -45,7 +46,7 @@ export function CodeForm() {
           value={typed}
           onInput={(e) => (setTyped(e.currentTarget.value), setError(''))}
         />
-        <small>Para usar el aparato de otra persona. También vale el enlace.</small>
+        <small>{t('Para usar el aparato de otra persona. También vale el enlace.', "To use someone else's device. The link works too.")}</small>
       </label>
       {error && (
         <p class="error" role="alert">
@@ -53,7 +54,7 @@ export function CodeForm() {
         </p>
       )}
       <button class="plain big" type="submit">
-        Usar código
+        {t('Usar código', 'Use code')}
       </button>
     </form>
   );
@@ -61,7 +62,7 @@ export function CodeForm() {
 
 export function CodeSheet({ onClose }: { onClose: () => void }) {
   return (
-    <Sheet title="Usar una invitación" onClose={onClose}>
+    <Sheet title={t('Usar una invitación', 'Use an invitation')} onClose={onClose}>
       <CodeForm />
     </Sheet>
   );

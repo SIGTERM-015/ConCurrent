@@ -7,6 +7,7 @@ import { startClerk } from './auth/clerk';
 import { App, Entry, Failed, SignIn } from './App';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
+import { language, t } from './ui/language';
 import { startTheme } from './ui/theme';
 import './styles.css';
 
@@ -21,7 +22,7 @@ const demo = () => render(<App api={new DemoClient()} auth={demoAuth} />, root);
 
 function fail(error: unknown) {
   console.error(error);
-  render(<Failed title="No puedo abrir la puerta" error={error} retry={start} />, root);
+  render(<Failed title={t('ConCurrent no ha cargado', 'ConCurrent did not load')} error={error} retry={start} />, root);
 }
 
 /** A public link opens at once. The other kind needs an account, and shows who invites until there is one. */
@@ -41,9 +42,9 @@ async function join(code: string) {
   }
 }
 const REFUSED: Record<string, string> = {
-  invitation_not_found: 'Esta invitación terminó',
-  invitation_used: 'Este enlace ya se usó',
-  own_invitation: 'Esta invitación es tuya',
+  invitation_not_found: t('Invitación terminada', 'Invitation over'),
+  invitation_used: t('Enlace ya usado', 'Link already used'),
+  own_invitation: t('La invitación es tuya', 'This invitation is yours'),
 };
 
 /** Clerk, ready to use. Null when there is none, which is already on the screen. */
@@ -58,7 +59,7 @@ async function account(): Promise<Auth | null> {
     return null;
   }
   if (config.clerkPublishableKey) return startClerk(config.clerkPublishableKey);
-  render(<Entry title="Falta un paso" text="Este ConCurrent todavía no tiene configurado el acceso con Clerk." />, root);
+  render(<Entry title={t('Falta configurar Clerk', 'Clerk is not set up')} text={t('Sin Clerk nadie puede entrar en este servidor.', 'Nobody can sign in to this server without it.')} />, root);
   return null;
 }
 
@@ -75,6 +76,7 @@ async function start() {
   }
 }
 
+document.documentElement.lang = language;
 startTheme();
 applyGrain();
 void start();

@@ -19,7 +19,7 @@ it('roulette sends nothing on an empty chamber, and the mode, level and time on 
   await page.getByRole('button', { name: 'Juegos', exact: true }).tap();
   await page.getByRole('button', { name: 'Electro' }).tap();
   await page.getByLabel('Nivel', { exact: true }).fill('35');
-  await page.locator('.caption').getByText('Una de las seis suelta 35 % durante 1 s.').waitFor();
+  await page.locator('.caption').getByText('Una de las seis envía 35 % durante 1 s.').waitFor();
   await shot(page, 'ruleta-phone');
   const print = page.locator('.touch');
   await print.tap();
@@ -29,7 +29,7 @@ it('roulette sends nothing on an empty chamber, and the mode, level and time on 
   await shot(page, 'ruleta-vacia-phone');
   expect(holds()).toHaveLength(0);
   await print.tap();
-  await page.locator('.caption').getByText('¡Te ha tocado!').waitFor();
+  await page.locator('.caption').getByText('Te ha tocado').waitFor();
   await shot(page, 'ruleta-tocado-phone');
   await until(() => last() === 'release');
   const sent = holds();
@@ -67,10 +67,10 @@ it('guess keeps the level secret until the answer, marked on the print', async (
   expect(await number(page)).toContain('?');
   const box = await page.locator('.touch').boundingBox();
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  await page.getByRole('button', { name: 'Creo que 40 %' }).waitFor();
+  await page.getByRole('button', { name: 'Responder 40 %' }).waitFor();
   await page.getByRole('button', { name: 'Más', exact: true }).tap();
   await shot(page, 'adivina-marcado-phone');
-  await page.getByRole('button', { name: 'Creo que 41 %' }).tap();
+  await page.getByRole('button', { name: 'Responder 41 %' }).tap();
   await page.locator('.caption').getByText(`Era ${level} %, has dicho 41 %. Toca para otra.`).waitFor();
   await shot(page, 'adivina-resultado-phone');
   expect(holds()).toHaveLength(before);

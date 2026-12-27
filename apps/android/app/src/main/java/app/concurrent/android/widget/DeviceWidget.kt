@@ -318,8 +318,8 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                 when {
                     display.waiting -> context.getString(if (display.running) R.string.button_stopping else R.string.button_waiting)
                     display.running -> context.getString(R.string.button_stop)
-                    size.width < WIDE -> "${shot.intensity} %"
-                    switches -> WidgetFormatting.shotLabel(context, shot).removePrefix(WidgetFormatting.modeLabel(context, shot.mode)).trim()
+                    size.width < WIDE -> context.getString(R.string.level, shot.intensity)
+                    switches -> WidgetFormatting.levelAndTime(context, shot)
                     else -> WidgetFormatting.shotLabel(context, shot)
                 },
                 tint,

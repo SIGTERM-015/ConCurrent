@@ -16,8 +16,12 @@ export async function page(c: Context<AppEnv>) {
     [`meta[property="og:${property}"]`, { element: (el: Element) => void el.setAttribute('content', content) }] as const;
   const page = new HTMLRewriter().on(...set('image', origin + '/og.jpg'));
   if (invitation) {
-    page.on(...set('title', invitation.ownerName ? `${invitation.ownerName} te ha invitado` : 'Te han invitado'));
-    page.on(...set('description', `Abre el enlace para controlar ${invitation.devices.join(' y ')}.`));
+    const { ownerName, devices } = invitation;
+    // Some apps ask from the phone, in its language. The ones that ask from a server do not say, and get English.
+    const spanish = /^es\b/i.test(c.req.header('Accept-Language') ?? '');
+    const names = new Intl.ListFormat(spanish ? 'es' : 'en').format(devices);
+    page.on(...set('title', spanish ? (ownerName ? `${ownerName} te ha invitado` : 'Te han invitado') : ownerName ? `${ownerName} invited you` : 'You are invited'));
+    page.on(...set('description', spanish ? `Abre el enlace para controlar ${names}.` : `Open the link to control ${names}.`));
   }
   const response = page.transform(found);
   if (!code) return response;

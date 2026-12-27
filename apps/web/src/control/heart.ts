@@ -1,5 +1,6 @@
 // A sports band that shares its pulse over Bluetooth, and what the control does with it. Any band with the standard
 // Heart Rate service works. The reading stays in this page.
+import { t } from '../ui/language';
 import { clamp } from './gesture';
 import { player } from './touch';
 
@@ -87,7 +88,7 @@ export class Band {
       device = await bluetooth()!.requestDevice({ filters: [{ services: ['heart_rate'] }] });
     } catch (error) {
       const closed = error instanceof DOMException && error.name === 'NotFoundError';
-      return this.set({ link: 'off', problem: closed ? null : 'No puedo usar el Bluetooth. Mira que esté encendido y permitido.' });
+      return this.set({ link: 'off', problem: closed ? null : t('El Bluetooth está apagado o sin permiso.', 'Bluetooth is off or not allowed.') });
     }
     if (device !== this.device) {
       this.device = device;
@@ -95,7 +96,7 @@ export class Band {
         if (this.device === device && this.state.link === 'on') void this.link(device, RETRY_MS);
       });
     }
-    this.set({ name: device.name ?? 'Pulsera' });
+    this.set({ name: device.name ?? t('la pulsera', 'the band') });
     await this.link(device, [0]);
   }
 
@@ -116,7 +117,7 @@ export class Band {
         device.gatt.disconnect();
       }
     }
-    this.set({ link: 'off', bpm: null, problem: `No puedo leer el pulso de ${this.state.name}.` });
+    this.set({ link: 'off', bpm: null, problem: t(`No se puede leer el pulso de ${this.state.name}.`, `Can't read the pulse from ${this.state.name}.`) });
   }
 
   private read(bpm: number | null) {

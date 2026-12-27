@@ -39,7 +39,7 @@ it('opens offline, shows a new release at once, and never keeps private answers'
   // Offline right after the first visit: the app itself still starts, and says what is wrong.
   await page.context().setOffline(true);
   await page.reload();
-  await page.getByText('No llego al servidor.').waitFor();
+  await page.getByText('Se abrirá en cuanto vuelva.').waitFor();
   await page.context().setOffline(false);
 
   const before = await cached(page);
@@ -53,7 +53,7 @@ it('opens offline, shows a new release at once, and never keeps private answers'
 
   await page.context().setOffline(true);
   await page.reload();
-  await page.getByText('No llego al servidor.').waitFor();
+  await page.getByText('Se abrirá en cuanto vuelva.').waitFor();
   expect(await page.evaluate(() => document.documentElement.dataset.release)).toBe('2');
 
   const [files] = Object.values(await cached(page));

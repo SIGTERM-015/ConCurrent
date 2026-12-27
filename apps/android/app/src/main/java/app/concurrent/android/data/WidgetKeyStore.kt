@@ -43,16 +43,6 @@ data class WidgetShot(
         .put("modes", modes.joinToString(","))
         .put("start", start)
 
-    fun formatLabel(modeLabel: String): String {
-        val durationText = if (durationMs % 1000 == 0) {
-            "${durationMs / 1000} s"
-        } else {
-            val tenths = durationMs / 100
-            "${tenths / 10},${tenths % 10} s"
-        }
-        return "$modeLabel $intensity % · $durationText"
-    }
-
     companion object {
         val VALID_MODES = setOf("vibrate", "sound", "shock")
 

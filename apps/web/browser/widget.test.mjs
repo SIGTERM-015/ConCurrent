@@ -14,7 +14,7 @@ for (const [size, options] of [['phone', PHONE], ['short', short]]) {
     await page.getByLabel('Intensidad').fill('45');
     await page.getByLabel('Duración').fill('2500');
     await shot(page, `widget-${size}`);
-    const send = page.getByRole('button', { name: 'Poner en el widget' });
+    const send = page.getByRole('button', { name: 'Guardar widget' });
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
     await send.click();
     await back(page).waitFor();
@@ -34,7 +34,7 @@ it('offers what the grant allows on a device of somebody else, and says when the
   expect(await vera.locator('.mode-pill').allInnerTexts()).toEqual(['Sonido']);
   expect(await vera.getByLabel('Duración').getAttribute('max')).toBe('2000');
   const nobody = await open(PHONE, { user: 'leo', path });
-  await nobody.getByText('Todavía no tienes ningún aparato.').waitFor();
+  await nobody.getByText('No tienes ningún aparato.').waitFor();
 });
 
 it('makes the address of a button for an iPhone, and takes it back', async () => {
@@ -43,15 +43,15 @@ it('makes the address of a button for an iPhone, and takes it back', async () =>
   await page.getByRole('button', { name: 'Tu cuenta' }).click();
   await page.getByRole('link', { name: 'Botón para el iPhone' }).click();
   await page.getByRole('button', { name: 'Electro', exact: true }).click();
-  await page.getByRole('button', { name: 'Crear el botón' }).click();
+  await page.getByRole('button', { name: 'Crear botón' }).click();
   expect(await page.getByLabel('Dirección del botón').inputValue()).toMatch(new RegExp(`^${w.origin}/b/ck_[\\w-]{43}$`));
   await shot(page, 'iphone-boton-phone');
   expect(keys()).toEqual([{ name: 'iPhone · Electro 20 % · 1 s', shot: { mode: 'shock', intensity: 20, durationMs: 1000 } }]);
   expect(w.hits('POST', /commands$/)).toEqual([]);
   await page.goto(w.origin + '/?boton');
-  await page.getByText('Botones que ya existen').click();
+  await page.getByText('Botones y widgets creados').click();
   await shot(page, 'iphone-botones-phone');
   await page.getByRole('button', { name: 'Quitar iPhone · Electro 20 % · 1 s' }).click();
-  await page.getByText('Botones que ya existen').waitFor({ state: 'detached' });
+  await page.getByText('Botones y widgets creados').waitFor({ state: 'detached' });
   expect(w.keys).toEqual([]);
 });

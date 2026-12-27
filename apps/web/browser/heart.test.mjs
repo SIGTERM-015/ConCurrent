@@ -35,8 +35,8 @@ async function wearing() {
 it('sends the level only while the pulse is past the limit, and rests when readings end', async () => {
   const { page, beat } = await wearing();
   await beat(90);
-  await page.getByRole('button', { name: 'Si pasa' }).tap();
-  await page.getByText('90 pulsaciones. Salta al pasar de 120.').waitFor();
+  await page.getByRole('button', { name: 'Por encima' }).tap();
+  await page.getByText('90 pulsaciones. Se activa por encima de 120.').waitFor();
   await shot(page, 'corazon-si-pasa-phone');
   await page.locator('.touch').tap();
   await until(() => holds().length > 1);
@@ -79,7 +79,7 @@ it('says when the band cannot be read, and hides the option without Bluetooth', 
   await page.evaluate(() => (window.__away = true));
   await page.getByRole('button', { name: 'Corazón' }).tap();
   await page.getByRole('button', { name: 'Conectar pulsera' }).tap();
-  await page.getByText('No puedo leer el pulso de Mi Band.').waitFor();
+  await page.getByText('No se puede leer el pulso de Mi Band.').waitFor();
   await page.locator('.touch').tap();
   expect(holds()).toEqual([]);
   const other = await open(undefined, { init: () => delete Navigator.prototype.bluetooth });

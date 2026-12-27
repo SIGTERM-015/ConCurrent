@@ -41,7 +41,7 @@ Owners store write-only PiShock or OpenShock credentials under a space. Connecti
 
 ## Web client and planned work
 
-The Spanish Preact PWA (`apps/web`) builds with Vite and is bundled into the Worker's static assets. It loads `CLERK_PUBLISHABLE_KEY` from `GET /config` at runtime, connects to `/api/v1/*` and `/api/v1/devices/:id/live`, includes connection/shocker linking, member/guest grants, and both mini-games (*Ruleta* and *Adivina*), and keeps an offline `?demo` mode.
+The Preact PWA (`apps/web`) builds with Vite and is bundled into the Worker's static assets. It loads `CLERK_PUBLISHABLE_KEY` from `GET /config` at runtime, connects to `/api/v1/*` and `/api/v1/devices/:id/live`, includes connection/shocker linking, member/guest grants, and both mini-games (Roulette and Guess), and keeps an offline `?demo` mode. It is in Spanish and English: `src/ui/language.ts` settles the language when the page opens, and every text is written in both, side by side, with `t(es, en)`.
 
 Several devices can follow one print. The page keeps one live link per device: the first device leads, and the others get the same mode and level, each clamped to its own cap. A device that is refused or cut stays out until the next touch while the rest go on. The Worker sees independent holds, so every grant is checked as usual.
 

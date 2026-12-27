@@ -3,7 +3,8 @@ import { clamp } from '../control/gesture';
 import { PLAYING, type ControlSession, type ControlState } from '../control/session';
 import { draw, tapMs, type Touch } from '../control/touch';
 import { CHAMBERS, fired, howClose, newRoulette, pull, type Game, type Guess } from '../games/logic';
-import { secondsText } from '../ui/format';
+import { percent, secondsText } from '../ui/format';
+import { t } from '../ui/language';
 
 type Settings = { touch: Touch; game: Game; low: number; high: number; ms: number };
 
@@ -38,14 +39,26 @@ export function useGame(session: ControlSession, state: ControlState, how: Setti
     height: marked === null || high === low ? 0 : (marked - low) / (high - low),
     caption: ((): [string, string] => {
       if (game === 'ruleta') {
-        if (state.holding) return ['¡Te ha tocado!', 'Toca otra vez para parar.'];
-        if (fired(round)) return ['Te ha tocado', 'Toca para otra ronda.'];
-        if (round.pulled > 0) return ['Vacía', round.pulled === CHAMBERS - 1 ? 'Solo queda una.' : `Quedan ${CHAMBERS - round.pulled}. Toca para probar otra.`];
-        return ['Toca para disparar', `Una de las seis suelta ${high} % durante ${secondsText(how.ms)}.`];
+        const left = CHAMBERS - round.pulled;
+        if (state.holding) return [t('Te ha tocado', 'Hit'), t('Toca otra vez para parar.', 'Tap again to stop.')];
+        if (fired(round)) return [t('Te ha tocado', 'Hit'), t('Toca para otra ronda.', 'Tap for another round.')];
+        if (round.pulled > 0) return [t('Vacía', 'Empty'), left === 1 ? t('Solo queda una.', 'One left.') : t(`Quedan ${left}. Toca para probar otra.`, `${left} left. Tap to try another.`)];
+        return [
+          t('Toca para disparar', 'Tap to fire'),
+          t(`Una de las seis envía ${percent(high)} durante ${secondsText(how.ms)}.`, `One of the six sends ${percent(high)} for ${secondsText(how.ms)}.`),
+        ];
       }
-      if (guess.step === 'told') return [howClose(guess.target, guess.guess), `Era ${guess.target} %, has dicho ${guess.guess} %. Toca para otra.`];
-      if (guess.step === 'ready') return ['Toca para empezar', `Envía un nivel secreto entre ${low} y ${high} %. Adivina cuál.`];
-      return state.holding ? ['¿Cuánto es?', 'Toca otra vez para parar.'] : ['¿Cuánto era?', 'Márcalo en la huella. Más arriba, más fuerte.'];
+      if (guess.step === 'told') {
+        const [was, said] = [percent(guess.target), percent(guess.guess)];
+        return [howClose(guess.target, guess.guess), t(`Era ${was}, has dicho ${said}. Toca para otra.`, `It was ${was}, you said ${said}. Tap for another.`)];
+      }
+      if (guess.step === 'ready') return [
+          t('Toca para empezar', 'Tap to start'),
+          t(`Envía un nivel secreto entre ${low} y ${percent(high)}. Adivina cuál.`, `Sends a secret level between ${low} and ${percent(high)}. Guess it.`),
+        ];
+      return state.holding
+        ? [t('¿Cuánto es?', 'How much is it?'), t('Toca otra vez para parar.', 'Tap again to stop.')]
+        : [t('¿Cuánto era?', 'How much was it?'), t('Márcalo en la huella. Más arriba, más fuerte.', 'Mark it on the print. Higher is stronger.')];
     })(),
     reading: game === 'ruleta' ? String(high) : guess.step === 'ready' ? `${low}–${high}` : guess.step === 'told' ? String(guess.target) : (guess.guess ?? '?'),
     touch() {
@@ -85,15 +98,15 @@ export function OnPrint({ table }: { table: Table }) {
 
 export function Answer({ table }: { table: Table }) {
   return (
-    <div class="stepper" role="group" aria-label="Tu respuesta">
-      <button class="step" aria-label="Menos" onClick={() => table.step(-1)}>
+    <div class="stepper" role="group" aria-label={t('Tu respuesta', 'Your answer')}>
+      <button class="step" aria-label={t('Menos', 'Less')} onClick={() => table.step(-1)}>
         −
       </button>
-      <button class="step" aria-label="Más" onClick={() => table.step(1)}>
+      <button class="step" aria-label={t('Más', 'More')} onClick={() => table.step(1)}>
         +
       </button>
       <button class="hold" disabled={table.marked === null} onClick={table.tell}>
-        {table.marked === null ? 'Marca un nivel' : `Creo que ${table.marked} %`}
+        {table.marked === null ? t('Marca un nivel', 'Mark a level') : t(`Responder ${percent(table.marked)}`, `Answer ${percent(table.marked)}`)}
       </button>
     </div>
   );

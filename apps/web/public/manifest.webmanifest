@@ -1,8 +1,8 @@
 {
   "name": "ConCurrent",
   "short_name": "ConCurrent",
-  "description": "Controla tu PiShock u OpenShock y compártelo con quien quieras.",
-  "lang": "es",
+  "description": "Control your PiShock or OpenShock, and share it with whoever you want.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

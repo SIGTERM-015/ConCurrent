@@ -19,6 +19,7 @@ import {
   type Space,
   type StateFrame,
 } from '@concurrent/core';
+import { t } from '../ui/language';
 import { ApiError, toDevice, type ApiClient, type InvitationInput, type LiveHandlers, type LiveLink } from './client';
 
 const ME = 'tu';
@@ -60,12 +61,12 @@ export class DemoClient implements ApiClient {
   readonly commandLog: Array<{ deviceId: string; command: Command }> = [];
   private spaces: Space[] = [
     { id: 'espacio-ines', name: 'Inés', ownerId: 'ines' },
-    { id: 'espacio-tuyo', name: 'Mi espacio', ownerId: ME },
+    { id: 'espacio-tuyo', name: t('Mi espacio', 'My space'), ownerId: ME },
   ];
   private views: DeviceView[] = [
     {
       id: 'banda-ines',
-      name: 'Banda',
+      name: t('Banda', 'Band'),
       kind: 'pishock',
       spaceId: 'espacio-ines',
       owner: false,
@@ -77,11 +78,11 @@ export class DemoClient implements ApiClient {
     },
     {
       id: 'collar-tuyo',
-      name: 'Collar',
+      name: t('Collar', 'Collar'),
       kind: 'openshock',
       spaceId: 'espacio-tuyo',
       owner: true,
-      ownerName: 'Tú',
+      ownerName: t('Tú', 'You'),
       linked: false,
       paused: false,
       online: null,
@@ -92,7 +93,7 @@ export class DemoClient implements ApiClient {
     [
       'collar-tuyo',
       [
-        { userId: ME, name: 'Tú', kind: 'owner', grant: OWNER_GRANT },
+        { userId: ME, name: t('Tú', 'You'), kind: 'owner', grant: OWNER_GRANT },
         { userId: 'vera', name: 'Vera', kind: 'member', grant: grant({ sound: true, maxIntensity: 55, games: true }) },
         { userId: 'leo', name: 'Leo', kind: 'member', grant: null },
       ],
@@ -128,9 +129,9 @@ export class DemoClient implements ApiClient {
     return toDevice(this.view(deviceId));
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
-    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: 'Tú', linked: false, paused: false, online: null, grant: OWNER_GRANT };
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, paused: false, online: null, grant: OWNER_GRANT };
     this.views.push(view);
-    this.people.set(view.id, [{ userId: ME, name: 'Tú', kind: 'owner', grant: OWNER_GRANT }]);
+    this.people.set(view.id, [{ userId: ME, name: t('Tú', 'You'), kind: 'owner', grant: OWNER_GRANT }]);
     return toDevice(view);
   }
   async pauseDevice(deviceId: string, paused: boolean) {
@@ -205,7 +206,7 @@ export class DemoClient implements ApiClient {
   async shockers(_spaceId: string, connectionId: string): Promise<ShockerOption[]> {
     const pishock = this.accounts.find((c) => c.id === connectionId)?.kind === 'pishock';
     return [
-      { remoteId: pishock ? 'shocker:1001' : '11111111-2222-4333-8444-555555555555', name: 'Aparato de muestra', shared: false, problem: null },
+      { remoteId: pishock ? 'shocker:1001' : '11111111-2222-4333-8444-555555555555', name: t('Aparato de muestra', 'Sample device'), shared: false, problem: null },
     ];
   }
 

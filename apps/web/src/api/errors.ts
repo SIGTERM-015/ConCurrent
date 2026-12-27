@@ -1,63 +1,70 @@
-// What went wrong, in Spanish. The Worker sends stable codes, and the provider's reason in `detail`.
+// What went wrong, in words. The Worker sends stable codes, and the provider's reason in `detail`.
 import { ZodError } from 'zod';
+import { t } from '../ui/language';
 import { ApiError } from './client';
 
 const CODES: Record<string, string> = {
-  unauthorized: 'Tu sesión ha terminado. Vuelve a entrar.',
-  busy: 'Otra persona lo está usando ahora mismo.',
-  release_required: 'Se ha parado. Levanta el dedo y vuelve a tocar.',
-  interrupted: 'El servidor se ha reiniciado y ha parado. Vuelve a tocar.',
-  heartbeat_lost: 'Se ha perdido el contacto y se ha parado. Vuelve a tocar.',
-  cancelled: 'Se ha parado antes de enviarlo.',
-  state_unavailable: 'El servidor no ha podido comprobar el estado y ha parado. Vuelve a tocar.',
-  duration_too_short: 'Tu límite de tiempo es más corto que un pulso de este aparato.',
-  cooldown: 'Hay que esperar un poco entre toque y toque.',
-  mode_denied: 'No tienes permiso para este modo.',
-  expired: 'Tu permiso ha caducado.',
-  paused: 'Está en pausa.',
-  outside_schedule: 'Ahora mismo está fuera del horario acordado.',
-  view_required: 'No tienes permiso para ver este aparato.',
-  device_not_found: 'Este aparato ya no está disponible para ti.',
-  invitation_not_found: 'Quien te invitó la ha anulado, o ha caducado. Pide otra.',
-  invitation_used: 'Cada enlace sirve para una sola persona. Pide otro.',
-  own_invitation: 'Este enlace es para otra persona. Envíaselo.',
-  not_found: 'Ya no existe. Recarga la página.',
-  invalid_link: 'Ese aparato no encaja con la cuenta elegida.',
-  credentials_unavailable: 'No puedo leer los datos guardados de la cuenta. Vuelve a escribirlos.',
-  rate_limited: 'Demasiadas peticiones seguidas. Espera un momento.',
-  send_failed: 'El aparato no ha recibido la orden.',
-  stop_failed: 'No he podido confirmar la parada.',
-  stop_unconfirmed: 'No he podido confirmar que el aparato haya parado.',
-  provider_error: 'El proveedor ha rechazado la petición.',
+  unauthorized: t('Tu sesión ha terminado. Vuelve a entrar.', 'Your session ended. Sign in again.'),
+  busy: t('Lo está usando otra persona.', 'Someone else is using it.'),
+  release_required: t('Se ha parado. Levanta el dedo y toca otra vez.', 'It stopped. Lift your finger and touch again.'),
+  interrupted: t('El servidor se ha reiniciado y se ha parado. Toca otra vez.', 'The server restarted and it stopped. Touch again.'),
+  heartbeat_lost: t('Se ha cortado la conexión y se ha parado. Toca otra vez.', 'The connection dropped and it stopped. Touch again.'),
+  cancelled: t('Se ha parado antes de enviarlo.', 'It was stopped before it was sent.'),
+  state_unavailable: t('El servidor no ha podido comprobar el estado y se ha parado. Toca otra vez.', 'The server could not check the state and it stopped. Touch again.'),
+  duration_too_short: t('Tu límite de tiempo es más corto que el mínimo de este aparato.', 'Your time limit is shorter than the minimum of this device.'),
+  cooldown: t('Espera un poco antes del siguiente.', 'Wait a little before the next one.'),
+  mode_denied: t('No tienes permiso para este modo.', 'You are not allowed to use this mode.'),
+  expired: t('Tu permiso ha caducado.', 'Your permission has expired.'),
+  paused: t('Está en pausa.', 'It is paused.'),
+  outside_schedule: t('Ahora estás fuera de tu horario.', 'You are outside your schedule right now.'),
+  view_required: t('No tienes permiso para ver este aparato.', 'You are not allowed to see this device.'),
+  device_not_found: t('Ya no tienes acceso a este aparato.', 'You no longer have access to this device.'),
+  invitation_not_found: t('Ha caducado o la han anulado. Pide otra.', 'It expired or was revoked. Ask for another one.'),
+  invitation_used: t('Cada enlace sirve para una persona. Pide otro.', 'Each link works for one person. Ask for another one.'),
+  own_invitation: t('Este enlace es para otra persona. Envíaselo.', 'This link is for someone else. Send it to them.'),
+  not_found: t('Ya no existe. Recarga la página.', 'It no longer exists. Reload the page.'),
+  invalid_link: t('Ese aparato no es de la cuenta elegida.', 'That device does not belong to the chosen account.'),
+  credentials_unavailable: t('Los datos guardados de la cuenta no se pueden leer. Escríbelos otra vez.', 'The saved account details cannot be read. Enter them again.'),
+  rate_limited: t('Demasiadas peticiones seguidas. Espera un momento.', 'Too many requests. Wait a moment.'),
+  send_failed: t('El aparato no ha recibido la orden.', 'The device did not get the command.'),
+  stop_failed: t('El aparato no ha confirmado la parada.', 'The device did not confirm it stopped.'),
+  stop_unconfirmed: t('El aparato no ha confirmado la parada.', 'The device did not confirm it stopped.'),
+  provider_error: t('El proveedor ha rechazado la petición.', 'The provider refused the request.'),
 };
 
 /** The reasons the drivers give, matched by their text. */
 const REASONS: ReadonlyArray<readonly [string, (provider: string) => string]> = [
-  ['authentication failed', (p) => (p === 'OpenShock' ? 'OpenShock no reconoce ese token.' : `${p} no reconoce el usuario o la clave.`)],
-  ['lacks the permission to use shockers', () => 'Al token de OpenShock le falta el permiso shockers.use.'],
-  ['permission denied', (p) => `${p} no te da permiso para usar este aparato.`],
-  ['must allow vibration', () => 'El código para compartir de PiShock tiene que permitir la vibración: hace falta para parar.'],
-  ['does not allow this mode', (p) => `El código para compartir de ${p} no permite este modo.`],
-  ['needs V3 firmware', (p) => `El hub necesita el firmware V3. Actualízalo en ${p}.`],
-  ['share is locked', (p) => `El código para compartir está bloqueado en ${p}.`],
-  ['intensity is above', (p) => `La intensidad supera el límite puesto en ${p}.`],
-  ['duration is above', (p) => `La duración supera el límite puesto en ${p}.`],
-  ['is paused', (p) => `Está en pausa en ${p}. Reactívalo allí.`],
-  ['shocker not found', (p) => `${p} no encuentra ese aparato.`],
-  ['rate limited', (p) => `${p} pide ir más despacio. Espera un momento.`],
-  ['server error', (p) => `${p} está fallando ahora mismo.`],
-  ['did not answer', (p) => `${p} no responde.`],
-  ['unexpected answer', (p) => `${p} ha respondido algo que no entiendo.`],
+  [
+    'authentication failed',
+    (p) =>
+      p === 'OpenShock'
+        ? t('OpenShock no reconoce ese token.', 'OpenShock does not recognise that token.')
+        : t(`${p} no reconoce el usuario o la clave.`, `${p} does not recognise the username or the key.`),
+  ],
+  ['lacks the permission to use shockers', () => t('Al token de OpenShock le falta el permiso shockers.use.', 'The OpenShock token lacks the shockers.use permission.')],
+  ['permission denied', (p) => t(`${p} no te da permiso para usar este aparato.`, `${p} does not let you use this device.`)],
+  ['must allow vibration', () => t('El código para compartir de PiShock tiene que permitir la vibración. Hace falta para parar.', 'The PiShock share code has to allow vibration. Stopping needs it.')],
+  ['does not allow this mode', (p) => t(`El código para compartir de ${p} no permite este modo.`, `The ${p} share code does not allow this mode.`)],
+  ['needs V3 firmware', (p) => t(`El hub necesita el firmware V3. Actualízalo en ${p}.`, `The hub needs V3 firmware. Update it in ${p}.`)],
+  ['share is locked', (p) => t(`El código para compartir está bloqueado en ${p}.`, `The share code is locked in ${p}.`)],
+  ['intensity is above', (p) => t(`La intensidad supera el límite puesto en ${p}.`, `The intensity is above the limit set in ${p}.`)],
+  ['duration is above', (p) => t(`La duración supera el límite puesto en ${p}.`, `The duration is above the limit set in ${p}.`)],
+  ['is paused', (p) => t(`Está en pausa en ${p}. Reactívalo allí.`, `It is paused in ${p}. Resume it there.`)],
+  ['shocker not found', (p) => t(`${p} no encuentra ese aparato.`, `${p} cannot find that device.`)],
+  ['rate limited', (p) => t(`Demasiadas peticiones a ${p}. Espera un momento.`, `Too many requests to ${p}. Wait a moment.`)],
+  ['server error', (p) => t(`${p} está fallando ahora mismo.`, `${p} is having problems right now.`)],
+  ['did not answer', (p) => t(`${p} no responde.`, `${p} is not answering.`)],
+  ['unexpected answer', (p) => t(`${p} ha dado una respuesta inesperada.`, `${p} gave an unexpected answer.`)],
 ];
 
 export function explainReason(detail: string): string {
-  const provider = /^(PiShock|OpenShock)\b/.exec(detail)?.[1] ?? 'El proveedor';
+  const provider = /^(PiShock|OpenShock)\b/.exec(detail)?.[1] ?? t('El proveedor', 'The provider');
   const known = REASONS.find(([text]) => detail.includes(text));
-  return known ? known[1](provider) : `El proveedor dice: ${detail}`;
+  return known ? known[1](provider) : t(`El proveedor dice: ${detail}`, `The provider says: ${detail}`);
 }
 
 export function explainCode(code: string, detail?: string): string {
-  const text = CODES[code] ?? 'Algo ha fallado en el servidor. Inténtalo otra vez.';
+  const text = CODES[code] ?? t('Ha fallado el servidor. Inténtalo otra vez.', 'The server failed. Try again.');
   if (!detail) return text;
   if (code === 'provider_error' || code === 'send_failed') return explainReason(detail);
   return code === 'stop_failed' ? `${text} ${explainReason(detail)}` : text;
@@ -69,6 +76,6 @@ export const unreachable = (error: unknown) => !(error instanceof ApiError || er
 export function explain(error: unknown): string {
   if (error instanceof ApiError) return explainCode(error.code, error.detail);
   if (error instanceof DOMException && error.name === 'AbortError') return CODES.cancelled!;
-  if (error instanceof ZodError) return 'El servidor ha respondido algo que no entiendo. Recarga la página.';
-  return 'No llego al servidor. Comprueba tu conexión.';
+  if (error instanceof ZodError) return t('El servidor ha dado una respuesta inesperada. Recarga la página.', 'The server gave an unexpected answer. Reload the page.');
+  return t('No hay conexión con el servidor. Comprueba tu red.', 'Cannot reach the server. Check your network.');
 }

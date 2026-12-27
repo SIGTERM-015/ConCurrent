@@ -9,7 +9,7 @@
 
 ## What works today
 
-- **Remote control.** A Spanish Preact PWA served from the Worker with one-thumb control in six ways (drag, rings, tap, random, rhythms, and the pulse of a Bluetooth heart-rate band), live WebSocket state, and several devices at once under one finger. A stop overtakes queued work and ends output for every actor on the device.
+- **Remote control.** A Preact PWA in Spanish and English, served from the Worker with one-thumb control in six ways (drag, rings, tap, random, rhythms, and the pulse of a Bluetooth heart-rate band), live WebSocket state, and several devices at once under one finger. A stop overtakes queued work and ends output for every actor on the device.
 - **Sharing with grants.** Spaces, Clerk sign-in (Discord, Google, email with password, and passkeys), public guest links without an account, and per-device grants (modes, intensity and duration caps, cooldown, weekly UTC schedule, and expiry).
 - **PiShock and OpenShock drivers.** Encrypted write-only provider connections in D1, shocker listing, and device linking. Unlinked devices run on a built-in simulator; linked devices send short renewed pulses to the provider API. Neither driver has been tested on physical hardware yet.
 - **Integrations.** OpenAPI REST API (`/openapi.json`, `/api/v1/*`), Streamable HTTP MCP server (`/mcp`), and signed inbound webhooks (`/hooks/*`), all behind the same grant check and device session.

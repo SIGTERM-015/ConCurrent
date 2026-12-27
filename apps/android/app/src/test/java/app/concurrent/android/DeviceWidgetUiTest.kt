@@ -17,14 +17,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "es")
 class DeviceWidgetUiTest {
     private val shot = WidgetShot("shock", 30, 1000, maxIntensity = 100, modes = listOf("shock", "vibrate", "sound"))
     private val display = WidgetDisplayState(
         appWidgetId = 6,
         configured = true,
         deviceName = "Collar",
-        statusLine = "En reposo",
+        statusLine = "Parado",
         shot = shot,
     )
 
@@ -42,7 +42,7 @@ class DeviceWidgetUiTest {
     @Test
     fun aWideAndTallWidgetHasTheModesTheLevelAndNoStop() = runGlanceAppWidgetUnitTest {
         show(300, 150, display)
-        has("Collar", "En reposo", "Vibración", "Sonido", "Electro", "−", "+", "30 % · 1 s")
+        has("Collar", "Parado", "Vibración", "Sonido", "Electro", "−", "+", "30 % · 1 s")
         hasNo("Parar")
     }
 
