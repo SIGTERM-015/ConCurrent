@@ -36,7 +36,7 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   const spanish = navigator.language.startsWith('es');
   const { title, ...rest } = e.data?.json() ?? { title: 'ConCurrent', tag: 'worn-changed', silent: true, body: spanish ? 'Tu aparato ha cambiado.' : 'Your device has changed.' };
-  e.waitUntil(self.registration.showNotification(title, { icon: '/icon-192.png', ...rest }));
+  e.waitUntil(self.registration.showNotification(title, { icon: '/icon-192.png', badge: '/badge-96.png', ...rest }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

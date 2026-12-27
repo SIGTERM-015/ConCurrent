@@ -13,4 +13,9 @@ for (const [name, size, pad] of [['icon-192.png', 192, 0], ['icon-512.png', 512,
   );
   await page.screenshot({ path: new URL(`../public/${name}`, import.meta.url).pathname });
 }
+// Android paints the small icon of a notification in one colour, so only the lines count.
+const [mark] = /<path[^>]*>/.exec(svg);
+await page.setViewportSize({ width: 96, height: 96 });
+await page.setContent(`<body style="margin:0"><svg width="96" height="96" viewBox="0 0 36 36" style="display:block">${mark.replace(/stroke="#\w+"/, 'stroke="#fff"').replace(/ transform="[^"]*"/, '')}</svg></body>`);
+await page.screenshot({ path: new URL('../public/badge-96.png', import.meta.url).pathname, omitBackground: true });
 await browser.close();
