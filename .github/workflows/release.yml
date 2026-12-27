@@ -96,6 +96,8 @@ jobs:
             || { echo "::error::Release tarball is missing the web app (assets/index.html)"; exit 1; }
       - name: Check Android signing secrets
         id: android_signing
+        # The plan names an APK only when the Android app changed.
+        if: matrix.release.apkAsset
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -125,6 +127,7 @@ jobs:
           APK_ASSET: ${{ matrix.release.apkAsset }}
           VERSION_NAME: ${{ matrix.release.version }}
           VERSION_CODE: ${{ github.run_number }}
+          APP_REVISION: ${{ matrix.release.appRevision }}
         run: |
           KS_FILE="$(mktemp)"
           trap 'rm -f "$KS_FILE"' EXIT
@@ -132,7 +135,8 @@ jobs:
           export ANDROID_KEYSTORE_FILE="$KS_FILE"
           (cd apps/android && ./gradlew assembleRelease \
             -PconcurrentVersionName="$VERSION_NAME" \
-            -PconcurrentVersionCode="$VERSION_CODE")
+            -PconcurrentVersionCode="$VERSION_CODE" \
+            -PconcurrentRevision="$APP_REVISION")
           cp apps/android/app/build/outputs/apk/release/app-release.apk "release/$APK_ASSET"
       - name: Write checksums
         run: |
@@ -148,9 +152,16 @@ jobs:
           TITLE: ${{ matrix.release.title }}
           NOTES: ${{ matrix.release.notes }}
           FLAG: ${{ matrix.release.releaseFlag }}
+          APK_ASSET: ${{ matrix.release.apkAsset }}
+          APP_REVISION: ${{ matrix.release.appRevision }}
         run: |
+          # The web app reads this label to tell who has an older Android app. See apps/web/src/control/update.ts.
+          files=()
+          for file in release/*; do
+            if [ "$file" = "release/$APK_ASSET" ]; then files+=("$file#Android app, revision $APP_REVISION"); else files+=("$file"); fi
+          done
           if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" release/* --clobber
+            gh release upload "$TAG" "${files[@]}" --clobber
           else
-            gh release create "$TAG" release/* --target "$SHA" --title "$TITLE" --notes "$NOTES" "$FLAG"
+            gh release create "$TAG" "${files[@]}" --target "$SHA" --title "$TITLE" --notes "$NOTES" "$FLAG"
           fi

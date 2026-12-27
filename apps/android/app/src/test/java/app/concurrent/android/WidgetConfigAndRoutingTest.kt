@@ -57,7 +57,7 @@ class WidgetConfigAndRoutingTest {
     @Test
     fun launcherResolvesRootAndGuestLinksForBuiltInHostOnly() {
         val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka", 0)
-        assertEquals("https://concurrent.sigterm.vodka/?android=0", root.toString())
+        assertEquals("https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0", root.toString())
 
         val guestIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/g/abc123"))
         assertEquals(
@@ -67,16 +67,16 @@ class WidgetConfigAndRoutingTest {
 
         val otherHost = Intent(Intent.ACTION_VIEW, Uri.parse("https://evil.example/g/abc123"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/?android=0",
+            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0",
             LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka", 0).toString(),
         )
 
         val demo = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/?demo"))
-        assertEquals("https://concurrent.sigterm.vodka/?demo&android=2", LauncherActivity.resolveLaunchUri(demo, "concurrent.sigterm.vodka", 2).toString())
+        assertEquals("https://concurrent.sigterm.vodka/?demo&android=2&version=${BuildConfig.VERSION_NAME}&revision=0", LauncherActivity.resolveLaunchUri(demo, "concurrent.sigterm.vodka", 2).toString())
 
         val nonGuestPath = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/other"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/?android=0",
+            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0",
             LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka", 0).toString(),
         )
     }
