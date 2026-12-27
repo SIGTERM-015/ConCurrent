@@ -26,7 +26,6 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   const half = await pull(page, 25);
   await half.up(1);
   expect(await sky(page)).toBe('dusk');
-  await page.waitForTimeout(600);
 
   const whole = await pull(page, 60);
   await shot(page, 'cielo-luna-puesta');
@@ -50,7 +49,7 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   await (await pull(page, 60)).up(1);
   expect(await sky(page)).toBe('aurora');
   expect(await page.getByText('Has encontrado la aurora.').count()).toBe(0);
-  await page.waitForTimeout(600);
+  // Right away: the pull does not swallow the next tap.
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   await shot(page, 'cielo-cuenta');
   await choice(page).getByRole('button', { name: 'Atardecer' }).tap();
