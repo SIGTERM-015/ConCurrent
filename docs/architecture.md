@@ -41,6 +41,12 @@ A `hold` with level 0 during an output is a **rest**. The device is stopped at o
 
 A hold ends on release, after 1500 ms without a heartbeat, on loss of access, or when the total duration cap is reached. Every output, timed commands included, also ends when the device session restarts, for example during a deploy: it is stopped and never taken up again. Durable Object alarms can fire late, so renewal checks elapsed time and shortens or ends output accordingly. On an explicit stop, the session retries provider stop up to three times; if the provider still refuses or cannot be reached, the session reports `stop_failed` (`502`) and keeps `stopUnconfirmed: true` in state frames until a later stop succeeds. An accepted stop is a provider API acknowledgement. The application has no independent sensor for physical output. The PiShock driver is used with real hardware. OpenShock support is experimental and has only been tested against a stand-in of its API.
 
+## History
+
+`audit_log` has a row for every command, refused ones and stops included, and keeps it for 30 days. The owner reads the ones that reached the device as its history. A row is written when the first pulse arrives, with who sent it as the owner knew them then (`who`, `name`, `app`), so a name does not change later or go away when the owner removes the person. Someone who deletes their account takes their rows with them. When the output ends, the row gets the highest level and the real duration. A new mode during a hold is a new row, so a shock never hides behind the vibration it began as. A restart between the first pulse and the next save leaves a row without a duration.
+
+Each use also wakes the phones that show the owner's notification: at once for the first, and then at most every 10 seconds, because each phone reads the device and that also asks the provider. A hold that went higher than it began wakes them again when it ends.
+
 ## Connections
 
 Owners store write-only PiShock or OpenShock credentials under a space. Connection configs and device links are encrypted in D1 with AES-256-GCM using `CREDENTIALS_KEY` and per-row authenticated data. D1 foreign keys enforce space and provider boundaries on both sides of a link. Deleting a connection or unlinking a device stops active output first (refusing with `409 stop_unconfirmed` unless `?force=true` is passed) and falls back to the simulator.

@@ -29,6 +29,7 @@ for (const [size, options, nightly] of [
     w.nightly = !!nightly;
     const { space, device } = w.seed();
     w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: grant } });
+    w.uses = [{ id: 1, at: new Date().toISOString(), who: 'member', name: 'Vera', app: null, mode: 'shock', intensity: 30, durationMs: 1500 }];
     const page = await open(options);
     await linked(page);
     const found = await problems(page, 'Control');
@@ -47,6 +48,8 @@ for (const [size, options, nightly] of [
     await visit('Permisos', () => page.getByRole('button', { name: /Vera/ }).first().click());
     await close();
     await visit('Invitar', () => button('+ Invitar').click());
+    await close();
+    await visit('Historial', () => page.getByRole('button', { name: /^Historial/ }).click());
     await close();
     await visit('Avanzado', () => page.getByText('Avanzado').click());
     await visit('Ruleta', async () => {

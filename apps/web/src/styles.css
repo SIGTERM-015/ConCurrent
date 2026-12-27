@@ -362,6 +362,8 @@ dialog .rows .row { min-height: 56px; padding: 6px 0; text-decoration: none; }
 dialog .rows .row:last-child { border-bottom: 0; }
 dialog .rows strong { font-size: 21px; }
 dialog .rows .row:has(small) { padding: 11px 0; }
+.day .rows { margin: 0; padding: 0; list-style: none; }
+.day time { color: var(--muted); font-size: 13px; flex: none; }
 .looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; }
 .looks button { display: grid; gap: 9px; font-size: 13px; color: var(--muted); }
 .looks [aria-pressed='true'] { color: var(--ink); font-weight: 650; }
@@ -500,7 +502,7 @@ dialog .legal-links { margin-top: 18px; }
   .caption { margin-top: 14px; }
   .caption strong { font-size: 30px; }
   .side { padding: 50px 5vw 70px; }
-  .side .rows { max-width: 760px; }
+  .side .rows, .side .row { max-width: 760px; }
   .row { padding: 18px 0; }
   .row-actions { width: auto; padding: 0; }
   .toast { bottom: 22px; }

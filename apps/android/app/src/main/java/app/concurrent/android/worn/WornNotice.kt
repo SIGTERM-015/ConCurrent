@@ -8,11 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.core.app.NotificationCompat
 import app.concurrent.android.AppLanguage.inAppLanguage
 import app.concurrent.android.LauncherActivity
 import app.concurrent.android.R
 import app.concurrent.android.data.ApiResult
+import app.concurrent.android.widget.WidgetFormatting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -107,7 +109,7 @@ object WornNotice {
                     else -> words.getString(R.string.worn_on)
                 },
             )
-            .setContentText(if (failed) words.getString(R.string.worn_failed) else null)
+            .setContentText(if (failed) words.getString(R.string.worn_failed) else state.lastUse?.let { lastUseText(words, it) })
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -125,6 +127,19 @@ object WornNotice {
         if (paused) button(R.string.worn_resume, WornTap.RESUME)
         button(R.string.worn_take_off, WornTap.TAKE_OFF)
         manager.notify(key.deviceId, ID, builder.build())
+    }
+
+    /** Who sent the last thing, what, how strong and when. */
+    private fun lastUseText(words: Context, use: LastUse): String {
+        val person = when (use.who) {
+            "owner" -> words.getString(R.string.who_owner)
+            "guest" -> use.name ?: words.getString(R.string.who_guest)
+            "key" -> use.name ?: words.getString(R.string.who_key)
+            else -> use.name ?: words.getString(R.string.who_unnamed)
+        }
+        val who = if (use.app == null) person else words.getString(R.string.who_with_app, person, use.app)
+        val at = if (DateUtils.isToday(use.at)) DateFormat.getTimeFormat(words) else DateFormat.getDateFormat(words)
+        return "$who · ${WidgetFormatting.modeLabel(words, use.mode)} ${words.getString(R.string.level, use.intensity)} · ${at.format(Date(use.at))}"
     }
 
     /** Outlives the component that asked, for as long as the system lets it. */

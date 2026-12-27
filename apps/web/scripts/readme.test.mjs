@@ -51,6 +51,7 @@ function people() {
   add('vera', 'Vera', {});
   add('leo', 'Leo', { shock: true, maxIntensity: 100, maxDuration: null });
   add('noa', 'Noa', { sound: false, maxIntensity: 25, paused: true });
+  w.uses = [{ id: 1, at: new Date().toISOString(), who: 'member', name: 'Vera', app: null, mode: 'vibrate', intensity: 40, durationMs: 1500 }];
 }
 async function app(options, colorScheme, init) {
   const page = await open({ ...options, locale: 'en-GB', colorScheme }, { init });

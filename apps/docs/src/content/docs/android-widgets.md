@@ -47,6 +47,7 @@ Every widget uses its own revocable per-device key (`ck_...`) encrypted in Andro
 
 If you own the device, the Android app can keep a notification on your phone while the device is **Worn** so you can pause or take it off without opening the app (including from the lock screen):
 
+- It says who used the device last, with the mode, the intensity and the time, such as `Vera · Shock 30% · 21:40`. After many uses in a row it can take up to ten seconds to catch up.
 - Tap **Pause 10 min** or **Take it off** directly on the notification.
 - During a pause, the buttons change to **+10 min**, **Resume** and **Take it off**.
 - The app offers to turn it on via a strip under the header while worn and the first time you tap **I'm wearing it**. You can turn it on or off any time by tapping the **Worn** light on **Control** and choosing **Notification on this phone** or **Remove the notification**.

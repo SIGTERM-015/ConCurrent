@@ -71,6 +71,7 @@ function setup({ owner = false } = {}) {
     paused: false,
     pausedUntil: null,
     online: null,
+    lastUse: null,
     grant,
   });
   const changed = vi.fn();

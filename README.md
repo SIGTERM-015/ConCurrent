@@ -44,6 +44,7 @@ The demo needs no account and no device.
 - **Limits for each person.** Modes, intensity, continuous time, wait between uses, weekly schedule and expiry. Or no limits at all.
 - **A switch for each person**, and a pause for everyone.
 - **Worn or not.** Nothing is sent while you are not wearing it, and you choose who gets a notification when you put it on.
+- **History.** Who used your device in the last 30 days, with what, how strong and for how long.
 
 ## On every screen
 
@@ -57,7 +58,7 @@ The demo needs no account and no device.
   <img alt="The Android widget in the dark theme" src="docs/images/widget-night.webp" width="43%">
 </p>
 
-- **Android app** with a home-screen widget that sends without opening the app, and a notification to pause or take it off. [Download the APK](https://github.com/SIGTERM-015/ConCurrent/releases) or read [how it works](docs/android.md).
+- **Android app** with a home-screen widget that sends without opening the app, and a notification to pause or take it off that says who used it last. [Download the APK](https://github.com/SIGTERM-015/ConCurrent/releases) or read [how it works](docs/android.md).
 - **iPhone button** through Apple's Shortcuts, for the home screen, the Action button or Siri.
 - **Installable web app**, light and dark.
 

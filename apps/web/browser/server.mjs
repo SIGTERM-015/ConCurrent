@@ -23,6 +23,7 @@ import {
   DeviceViewSchema,
   ErrorBodySchema,
   GrantSchema,
+  HistoryViewSchema,
   InvitationAcceptedSchema,
   InvitationPreviewSchema,
   InvitationSchema,
@@ -72,13 +73,16 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     asks: null,
     requests: [],
     messages: [],
+    /** The history of every device, newest first, in pages of this many. */
+    uses: [],
+    historyPage: 50,
     /** Anything that broke the contract. Tests expect it to stay empty. */
     violations: [],
     reset() {
       for (const s of w.sockets) s.ws.terminate();
       Object.assign(w, {
         dist, nightly: false, contact: null, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
-        asks: null, integrations: [], pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
+        asks: null, uses: [], historyPage: 50, integrations: [], pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
       });
     },
     token: (sub) => jwt(sub, w.tokenLife),
@@ -171,7 +175,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const space = w.spaces.find((s) => s.id === device.spaceId);
     const { id, name, spaceId, kind, online } = device;
     const ownerName = w.members.find((m) => m.spaceId === spaceId && m.userId === space.ownerId)?.name ?? null;
-    return { id, name, spaceId, kind, owner, grant, ownerName, ...(owner ? { told: false, takes: null } : toldOf(w.members.find((m) => m.userId === actor.id), id)), worn: device.worn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null };
+    return { id, name, spaceId, kind, owner, grant, ownerName, ...(owner ? { told: false, takes: null } : toldOf(w.members.find((m) => m.userId === actor.id), id)), worn: device.worn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null, lastUse: (owner && w.uses[0]) || null };
   };
 
   const linkView = (id) => {
@@ -204,7 +208,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     if (collection === 'devices' && id && !access) return fail(404, 'device_not_found');
     const space = collection === 'spaces' && id ? w.spaces.find((s) => s.id === id && s.ownerId === actor.id) : null;
     if (collection === 'spaces' && id && !space) return fail(404, 'space_not_found');
-    const owned = /members|grants|invitations|link/.test(sub ?? '') || (sub === 'told' && subId) || (method === 'DELETE' && collection === 'devices');
+    const owned = /members|grants|invitations|link|history/.test(sub ?? '') || (sub === 'told' && subId) || (method === 'DELETE' && collection === 'devices');
     if (access && owned && !access.owner) return fail(404, 'device_not_found');
     const unconfirmed = (ids) => ids.map(stop).includes(false) && query.get('force') !== 'true';
 
@@ -259,6 +263,11 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         for (const c of w.connections) c.deviceIds = c.deviceIds.filter((d) => d !== id);
         broadcast(id);
         return ok(DeviceViewSchema, viewOf(access));
+      case 'GET devices/:id/history': {
+        const rest = w.uses.filter((use) => use.id < Number(query.get('before') ?? Infinity));
+        const uses = rest.slice(0, w.historyPage);
+        return ok(HistoryViewSchema, { uses, next: rest.length > uses.length ? uses.at(-1).id : null });
+      }
       case 'GET devices/:id/members':
         return ok(
           z.array(DeviceMemberViewSchema),

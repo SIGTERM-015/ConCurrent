@@ -14,12 +14,16 @@ import {
   type DeviceMemberView,
   type DeviceView,
   type Grant,
+  type HistoryView,
   type Invitation,
   type InvitationPreview,
   type InvitationView,
   type Member,
   type Space,
+  type UseView,
+  UseViewSchema,
 } from '@concurrent/core';
+import { z } from 'zod';
 import { connectedDriver, linkDevice, shockersOf } from './connections';
 import { body } from './http';
 import { seal } from './credentials';
@@ -219,12 +223,19 @@ const ownerNameOf = (db: D1Database, spaceId: string) =>
     .prepare('SELECT m.name FROM spaces s JOIN members m ON m.spaceId=s.id AND m.userId=s.ownerId WHERE s.id=?')
     .bind(spaceId)
     .first<string>('name');
+/** What reached a device, newest first. What was written before `who` existed has the level it began at, not the highest. */
+const USES = "SELECT id,at,who,name,app,command FROM audit_log WHERE deviceId=? AND id<? AND who IS NOT NULL AND outcome IN ('sent', 'simulated') ORDER BY id DESC LIMIT ?";
+type UseRow = Pick<UseView, 'id' | 'who' | 'name' | 'app'> & { at: number; command: string };
+async function usesOf(db: D1Database, deviceId: string, before: number, limit: number) {
+  const rows = await db.prepare(USES).bind(deviceId, before, limit).all<UseRow>();
+  return rows.results.map(({ at, command, ...use }) => UseViewSchema.parse({ ...use, at: new Date(at).toISOString(), durationMs: null, ...JSON.parse(command) }));
+}
 type Visible = { device: DeviceRow; grant: Grant; owner: boolean } & ReturnType<typeof answerOf>;
 async function deviceView(c: Context<AppEnv>, { device, grant, owner, told, takes }: Visible): Promise<DeviceView> {
-  const ownerName = await ownerNameOf(c.env.DB, device.spaceId);
+  const [ownerName, [lastUse = null]] = await Promise.all([ownerNameOf(c.env.DB, device.spaceId), owner ? usesOf(c.env.DB, device.id, Number.MAX_SAFE_INTEGER, 1) : []]);
   const { id, name, spaceId, kind } = device;
   const paused = isPaused(device);
-  const view = { id, name, spaceId, kind, grant, owner, ownerName, told, takes, worn: device.worn === 1, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
+  const view = { id, name, spaceId, kind, grant, owner, ownerName, told, takes, lastUse, worn: device.worn === 1, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
   try {
     const driver = await connectedDriver(c.env, id);
     return { ...view, linked: driver !== null, online: driver ? (await driver.status()).online : null };
@@ -258,6 +269,16 @@ resources.post('/spaces/:spaceId/devices', async (c) => {
   return c.json(await deviceView(c, { device, grant: ownerGrant, owner: true, ...untold }), 201);
 });
 resources.get('/devices/:deviceId', async (c) => c.json(await deviceView(c, await oneDevice(c))));
+const HISTORY_PAGE = 50;
+resources.get('/devices/:deviceId/history', async (c) => {
+  await findDevice(c, true);
+  const before = z.coerce.number().int().positive().default(Number.MAX_SAFE_INTEGER).safeParse(c.req.query('before'));
+  if (!before.success) throw new HTTPException(400, { message: 'invalid_before' });
+  // One more than fits says whether there is another page.
+  const found = await usesOf(c.env.DB, c.req.param('deviceId'), before.data, HISTORY_PAGE + 1);
+  const uses = found.slice(0, HISTORY_PAGE);
+  return c.json({ uses, next: found.length > HISTORY_PAGE ? uses.at(-1)!.id : null } satisfies HistoryView);
+});
 resources.patch('/devices/:deviceId', async (c) => {
   const row = await oneDevice(c, true);
   const { id } = row.device;

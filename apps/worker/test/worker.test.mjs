@@ -61,10 +61,12 @@ it('limits members to their space, audits rejected commands and allows an emerge
     .all();
   expect(rows.results.map((r) => [JSON.parse(r.command), r.outcome])).toEqual([
     [{ mode: 'shock', intensity: 88, durationMs: 9000 }, 'mode_denied'],
-    [{ mode: 'vibrate', intensity: 14, durationMs: 5000 }, 'simulated'],
+    // Cut by the stop.
+    [{ mode: 'vibrate', intensity: 14, durationMs: expect.any(Number) }, 'simulated'],
     [{ mode: 'vibrate', intensity: 88, durationMs: 9000 }, 'cooldown'],
     [{ mode: 'stop' }, 'stopped'],
   ]);
+  expect(JSON.parse(rows.results[1].command).durationMs).toBeLessThan(5000);
   expect((await call(f.space + '/members/member', owner, 'DELETE')).status).toBe(204);
   expect((await call(f.device, member)).status).toBe(404);
 });
@@ -223,7 +225,7 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
     },
     spaces: [{ id: spaceId, name: 'Local', ownerId: 'owner' }],
   });
-  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, told: false, takes: null, worn: true, paused: false, pausedUntil: null };
+  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, told: false, takes: null, worn: true, paused: false, pausedUntil: null, lastUse: null };
   expect(await json('/devices', jwt)).toEqual([{ ...entry, owner: false, grant: policy }]);
   expect((await json('/devices')).find((d) => d.id === f.id)).toMatchObject({ ...entry, owner: true });
   expect(await json(f.device + '/members')).toEqual([
@@ -356,6 +358,7 @@ it('documents all public operations and their successful responses', async () =>
     '/devices': 'get:200',
     '/spaces/{spaceId}/devices': 'get:200 post:201',
     '/devices/{deviceId}': 'delete:204 get:200 patch:200',
+    '/devices/{deviceId}/history': 'get:200',
     '/devices/{deviceId}/members': 'get:200',
     '/devices/{deviceId}/invitations': 'get:200 post:201',
     '/devices/{deviceId}/state': 'get:200',

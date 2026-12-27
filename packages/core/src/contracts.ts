@@ -18,6 +18,25 @@ export const MeViewSchema = z.object({
   spaces: z.array(SpaceSchema),
 });
 
+/** Something that reached a device. */
+export const UseViewSchema = z.object({
+  id: z.int(),
+  at: z.iso.datetime(),
+  /** `owner` is the owner of the device, `guest` a public link and `key` an API key. */
+  who: z.enum(['owner', 'member', 'guest', 'key']),
+  /** What the owner called them at that moment. */
+  name: z.string().nullable(),
+  /** The integration it came through. */
+  app: z.string().nullable(),
+  mode: z.enum(['vibrate', 'sound', 'shock']),
+  /** The highest it went. */
+  intensity: z.int().min(0).max(100),
+  /** Null while someone is still holding it, and when a restart of the server hid its end. */
+  durationMs: z.int().nonnegative().nullable(),
+});
+/** GET /api/v1/devices/:id/history, newest first. `next` goes in `before` to read on, and is null at the end. */
+export const HistoryViewSchema = z.object({ uses: z.array(UseViewSchema), next: z.int().nullable() });
+
 /** Every route that returns a device returns this. */
 export const DeviceViewSchema = DeviceSchema.extend({
   grant: GrantSchema,
@@ -36,6 +55,8 @@ export const DeviceViewSchema = DeviceSchema.extend({
   /** What they answered to that. Null while they have not. */
   takes: z.boolean().nullable(),
   online: z.boolean().nullable(),
+  /** The last thing that reached it. Only its owner is told. */
+  lastUse: UseViewSchema.nullable(),
 });
 
 /** GET /api/v1/devices/:id/members. `grant` is the real one on that device, or null when there is none. */
@@ -223,6 +244,8 @@ export type ConsentAnswer = z.infer<typeof ConsentAnswerSchema>;
 export type IntegrationView = z.infer<typeof IntegrationViewSchema>;
 export type ConfigView = z.infer<typeof ConfigViewSchema>;
 export type MeView = z.infer<typeof MeViewSchema>;
+export type UseView = z.infer<typeof UseViewSchema>;
+export type HistoryView = z.infer<typeof HistoryViewSchema>;
 export type DeviceView = z.infer<typeof DeviceViewSchema>;
 export type DeviceMemberView = z.infer<typeof DeviceMemberViewSchema>;
 export type InvitationView = z.infer<typeof InvitationViewSchema>;

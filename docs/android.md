@@ -47,14 +47,14 @@ Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices
 
 ## Notification while a device is worn
 
-While its owner says they wear a device, their phone can show a notification that stays: **Pause 10 min** and **Take it off**, and during a pause **+10 min**, **Resume** and **Take it off**. It is offered on a strip under the header while the device is worn, and the first time **I'm wearing it** is tapped in the app, and it is turned on and off from the light at the top of Control. Only the owner can have it.
+While its owner says they wear a device, their phone can show a notification that stays: **Pause 10 min** and **Take it off**, and during a pause **+10 min**, **Resume** and **Take it off**. Below the title it says who used the device last, with what mode, how strong and when, for example `Vera · Shock 30% · 21:40`. It is offered on a strip under the header while the device is worn, and the first time **I'm wearing it** is tapped in the app, and it is turned on and off from the light at the top of Control. Only the owner can have it.
 
 1. The app opens the page with `?android=<number of notifications it has>&language=<the one it draws in>`. The page asks for the permission, subscribes the browser to Web Push and creates a per-device key with `notice` ([Worker API](api.md)). It hands the key over in the tag of a web notification, which Chrome gives to the app (`WornDelegationService`) instead of showing it. The app encrypts it like the keys of the widgets.
-2. When the device changes, the Worker sends an empty push. Chrome wakes the app, which reads the device and draws its own notification. Neither the app nor Chrome has to be open.
+2. When the device changes or somebody uses it, the Worker sends an empty push. Chrome wakes the app, which reads the device and draws its own notification. Neither the app nor Chrome has to be open.
 3. A push can be lost, so the app also reads the device every 15 minutes, at the end of a pause, when it opens and when the phone starts.
 
 - The buttons are broadcasts and also work on a locked phone. A tap that does not get through says so.
-- From Android 14 the notification can be swiped away. That does not take the device off, and it comes back with the next change. On Android 16 and later it asks to be a Live Update.
+- From Android 14 the notification can be swiped away. That does not take the device off, and it comes back when the device is paused, resumed or put on again, not with every use. On Android 16 and later it asks to be a Live Update.
 - Chrome only hands notifications to an app that opens the address of the site, so the app also declares `/`, and links to the home page open in it.
 - It needs the Digital Asset Links below. In a browser that does not delegate notifications it is not shown.
 
