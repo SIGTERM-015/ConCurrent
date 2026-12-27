@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
 const at = (path) => new URL(path, import.meta.url);
-const font = (await readFile(at('../../docs/node_modules/@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2'))).toString('base64');
+const font = (await readFile(at('../node_modules/@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2'))).toString('base64');
 const [mark] = /<path[^>]*>/.exec(await readFile(at('../public/icon.svg'), 'utf8'));
 const server = await createServer({ root: at('..').pathname, logLevel: 'error', server: { port: 5199 } });
 await server.listen();

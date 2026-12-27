@@ -30,6 +30,7 @@ export default defineConfig({
             '/healthz',
             '/config',
             '/openapi.json',
+            '/llms.txt',
             '/.well-known/*',
             '/oauth/*',
             '/mcp',

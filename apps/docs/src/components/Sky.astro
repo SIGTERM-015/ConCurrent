@@ -1,0 +1,72 @@
+---
+// The dusk that the nightly app has in its header, as in apps/web/src/ui/sky.tsx.
+import cloudsDark from '../generated/clouds-dark.webp';
+import cloudsLight from '../generated/clouds-light.webp';
+import skyDark from '../generated/sky-dark.webp';
+import skyLight from '../generated/sky-light.webp';
+
+const url = (name: string, { src }: ImageMetadata) => `--${name}: url(${src})`;
+---
+
+<div
+	class="sky"
+	aria-hidden="true"
+	style={[url('sky-light', skyLight), url('sky-dark', skyDark), url('clouds-light', cloudsLight), url('clouds-dark', cloudsDark)].join(';')}
+>
+	<i class="air"></i><i class="moon"></i><i class="clouds"></i>
+</div>
+
+<style>
+	.sky {
+		--air: var(--sky-dark);
+		--clouds: var(--clouds-dark);
+		--moon: #f7e3c8;
+		--halo: #e8a27c;
+		--h: 92px;
+		position: absolute;
+		z-index: -1;
+		inset: 0 0 auto;
+		height: var(--h);
+		overflow: hidden;
+		pointer-events: none;
+		mask: linear-gradient(#000 50%, rgb(0 0 0 / 0.62) 66%, rgb(0 0 0 / 0.2) 82%, rgb(0 0 0 / 0.04) 93%, transparent);
+	}
+	:global([data-theme='light']) .sky {
+		--air: var(--sky-light);
+		--clouds: var(--clouds-light);
+		--moon: #fffbf0;
+		--halo: #ffeed6;
+	}
+	i {
+		position: absolute;
+	}
+	.air,
+	.clouds {
+		inset: 0;
+		background: var(--air) right calc(5vw - 143px) top / auto var(--h) no-repeat;
+	}
+	.clouds {
+		background-image: var(--clouds);
+	}
+	.moon {
+		right: 15rem;
+		top: -8px;
+		width: 64px;
+		height: 64px;
+		border-radius: 50%;
+		background:
+			radial-gradient(closest-side, var(--moon) 7.5px, transparent 8.5px),
+			radial-gradient(
+				closest-side,
+				color-mix(in srgb, var(--halo) 80%, transparent),
+				color-mix(in srgb, var(--halo) 28%, transparent) 40%,
+				transparent
+			);
+	}
+	/* On a phone the search and menu buttons take its place. */
+	@media (max-width: 50rem) {
+		.moon {
+			display: none;
+		}
+	}
+</style>

@@ -1,10 +1,10 @@
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
-import { BASE, REPO, SITE } from './site.mjs';
+import { BASE, REPO, SIDEBAR, SITE } from './site.mjs';
 
 export default defineConfig({
 	site: SITE,
-	base: BASE,
+	base: BASE || '/',
 	trailingSlash: 'always',
 	redirects: { '/': `${BASE}/introduction/` },
 	integrations: [
@@ -17,9 +17,8 @@ export default defineConfig({
 			editLink: { baseUrl: `${REPO}/edit/main/apps/docs/` },
 			credits: false,
 			customCss: [
-				'@fontsource-variable/newsreader/opsz.css',
-				'@fontsource-variable/newsreader/opsz-italic.css',
-				'@fontsource-variable/instrument-sans/index.css',
+				'@fontsource-variable/gelasio/wght.css',
+				'@fontsource-variable/gelasio/wght-italic.css',
 				'@fontsource-variable/geist-mono/index.css',
 				'./src/styles/brand.css',
 				'./src/styles/site.css',
@@ -42,21 +41,13 @@ export default defineConfig({
 				},
 			},
 			components: {
+				Header: './src/components/Header.astro',
 				Hero: './src/components/Hero.astro',
 				PageTitle: './src/components/PageTitle.astro',
 				SiteTitle: './src/components/SiteTitle.astro',
 			},
 			routeMiddleware: './src/route-data.ts',
-			sidebar: [
-				{ label: 'Start here', items: ['introduction', 'quick-start', 'deploy'] },
-				{
-					label: 'Using the app',
-					items: ['using/devices', 'using/control', 'using/sharing', 'using/wearing', 'android-widgets'],
-				},
-				{ label: 'Understand', items: ['concepts', 'architecture', 'api', 'releases'] },
-				{ label: 'Features', items: ['integrations', 'oauth', 'mcp', 'webhooks', 'mini-games'] },
-				{ label: 'Project', items: ['contributing', 'roadmap'] },
-			],
+			sidebar: SIDEBAR,
 		}),
 	],
 });

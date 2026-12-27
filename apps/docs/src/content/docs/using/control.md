@@ -5,7 +5,7 @@ description: Modes, ways of touching the print, rhythms, games, heart-rate bands
 
 Open **Control** to drive the selected device. The status light at the top shows whether the device is **Worn**, **Not worn**, **Paused**, **Busy**, **Simulator**, **Device off** or **Offline**.
 
-![Holding the print sends vibration at 55%](/ConCurrent/images/control.webp)
+![Holding the print sends vibration at 55%](../../../assets/control.webp)
 
 ## Modes
 
@@ -23,7 +23,7 @@ Pick how the print reacts in the **Way of touching** row under the modes:
 - **Games.** Play **Roulette** or **Guess** within your allowed modes and limits. See [Mini-games](../../mini-games/).
 - **Heart.** Connect a Bluetooth heart-rate band so your pulse sets the level. This option appears only in browsers with Web Bluetooth (Chrome and Edge on Android and desktop, not Safari or Firefox). Tap **Connect band**, choose a rule (**Beats**, **Gradual**, **Above** or **Below**), adjust the dials and tap the print to start or stop. Readings stay in the page and are never sent to the server. See [Sports bands](../../integrations/#sports-bands) for rule details.
 
-![A wave rhythm between 10 and 40%](/ConCurrent/images/rhythm.webp)
+![A wave rhythm between 10 and 40%](../../../assets/rhythm.webp)
 
 ## Several devices at once
 

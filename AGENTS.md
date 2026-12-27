@@ -1,6 +1,6 @@
 # ConCurrent
 
-A shared remote for PiShock and OpenShock devices, on one Cloudflare Worker. Architecture: [docs/architecture.md](docs/architecture.md). Releases: [docs/releases.md](docs/releases.md).
+A shared remote for PiShock and OpenShock devices, on one Cloudflare Worker. Architecture: [docs/architecture.md](docs/architecture.md). Releases: [docs/releases.md](docs/releases.md). To use a ConCurrent server instead of changing its code: [For agents](https://docs.concurrent.sigterm.vodka/agents.md).
 
 ## Rules
 

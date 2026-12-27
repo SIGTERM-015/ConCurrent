@@ -1,6 +1,6 @@
 # Worker API
 
-`GET /openapi.json` describes the REST operations, request/response schemas and bearer authentication. `GET /healthz` reports the release version and channel. `GET /config` returns runtime client configuration (`clerkPublishableKey`, `version`, `channel`) with `Cache-Control: no-store`. The Worker serves the compiled web app for non-API routes.
+`GET /openapi.json` describes the REST operations, request/response schemas and bearer authentication. `GET /llms.txt` tells an AI agent how to start with this server and where the docs of its version are. `GET /healthz` reports the release version and channel. `GET /config` returns runtime client configuration (`clerkPublishableKey`, `version`, `channel`) with `Cache-Control: no-store`. The Worker serves the compiled web app for non-API routes.
 
 ## Setup
 
@@ -56,7 +56,7 @@ Shared wire schemas live in `packages/core/src/contracts.ts`.
 
 ## Integrations with OAuth
 
-A program made for other people asks each of them for access with OAuth 2.1 instead of a key. The guide for developers, with a complete example, is [OAuth for integrations](https://sigterm-015.github.io/ConCurrent/oauth/).
+A program made for other people asks each of them for access with OAuth 2.1 instead of a key. The guide for developers, with a complete example, is [OAuth for integrations](../apps/docs/src/content/docs/oauth.md).
 
 - `GET /.well-known/oauth-authorization-server` (RFC 8414), and `GET /.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (RFC 9728) describe the server. A `401` of `/mcp` points at the last one.
 - `POST /oauth/register` registers a program (RFC 7591). A program may instead use as its `client_id` the `https` address of a metadata document that it publishes.

@@ -1,11 +1,14 @@
 ---
 import Status from './Status.astro';
-const { title, status } = Astro.locals.starlightRoute.entry.data;
+import { markdownUrl } from '../lib/markdown';
+const { id, data } = Astro.locals.starlightRoute.entry;
+const { title, status } = data;
 ---
 
 <div class="title">
 	<h1 id="_top">{title}</h1>
 	{status && <Status is={status} />}
+	{id !== '404' && <a href={markdownUrl(id)}>Markdown</a>}
 </div>
 
 <style>
@@ -16,13 +19,21 @@ const { title, status } = Astro.locals.starlightRoute.entry.data;
 		gap: 0.5rem 1rem;
 		margin-top: 1.5rem;
 	}
+	a {
+		margin-inline-start: auto;
+		font-size: 0.8rem;
+		color: var(--cc-text-muted);
+		text-underline-offset: 0.25em;
+	}
+	a:hover {
+		color: var(--cc-accent);
+	}
 	h1 {
 		font-family: var(--cc-font-display);
 		font-size: clamp(2.25rem, 1.6rem + 2.6vw, 3.4rem);
-		font-weight: 500;
-		line-height: 1.05;
-		letter-spacing: -0.02em;
-		font-variation-settings: 'opsz' 72;
+		font-weight: 400;
+		line-height: 1.1;
+		letter-spacing: -0.045em;
 		color: var(--cc-text-strong);
 		text-wrap: balance;
 	}

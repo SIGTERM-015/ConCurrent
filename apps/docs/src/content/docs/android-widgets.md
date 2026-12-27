@@ -22,9 +22,9 @@ Each channel has its own server, accounts and devices.
 
 ## Home-screen widgets
 
-![The Android widget in the light theme](/ConCurrent/images/widget-day.webp)
+![The Android widget in the light theme](../../assets/widget-day.webp)
 
-![The Android widget in the dark theme](/ConCurrent/images/widget-night.webp)
+![The Android widget in the dark theme](../../assets/widget-night.webp)
 
 Add a widget from your launcher's widget picker under **ConCurrent**. You can place several widgets for the same device or different devices.
 

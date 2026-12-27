@@ -1,4 +1,4 @@
-import { GrantSchema, type DeviceMemberView, type Grant, type InvitationView } from '@concurrent/core';
+import { docsOf, GrantSchema, type DeviceMemberView, type Grant, type InvitationView } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, keyOf, linkOf, MODES, type ApiClient, type Device, type Mode } from '../api/client';
@@ -10,6 +10,7 @@ import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
 import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
+import { isNightly } from '../ui/sky';
 import { Botones } from './Botones';
 import { Integraciones } from './Integraciones';
 import { toLocal, toUtc, type Window } from '../ui/zone';
@@ -202,7 +203,7 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
                   OpenAPI
                 </a>{' '}
                 ·{' '}
-                <a href="https://sigterm-015.github.io/ConCurrent/api/" target="_blank" rel="noreferrer">
+                <a href={docsOf(isNightly() ? 'nightly' : 'stable') + 'api/'} target="_blank" rel="noreferrer">
                   {t('Documentación', 'Docs')}
                 </a>
               </span>

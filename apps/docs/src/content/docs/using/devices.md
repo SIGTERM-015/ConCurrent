@@ -17,7 +17,7 @@ You do not need a device of your own to use ConCurrent:
 
 If you have no devices yet, tap **Add a device**. Later you can add more from **Devices**.
 
-![The new device screen asking for a name](/ConCurrent/images/setup-name.webp)
+![The new device screen asking for a name](../../../assets/setup-name.webp)
 
 1. **Name the device.** Enter a name in **Device name** and tap **Next**. The people you invite will see this name.
 2. **Pick the brand.** Choose **PiShock** or **OpenShock**.

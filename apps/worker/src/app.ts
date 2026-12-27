@@ -8,6 +8,7 @@ import type { Client } from './session';
 import { body, reply } from './http';
 import { allowedForDeviceKey, commandMatchesShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
 import { previewInvitation, resources } from './resources';
+import { llms } from './llms';
 import { openapi } from './openapi';
 import { channelOf } from './version';
 import { AUTHORIZE, allowedForIntegration, consent, oauth, TOKEN_PREFIX, verifyIntegration } from './oauth';
@@ -36,6 +37,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
     } satisfies ConfigView);
   });
   app.get('/openapi.json', (c) => c.json(openapi()));
+  app.get('/llms.txt', (c) => c.text(llms(new URL(c.req.url).origin, c.env.VERSION)));
   app.get('/.well-known/assetlinks.json', (c) => {
     const fingerprints = (c.env.ANDROID_CERT_SHA256 ?? '')
       .split(',')

@@ -12,7 +12,7 @@ const font = (path) => `url(data:font/woff2;base64,${readFileSync(at(path)).toSt
 const GELASIO = ['normal', 'italic']
   .map((style) => `@font-face { font-family: Georgia; font-style: ${style}; font-weight: 400 700; src: ${font(`../node_modules/@fontsource-variable/gelasio/files/gelasio-latin-wght-${style}.woff2`)}; }`)
   .join('');
-const NEWS = `@font-face { font-family: News; font-weight: 200 800; src: ${font('../../docs/node_modules/@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2')}; }`;
+const NEWS = `@font-face { font-family: News; font-weight: 200 800; src: ${font('../node_modules/@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2')}; }`;
 const [mark] = /<path[^>]*>/.exec(readFileSync(at('../public/icon.svg'), 'utf8'));
 const uri = (png) => `data:image/png;base64,${png.toString('base64')}`;
 

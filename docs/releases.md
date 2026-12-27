@@ -42,6 +42,7 @@ See [Deploy](deploy.md) for creating the D1 database, running migrations, genera
 | Web | [concurrent.sigterm.vodka](https://concurrent.sigterm.vodka) | [nightly.concurrent.sigterm.vodka](https://nightly.concurrent.sigterm.vodka) |
 | Android | `app.concurrent.android` | `app.concurrent.android.nightly`, installable next to the other |
 | Accounts and data | Its own | Its own |
+| Docs | [docs.concurrent.sigterm.vodka](https://docs.concurrent.sigterm.vodka), from the latest stable tag | [docs.concurrent.sigterm.vodka/nightly](https://docs.concurrent.sigterm.vodka/nightly/), from `main` |
 
 The `deploy` job of the `release` workflow puts each release on the server of its channel: it downloads the published bundle, checks its checksum, applies the migrations, deploys with `scripts/deploy.mjs` and waits for `/healthz` to answer with the version. A fix for an older line is published and not deployed.
 

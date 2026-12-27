@@ -5,7 +5,7 @@ description: Invite people or share public links, set per-device limits, pause o
 
 Open **Access** to choose who can use your device and what limits apply to each person.
 
-![The list of people with access, each with a switch](/ConCurrent/images/access.webp)
+![The list of people with access, each with a switch](../../../assets/access.webp)
 
 ## Invite someone
 
@@ -20,7 +20,7 @@ Tap **Create link**, then **Copy link** or **Send** to share it. Pending persona
 
 When creating a link, or when tapping any person or link later, you set their **Permissions** for this device:
 
-![The limits of one person: modes, intensity and time](/ConCurrent/images/limits.webp)
+![The limits of one person: modes, intensity and time](../../../assets/limits.webp)
 
 - **With limits.** Choose what they can use (**Vibration**, **Sound**, **Shock**), then set **Intensity**, **Max continuous time** and **Wait between uses**. Open **More settings** to allow **See its status**, allow **Games**, set **Expires**, or add a weekly **Schedule, in your time** with **+ Hours**.
 - **No limits.** Turns on every mode up to 100% with no time limit, no wait and games allowed. You can still set **Expires** under **More settings**.
