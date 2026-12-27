@@ -64,6 +64,8 @@ export function SkyBanner({ onFound }: { onFound: () => void }) {
         <div class="air" />
         <div
           class="moon"
+          // Otherwise the browser takes the pull for a scroll that goes on by itself, and the next tap only stops it.
+          onTouchStart={(e) => e.preventDefault()}
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0) return;
             e.currentTarget.setPointerCapture(e.pointerId);
