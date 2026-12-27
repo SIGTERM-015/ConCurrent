@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { w, open, shot, linked, until, holds, last, number, fingers, centre, holding } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, holds, last, number, fingers, centre, holding } from './harness.mjs';
 
 it('sends a few levels a second during a fast drag and lands where the finger is', async () => {
   w.seed();
@@ -136,4 +136,28 @@ it('a rhythm goes on after the finger lifts, takes changes while it plays, and e
   await until(() => last() === 'release');
   await page.waitForTimeout(700);
   expect(last()).toBe('release');
+});
+
+it('says how to raise the level, before and during the hold, and marks where it is', async () => {
+  w.seed();
+  for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['bajo', { ...PHONE, viewport: { width: 360, height: 640 } }]]) {
+    const page = await open(options);
+    await linked(page);
+    await page.getByText('Mantén pulsado y desliza').waitFor();
+    await page.getByText('Hacia arriba sube, hacia abajo baja.').waitFor();
+    const knob = () => page.locator('.guide span').evaluate((el) => Number.parseFloat(getComputedStyle(el, '::after').bottom));
+    const low = await knob();
+    await shot(page, `guia-${size}`);
+    if (size === 'desktop') continue;
+    const { touch, at } = await holding(page);
+    await touch.move(1, { x: at.x, y: at.y - 120 });
+    await until(async () => (await knob()) > low + 20);
+    await shot(page, `guia-${size}-pulsando`);
+    await touch.up(1);
+    for (const way of ['Anillos', 'Toque', 'Azar', 'Ritmo']) {
+      await page.getByRole('button', { name: way, exact: true }).tap();
+      await shot(page, `guia-${size}-${way.toLowerCase()}`);
+    }
+    expect(await page.locator('.guide').count()).toBe(0);
+  }
 });

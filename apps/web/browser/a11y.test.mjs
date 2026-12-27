@@ -45,16 +45,15 @@ for (const [size, options] of [
     await close();
     await visit('Invitar', () => page.locator('.between .plain').last().click());
     await close();
-    await visit('Juegos', async () => {
+    await visit('Ruleta', async () => {
       await button('Control').click();
       await button('Juegos').click();
     });
-    await visit('Ruleta', () => page.getByRole('button', { name: /Ruleta rusa/ }).click());
-    await visit('Ruleta en juego', () => button('Empezar').click());
-    await close();
-    await button('Juegos').click();
-    await visit('Adivina', () => page.getByRole('button', { name: /Adivina/ }).click());
-    await close();
+    await visit('Adivina', () => button('Adivina').click());
+    await visit('Adivina, la respuesta', async () => {
+      await page.locator('.touch').click();
+      await page.getByRole('group', { name: 'Tu respuesta' }).waitFor();
+    });
     await visit('Aparatos', () => button('Aparatos').click());
     expect(await page.title()).toBe('Aparatos · ConCurrent');
     await visit('Un aparato', () => page.locator('.side .row').first().click());

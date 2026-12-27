@@ -201,7 +201,7 @@ it('pauses everyone in one tap, and they see it at once', async () => {
   await touch.up(1);
   expect(holds()).toHaveLength(before);
   await page.getByRole('button', { name: 'Reanudar' }).tap();
-  await vera.getByText('Mantén la huella').waitFor();
+  await vera.getByText('Mantén pulsado y desliza').waitFor();
   expect(w.members.find((m) => m.userId === 'vera').grants[device.id]).toEqual(VERA);
   await page.getByRole('button', { name: /^Vera/ }).tap();
   await shot(page, 'pausa-vera-phone');

@@ -95,7 +95,7 @@ it('fits every way of touching on a narrow phone', async () => {
   await page.getByRole('button', { name: 'Corazón' }).tap();
   await shot(page, 'corazon-320');
   const ends = await page.locator('.touches button').evaluateAll((all) => all.map((b) => ((r) => (r.selectNodeContents(b), r.getBoundingClientRect()))(document.createRange())).map((r) => [r.left, r.right]));
-  expect(ends).toHaveLength(6);
+  expect(ends).toHaveLength(7);
   ends.reduce((right, [left, end]) => (expect(left).toBeGreaterThan(right), end), 0);
   expect(ends.at(-1)[1]).toBeLessThan(320);
 });
