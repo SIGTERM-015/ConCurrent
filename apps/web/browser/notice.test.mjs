@@ -65,10 +65,52 @@ it('turns it on from the light, and makes another key when the app was installed
   await row(page, /^Quitar la notificación/).waitFor();
   await page.goto(w.origin + '/?android=0');
   await linked(page);
-  await light(page);
-  await row(page, /^Notificación en este móvil/).click();
+  // They took it before, so it needs no other yes.
   await until(() => keys().length === 2 && w.keys.length === 1);
   expect(w.keys[0].id).not.toBe(first.id);
+});
+
+it('offers it to who already wears the device, and again when the app lacks the permission', async () => {
+  const { device } = w.seed();
+  const strip = (page) => page.getByText('Ten una notificación mientras lo llevas puesto.');
+  const page = await openApp();
+  await strip(page).waitFor();
+  await page.waitForTimeout(150);
+  await shot(page, 'notificacion-ofrecida');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Activar' }).click();
+  await until(() => w.keys.length === 1);
+  await strip(page).waitFor({ state: 'detached' });
+  // Chrome gave way to an app that has not been allowed anything.
+  const lacking = await openApp('default', '/?android=1');
+  await lacking.evaluate((id) => localStorage.setItem('concurrent-notices', JSON.stringify({ [id]: { key: 'k', push: 'p' } })), device.id);
+  await lacking.reload();
+  await strip(lacking).waitFor();
+  await lacking.getByRole('button', { name: 'No', exact: true }).click();
+  await strip(lacking).waitFor({ state: 'detached' });
+  await lacking.reload();
+  await linked(lacking);
+  expect(await strip(lacking).count()).toBe(0);
+});
+
+it('tells the app the language chosen in the page, once, and only an app that asks for it', async () => {
+  w.seed();
+  const page = await openApp('granted', '/?android=1&language=en');
+  await linked(page);
+  await until(async () => (await tags(page)).length === 1);
+  expect(await tags(page)).toEqual(['app-language~es']);
+  expect(new URL(page.url()).search).toBe('');
+  await page.reload();
+  await linked(page);
+  await page.waitForTimeout(200);
+  expect(await tags(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Tu cuenta' }).click();
+  await page.getByRole('button', { name: 'English' }).click();
+  await until(async () => (await tags(page))?.[0] === 'app-language~en');
+  const older = await openApp('granted', '/?android=1');
+  await linked(older);
+  await older.waitForTimeout(200);
+  expect(await tags(older)).toEqual([]);
 });
 
 it('says so when the phone does not allow it, and offers nothing in a browser', async () => {
@@ -77,7 +119,10 @@ it('says so when the phone does not allow it, and offers nothing in a browser', 
   await linked(page);
   await light(page);
   await row(page, /^Notificación en este móvil/).click();
-  await page.getByText('El móvil no deja a ConCurrent mostrar notificaciones.').waitFor();
+  await page.getByRole('dialog', { name: 'Notificaciones bloqueadas' }).waitFor();
+  await page.getByText(/^Reinicia el móvil/).waitFor();
+  await page.waitForTimeout(150);
+  await shot(page, 'bloqueadas');
   expect(keys()).toEqual([]);
   const browser = await openApp('granted', '/');
   await linked(browser);

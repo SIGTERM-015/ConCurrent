@@ -9,6 +9,7 @@ import android.content.Intent
 import android.net.Uri
 import android.text.format.DateFormat
 import androidx.core.app.NotificationCompat
+import app.concurrent.android.AppLanguage.inAppLanguage
 import app.concurrent.android.LauncherActivity
 import app.concurrent.android.R
 import app.concurrent.android.data.ApiResult
@@ -65,6 +66,7 @@ object WornNotice {
         // The key may be gone since the answer left the server.
         if (store.get(key.deviceId) != key) return
         val manager = manager(context)
+        val words = context.inAppLanguage()
         if (!state.worn) {
             store.dismiss(key.deviceId, null)
             return manager.cancel(key.deviceId, ID)
@@ -77,7 +79,7 @@ object WornNotice {
         store.dismiss(key.deviceId, null)
 
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.worn_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
+            NotificationChannel(CHANNEL, words.getString(R.string.worn_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 setSound(null, null)
                 enableVibration(false)
             },
@@ -100,12 +102,12 @@ object WornNotice {
             .setSubText(state.name)
             .setContentTitle(
                 when {
-                    until != null -> context.getString(R.string.worn_paused_until, DateFormat.getTimeFormat(context).format(Date(until)))
-                    paused -> context.getString(R.string.worn_paused)
-                    else -> context.getString(R.string.worn_on)
+                    until != null -> words.getString(R.string.worn_paused_until, DateFormat.getTimeFormat(words).format(Date(until)))
+                    paused -> words.getString(R.string.worn_paused)
+                    else -> words.getString(R.string.worn_on)
                 },
             )
-            .setContentText(context.getString(if (failed) R.string.worn_failed else if (paused) R.string.worn_only_you else R.string.worn_everyone))
+            .setContentText(if (failed) words.getString(R.string.worn_failed) else null)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
@@ -115,9 +117,9 @@ object WornNotice {
         if (until != null) {
             builder.setWhen(until).setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
         } else {
-            builder.setShowWhen(false).setShortCriticalText(context.getString(if (paused) R.string.worn_paused else R.string.worn_short))
+            builder.setShowWhen(false).setShortCriticalText(words.getString(if (paused) R.string.worn_paused else R.string.worn_on))
         }
-        fun button(text: Int, tap: WornTap) = builder.addAction(0, context.getString(text), intent(tap))
+        fun button(text: Int, tap: WornTap) = builder.addAction(0, words.getString(text), intent(tap))
         if (!paused) button(R.string.worn_pause, WornTap.PAUSE)
         if (until != null) button(R.string.worn_more, WornTap.PAUSE)
         if (paused) button(R.string.worn_resume, WornTap.RESUME)

@@ -36,7 +36,8 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { background: var(--paper); color: var(--ink); font: 15px/1.35 var(--sans); font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
+/* Pulling down belongs to the control, not to the browser, which would load the page again. */
+html { overscroll-behavior-y: none; background: var(--paper); color: var(--ink); font: 15px/1.35 var(--sans); font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
 body { margin: 0; min-height: 100svh; }
 body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 10; opacity: 0.13; background-image: var(--grain); mix-blend-mode: multiply; }
 [data-theme='dark'] body::before { opacity: 0.09; mix-blend-mode: screen; }
@@ -169,7 +170,7 @@ p.device { margin: 0; }
 .rules button { font-size: 16px; min-height: 40px; }
 .rhythms svg { width: 48px; height: 20px; opacity: 0.55; }
 .rhythms [aria-pressed='true'] svg { opacity: 1; stroke-width: 2.4; }
-.dial { position: absolute; inset-block: 2% 4%; width: 48px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; }
+.dial { --knob: var(--ink); touch-action: none; position: absolute; inset-block: 2% 4%; width: 48px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; }
 .dial.left { left: -4px; }
 .dial.right { right: -4px; }
 .dial b { font-weight: 600; white-space: nowrap; }
@@ -179,8 +180,9 @@ p.device { margin: 0; }
 .dial span::before { inset-block: 13px; width: 2px; background: var(--hair); }
 .dial span::after { width: 4px; background: var(--ink); bottom: calc(13px + (100% - 26px) * var(--from)); height: calc((100% - 26px) * (var(--to) - var(--from))); }
 .dial input[type='range'] { appearance: none; position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; max-width: none; margin: 0; background: none; writing-mode: vertical-lr; direction: rtl; touch-action: none; pointer-events: none; }
-.dial input[type='range']::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 34px; height: 26px; border: 4px solid var(--paper); border-radius: 50%; background: var(--ink); }
-.dial input[type='range']::-moz-range-thumb { pointer-events: auto; width: 26px; height: 18px; border: 4px solid var(--paper); border-radius: 50%; background: var(--ink); }
+/* Wider than it looks, for the finger. */
+.dial input[type='range']::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 44px; height: 26px; border: 0; border-radius: 0; background: radial-gradient(circle, var(--knob) 9px, var(--paper) 9.5px 12.5px, transparent 13px); }
+.dial input[type='range']::-moz-range-thumb { pointer-events: auto; width: 44px; height: 26px; border: 0; border-radius: 0; background: radial-gradient(circle, var(--knob) 9px, var(--paper) 9.5px 12.5px, transparent 13px); }
 /* Which way to slide, and where the level is now. */
 .guide { position: absolute; left: 0; inset-block: 6% 8%; width: 44px; display: flex; flex-direction: column; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; pointer-events: none; }
 .guide b { font-weight: 600; }
@@ -190,8 +192,7 @@ p.device { margin: 0; }
 .holding .guide { color: var(--ink); }
 .electro .guide span::after { background: var(--accent); }
 .electro .dial span::after { background: var(--accent); }
-.electro .dial input[type='range']::-webkit-slider-thumb { background: var(--accent); }
-.electro .dial input[type='range']::-moz-range-thumb { background: var(--accent); }
+.electro .dial { --knob: var(--accent); }
 .rings b::before { content: attr(data-level); }
 .rings, .rings i { position: absolute; inset: 0; pointer-events: none; }
 .rings i { border: 1px solid color-mix(in srgb, var(--ink) 35%, transparent); border-radius: 50%; }
@@ -306,6 +307,8 @@ dialog .code { color: var(--ink); }
 /* Sheets and forms */
 dialog { border: 1px solid var(--hair); padding: 0; inset: calc(var(--top-h) + 10px) 0 10px; background: var(--paper); color: var(--ink); width: min(430px, calc(100% - 28px)); border-radius: 16px; box-shadow: 0 20px 70px #32162733; max-height: calc(100svh - var(--top-h) - 20px); }
 dialog .toast { bottom: 24px; }
+/* The sheet carries its own. */
+:root:has(dialog[open]) .toast:not(dialog .toast) { visibility: hidden; }
 dialog .stop-failed { position: fixed; left: 0; right: 0; }
 dialog:has(.stop-failed) { top: calc(var(--top-h) + 84px); max-height: calc(100svh - var(--top-h) - 94px); }
 dialog::backdrop { background: #29142566; }

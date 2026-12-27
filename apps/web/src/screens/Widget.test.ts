@@ -15,10 +15,10 @@ describe('the Android widget page', () => {
     const shot = { mode: 'shock' as const, intensity: 80, durationMs: 1000, otherModes: ['vibrate' as const] };
     expect(returnIntent(request, 'https://a.example', { id: 'd', name: 'Mi;end 100 %' }, { ...key, shot }, 30)).toBe(
       'intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;S.widget=7;S.state=nonce-of-the-widget;' +
-        'S.server=https%3A%2F%2Fa.example;S.device=d;S.name=Mi%3Bend%20100%20%25;S.key=ck_secret;S.mode=shock;S.modes=shock%2Cvibrate;i.intensity=30;i.max=80;i.durationMs=1000;end',
+        'S.server=https%3A%2F%2Fa.example;S.device=d;S.name=Mi%3Bend%20100%20%25;S.key=ck_secret;S.language=es;S.mode=shock;S.modes=shock%2Cvibrate;i.intensity=30;i.max=80;i.durationMs=1000;end',
     );
   });
   it('says nothing about a shot when there is none', () => {
-    expect(returnIntent(request, 'https://a.example', { id: 'd', name: 'Collar' }, { ...key, shot: null }, 30)).toMatch(/;S\.key=ck_secret;end$/);
+    expect(returnIntent(request, 'https://a.example', { id: 'd', name: 'Collar' }, { ...key, shot: null }, 30)).toMatch(/;S\.key=ck_secret;S\.language=es;end$/);
   });
 });

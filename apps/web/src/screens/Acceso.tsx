@@ -221,7 +221,7 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
               <div class="row" key={m.userId}>
                 <span class="text">
                   <strong>{nameOf(m)}</strong>
-                  {m.told && !m.reachable && <small>{t('Aún no las ha aceptado. Se lo pide ConCurrent al abrirlo.', 'Not accepted yet. ConCurrent asks them when they open it.')}</small>}
+                  {m.told && !m.reachable && <small>{t('No los tiene activados. Puede hacerlo en su cuenta.', 'Not turned on. They can do it in their account.')}</small>}
                 </span>
                 <Switch
                   label={t(`Avisar a ${nameOf(m)}`, `Tell ${nameOf(m)}`)}

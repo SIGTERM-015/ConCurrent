@@ -395,6 +395,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         if (!message.success) return w.violations.push('live: ' + message.error.message);
         if (message.data.type === 'auth') return (s.actor = actorOf(message.data.token)) ?? ws.close(4401);
         if (s.actor.expires <= Date.now()) return ws.close(4401);
+        if (message.data.type === 'ready') return;
         if (message.data.type === 'release') {
           s.pressing = s.mustLift = false;
           lift();

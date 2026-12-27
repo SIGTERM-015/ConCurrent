@@ -5,10 +5,11 @@ import { ApiError, type ApiClient, type Device, type DeviceChange } from './api/
 import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
-import { endNotice, noticeUndecided, renewNotice, startNotice } from './control/notice';
-import { canTake, forget, leaveOut, needsHomeScreen, renewTaking, take, takingOf, type Taking } from './control/told';
+import { endNotice, noticeUndecided, permission, refuseNotice, renewNotice, startNotice } from './control/notice';
+import { canTake, forget, given, leaveOut, needsHomeScreen, renewTaking, take, takingOf, type Taking } from './control/told';
 import { findUpdate, postpone, postponed, type Update } from './control/update';
 import { ControlSession, type ControlState } from './control/session';
+import { Bloqueadas } from './screens/Bloqueadas';
 import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
 import { Aparatos } from './screens/Aparatos';
 import { Control } from './screens/Control';
@@ -86,12 +87,21 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const [userId, setUserId] = useState<string | null>(null);
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [sheet, setSheet] = useState<'account' | 'invited' | 'worn' | null>(null);
+  const [sheet, setSheet] = useState<'account' | 'invited' | 'worn' | 'blocked' | null>(null);
   const [message, setMessage] = useState('');
   const [update, setUpdate] = useState<Update | null>(null);
   const [hidden, setHidden] = useState(false);
   /** Whether this person takes notifications here. */
   const [taking, setTaking] = useState<Taking>(null);
+  const [allowed, setAllowed] = useState(permission);
+  useEffect(() => {
+    let status: PermissionStatus | undefined;
+    const look = () => setAllowed(permission());
+    void navigator.permissions?.query({ name: 'notifications' }).then((found) => (status = found).addEventListener('change', look), console.error);
+    return () => status?.removeEventListener('change', look);
+  }, []);
+  /** What this phone keeps of the notification is not state. */
+  const [, noticeChanged] = useState({});
   useEffect(() => void findUpdate().then(setUpdate, console.error), []);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -197,10 +207,11 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const notice = async (d: Device, on: boolean) => {
     try {
       if (!on) await endNotice(api, d);
-      else if (!(await startNotice(api, d))) toast(t('El móvil no deja a ConCurrent mostrar notificaciones.', 'This phone does not let ConCurrent show notifications.'));
+      else if (!(await startNotice(api, d))) setSheet('blocked');
     } catch (error) {
       toast(explain(error));
     }
+    noticeChanged({});
   };
   const putOn = async (d: Device) => {
     await change(d, { worn: true });
@@ -211,13 +222,13 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     if (!userId) return;
     setTaking(takingOf(userId));
     void renewTaking(api, userId).catch(console.error);
-  }, [api, userId]);
+  }, [api, userId, allowed]);
   const takeHere = async (on: boolean) => {
     if (!userId) return;
     try {
       if (!on) await leaveOut(api, userId);
       else if (await take(api, userId)) toast(t('Avisos activados', 'Notifications on'));
-      else toast(t('El navegador no deja a ConCurrent mostrar notificaciones.', 'This browser does not let ConCurrent show notifications.'));
+      else setSheet('blocked');
       setTaking(takingOf(userId));
     } catch (error) {
       toast(explain(error));
@@ -228,8 +239,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const asks = teller && taking === null && (canTake() || needsHomeScreen());
   const owned = (devices ?? []).filter((d) => d.owner).map((d) => d.id).join();
   useEffect(() => {
-    for (const d of devices ?? []) if (d.owner) void renewNotice(api, d).catch(console.error);
-  }, [owned]);
+    for (const d of devices ?? []) if (d.owner) void renewNotice(api, d).then(() => noticeChanged({}), console.error);
+  }, [owned, allowed]);
   const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
   const mine = device?.owner ? device : devices?.find((d) => d.owner);
@@ -307,6 +318,14 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             <button onClick={() => (postpone(update), setHidden(true))}>{t('Luego', 'Later')}</button>
           </span>
         </aside>
+      ) : device.owner && device.worn && device.linked && noticeUndecided(device) ? (
+        <aside class="strip" aria-label={t('Notificación', 'Notification')}>
+          <b>{t('Ten una notificación mientras lo llevas puesto.', 'Keep a notification while you wear it.')}</b>
+          <span class="strip-actions">
+            <button onClick={() => void notice(device, true)}>{t('Activar', 'Turn on')}</button>
+            <button onClick={() => (refuseNotice(device), noticeChanged({}))}>{t('No', 'No')}</button>
+          </span>
+        </aside>
       ) : (
         live?.simulated && (
           <p class="strip">
@@ -369,6 +388,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         )}
       </main>
       {sheet === 'worn' && device?.owner && <Puesto device={device} onChange={(what) => void change(device, what)} onNotice={(on) => void notice(device, on)} onClose={() => setSheet(null)} />}
+      {sheet === 'blocked' && <Bloqueadas onClose={() => setSheet(null)} />}
       {sheet === 'invited' && <CodeSheet onClose={() => setSheet(null)} />}
       {sheet === 'account' && (
         <Cuenta
@@ -388,7 +408,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           onLeave={async () => {
             session?.release();
             // Whoever signs in here next must not read what is for this person. Without a network, leaving goes first.
-            if (taking === 'on') await Promise.race([forget(api).catch(console.error), new Promise((done) => setTimeout(done, 3000))]);
+            if (userId && given(userId)) await Promise.race([forget(api).catch(console.error), new Promise((done) => setTimeout(done, 3000))]);
           }}
           onClose={() => setSheet(null)}
         />

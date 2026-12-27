@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Which of the two this file is. -->
+    <string name="language">es</string>
     <string name="widget_description">Elige modo y nivel, y envía desde la pantalla de inicio.</string>
 
     <string name="state_idle">Parado</string>
@@ -39,12 +41,9 @@
     <string name="icon_fingerprint_desc">Logo de ConCurrent</string>
 
     <string name="worn_channel">Mientras lo llevas puesto</string>
-    <string name="worn_on">Lo llevas puesto</string>
-    <string name="worn_short">Puesto</string>
-    <string name="worn_everyone">Pueden usarlo las personas con acceso.</string>
+    <string name="worn_on">Puesto</string>
     <string name="worn_paused">En pausa</string>
     <string name="worn_paused_until">En pausa hasta las %1$s</string>
-    <string name="worn_only_you">Solo tú puedes usarlo.</string>
     <string name="worn_pause">Pausar 10 min</string>
     <string name="worn_more">+10 min</string>
     <string name="worn_resume">Reanudar</string>

@@ -35,15 +35,16 @@ Add the widget from the Android launcher's widget picker (**ConCurrent**). You c
 - A widget made before the level could be changed keeps sending its one shot. Set it up again to get the rest.
 - A widget whose saved key cannot be read, or one that only stopped, opens its configuration on the next tap.
 - Tapping the rest of the widget opens ConCurrent.
-- The widget is light or dark, and in Spanish or English, as the phone is. The theme and the language chosen inside ConCurrent, in **Your account**, are only for the app.
+- The widget is light or dark as the phone is. The theme chosen inside ConCurrent is only for the app.
+- It is in the language chosen inside ConCurrent, in **Your account**, and until the app knows it, in the one of the phone. The page tells the app when a widget is saved, and on every change if notifications are allowed (the tag `app-language~<es|en>` of a web notification that is never shown).
 
 Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` inside that shot: one of its modes, and no stronger or longer. A key made for the notification may also read the device, pause it and take it off. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
 
 ## Notification while a device is worn
 
-While its owner says they wear a device, their phone can show a notification that stays: **Pause 10 min** and **Take it off**, and during a pause **+10 min**, **Resume** and **Take it off**. It is offered the first time **I'm wearing it** is tapped in the app, and it is turned on and off from the light at the top of Control. Only the owner can have it.
+While its owner says they wear a device, their phone can show a notification that stays: **Pause 10 min** and **Take it off**, and during a pause **+10 min**, **Resume** and **Take it off**. It is offered on a strip under the header while the device is worn, and the first time **I'm wearing it** is tapped in the app, and it is turned on and off from the light at the top of Control. Only the owner can have it.
 
-1. The app opens the page with `?android=<number of notifications it has>`. The page asks for the permission, subscribes the browser to Web Push and creates a per-device key with `notice` ([Worker API](api.md)). It hands the key over in the tag of a web notification, which Chrome gives to the app (`WornDelegationService`) instead of showing it. The app encrypts it like the keys of the widgets.
+1. The app opens the page with `?android=<number of notifications it has>&language=<the one it draws in>`. The page asks for the permission, subscribes the browser to Web Push and creates a per-device key with `notice` ([Worker API](api.md)). It hands the key over in the tag of a web notification, which Chrome gives to the app (`WornDelegationService`) instead of showing it. The app encrypts it like the keys of the widgets.
 2. When the device changes, the Worker sends an empty push. Chrome wakes the app, which reads the device and draws its own notification. Neither the app nor Chrome has to be open.
 3. A push can be lost, so the app also reads the device every 15 minutes, at the end of a pause, when it opens and when the phone starts.
 
@@ -51,6 +52,8 @@ While its owner says they wear a device, their phone can show a notification tha
 - From Android 14 the notification can be swiped away. That does not take the device off, and it comes back with the next change. On Android 16 and later it asks to be a Live Update.
 - Chrome only hands notifications to an app that opens the address of the site, so the app also declares `/`, and links to the home page open in it.
 - It needs the Digital Asset Links below. In a browser that does not delegate notifications it is not shown.
+
+Before the app could show notifications, Chrome asked for the permission itself. Chrome looks at an app once per run, so after an update it may go on like that until it is closed. From then on the permission is the one of the app, and the page asks again whoever had said yes.
 
 A notification with a message, such as somebody else putting their device on, is shown by the app as it comes.
 
