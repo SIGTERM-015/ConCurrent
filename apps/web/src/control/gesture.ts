@@ -43,11 +43,8 @@ export function levelForTravel(travel: number, start: number, cap: number): numb
 /** The owner has no cap to feel, so their drag is even: the whole range over one print height, both ways. */
 export const ownerLevelForTravel = (travel: number, start: number) => clampLevel(start + travel * 100, 100);
 
-/** Round and hold a requested level inside 0..cap. Every input path (drag, keys, stepper) goes through it. */
+/** Round and hold a requested level inside 0..cap. Every input path (drag, keys, dial) goes through it. */
 export const clampLevel = (level: number, cap: number) => clamp(Math.round(level), 0, clamp(cap, 0, 100));
-
-/** Keyboard and stepper: one step from the current level, same clamp as the drag. */
-export const stepLevel = (level: number, delta: number, cap: number) => clampLevel(level + delta, cap);
 
 export type Haptic = number | number[];
 

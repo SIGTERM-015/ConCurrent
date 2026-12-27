@@ -2,12 +2,13 @@ import { longestMs, type DeviceKeyCreated, type DeviceKeyShot } from '@concurren
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
+import { steps, timeStops } from '../control/stops';
+import { Dial } from '../ui/dial';
 import { modeLabel, percent, secondsText, theirs } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
 import { language, t } from '../ui/language';
 import { onTheme } from '../ui/theme';
-import { Slide } from './Control';
 
 /** What the Android app asks for: a key for this widget, and a word that proves the answer is to its question. */
 export type WidgetRequest = { widget: string; state: string; nightly: boolean };
@@ -127,20 +128,8 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
           </div>
           <div class="field">
             <Gauge level={level} mode={mode} />
-            <div class="dial left" style={{ '--from': 0, '--to': (level - 1) / Math.max(1, device.cap - 1) }}>
-              <b>{percent(level)}</b>
-              <span>
-                <Slide label={t('Intensidad', 'Intensity')} text={percent(level)} value={level} max={device.cap} onInput={setLevel} />
-              </span>
-              <small>{t('Nivel', 'Level')}</small>
-            </div>
-            <div class="dial right" style={{ '--from': 0, '--to': (ms - MIN_MS) / Math.max(1, longest(device) - MIN_MS) }}>
-              <b>{secondsText(ms)}</b>
-              <span>
-                <Slide label={t('Duración', 'Duration')} text={secondsText(ms)} value={ms} min={MIN_MS} max={longest(device)} step={100} onInput={setMs} />
-              </span>
-              <small>{t('Dura', 'Lasts')}</small>
-            </div>
+            <Dial side="left" name={t('Nivel', 'Level')} knobs={[{ label: t('Intensidad', 'Intensity'), stops: steps(1, device.cap), value: level, text: percent(level), onInput: setLevel }]} />
+            <Dial side="right" name={t('Dura', 'Lasts')} knobs={[{ label: t('Duración', 'Duration'), stops: timeStops(MIN_MS, longest(device)), value: ms, text: secondsText(ms), onInput: setMs }]} />
           </div>
         </>
       )}

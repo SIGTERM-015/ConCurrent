@@ -202,6 +202,40 @@ describe('the level on screen is the level sent', () => {
   });
 });
 
+describe('choosing the level', () => {
+  it('stops at the limit and at zero, by steps or at once', () => {
+    const { session } = setup();
+    const { cap } = session.device;
+    session.aim(cap + 30);
+    expect(session.state.level).toBe(cap);
+    session.step(1);
+    expect(session.state.level).toBe(cap);
+    session.aim(0);
+    session.step(-1);
+    expect(session.state.level).toBe(0);
+  });
+
+  it('moves a hold that is on, which goes on from there', () => {
+    const { session, sent } = setup({ owner: true });
+    session.press(1);
+    vi.advanceTimersByTime(100);
+    session.aim(45);
+    session.release(1);
+    expect(levels(sent)).toEqual([20, 45, 'release']);
+    expect(session.state.level).toBe(45);
+  });
+
+  it('moves a tap that is playing, and the tap keeps the new level', () => {
+    const { session } = setup({ owner: true });
+    session.play('play', () => session.state.level, 2000);
+    session.aim(35);
+    vi.advanceTimersByTime(1000);
+    expect(session.state).toMatchObject({ holding: true, level: 35 });
+    vi.advanceTimersByTime(1000);
+    expect(session.state).toMatchObject({ holding: false, level: 35 });
+  });
+});
+
 describe('when the Worker ends a hold', () => {
   it('lifts, says why, and holds again only on a new touch', () => {
     const { session, sent, links } = setup();

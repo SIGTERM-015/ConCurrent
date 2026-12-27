@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, w, open, shot, linked, until, holds, last, number, fingers, centre, holding } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, holds, last, number, fingers, centre, holding, knob } from './harness.mjs';
 
 it('sends a few levels a second during a fast drag and lands where the finger is', async () => {
   w.seed();
@@ -27,7 +27,7 @@ it('Electro starts at the agreed level and sends exactly what it shows', async (
   w.seed();
   const page = await open();
   await linked(page);
-  for (let i = 0; i < 15; i++) await page.getByRole('button', { name: 'Subir el nivel' }).tap();
+  for (let i = 0; i < 15; i++) await page.getByRole('button', { name: 'Subir: Nivel' }).tap();
   expect(await number(page)).toContain('35');
   await page.getByRole('button', { name: 'Electro' }).tap();
   expect(await number(page)).toContain('20');
@@ -94,7 +94,7 @@ it('a tap sends its level for its time, and lets go by itself', async () => {
   const page = await open();
   await linked(page);
   await page.getByRole('button', { name: 'Toque' }).tap();
-  await page.getByLabel('Duración').fill('800');
+  await knob(page, 'Duración').fill('800');
   await page.locator('.touch').tap();
   await until(() => last() === 'release');
   const [first, end] = [holds()[0], w.messages.at(-1)];
@@ -108,8 +108,8 @@ it('a draw stays inside its range', async () => {
   const page = await open();
   await linked(page);
   await page.getByRole('button', { name: 'Azar' }).tap();
-  await page.getByLabel('Nivel más alto').fill('35');
-  await page.getByLabel('Nivel más bajo').fill('30');
+  await knob(page, 'Nivel más alto').fill('35');
+  await knob(page, 'Nivel más bajo').fill('30');
   await page.locator('.touch').tap();
   await until(() => last() === 'release');
   expect(holds()[0].level).toBeGreaterThanOrEqual(30);
@@ -123,13 +123,13 @@ it('a rhythm goes on after the finger lifts, takes changes while it plays, and e
   await page.getByRole('button', { name: 'Electro' }).tap();
   await page.getByRole('button', { name: 'Ritmo', exact: true }).tap();
   await page.getByRole('button', { name: 'Pulso' }).tap();
-  await page.getByLabel('Nivel más alto').fill('60');
+  await knob(page, 'Nivel más alto').fill('60');
   await page.locator('.touch').tap();
   const levels = () => holds().map((m) => m.level).filter((l, i, all) => l !== all[i - 1]);
   await until(() => levels().length >= 3);
   expect(levels().slice(0, 3)).toEqual([60, 0, 60]);
   expect(holds().every((m) => m.mode === 'shock')).toBe(true);
-  await page.getByLabel('Nivel más alto').fill('80');
+  await knob(page, 'Nivel más alto').fill('80');
   await until(() => levels().includes(80));
   await shot(page, 'ritmo-phone');
   await page.locator('.touch').tap();
@@ -145,41 +145,35 @@ it('says how to raise the level, before and during the hold, and marks where it 
     await linked(page);
     await page.getByText('Mantén pulsado y desliza').waitFor();
     await page.getByText('Arriba sube, abajo baja.').waitFor();
-    const knob = () => page.locator('.guide span').evaluate((el) => Number.parseFloat(getComputedStyle(el, '::after').bottom));
-    const low = await knob();
+    const height = async () => -(await page.locator('.dial.left .knob').boundingBox()).y;
+    const low = await height();
     await shot(page, `guia-${size}`);
     if (size === 'desktop') continue;
     const { touch, at } = await holding(page);
     await touch.move(1, { x: at.x, y: at.y - 120 });
-    await until(async () => (await knob()) > low + 20);
+    await until(async () => (await height()) > low + 20);
     await shot(page, `guia-${size}-pulsando`);
     await touch.up(1);
     for (const way of ['Anillos', 'Toque', 'Azar', 'Ritmo']) {
       await page.getByRole('button', { name: way, exact: true }).tap();
       await shot(page, `guia-${size}-${way.toLowerCase()}`);
     }
-    expect(await page.locator('.guide').count()).toBe(0);
   }
 });
 
-it('dragging beside the time neither moves the page nor loads it again, and its knob takes the finger', async () => {
+it('moving the level while a tap plays moves what is being sent', async () => {
   w.seed();
   const page = await open();
   await linked(page);
   await page.getByRole('button', { name: 'Toque' }).tap();
-  // Headless Chromium has no pull to refresh. This is what turns it off.
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)).toBe('none');
-  expect(await page.locator('.dial.right').evaluate((e) => getComputedStyle(e).touchAction)).toBe('none');
-  const range = page.locator('.dial.right input');
-  const before = Number(await range.inputValue());
-  const { x, y, width, height } = await range.boundingBox();
-  const { min, max } = await range.evaluate((e) => ({ min: Number(e.min), max: Number(e.max) }));
-  const at = { x: x + width / 2 - 18, y: y + height - 13 - ((before - min) / (max - min)) * (height - 26) };
-  const touch = await fingers(page);
-  await touch.down(1, at);
-  await touch.move(1, { x: at.x, y: at.y - 80 });
-  await touch.up(1);
-  expect(Number(await range.inputValue())).toBeGreaterThan(before);
-  await page.waitForTimeout(150);
-  await shot(page, 'toque-bola');
+  await knob(page, 'Duración').fill('3000');
+  await page.locator('.touch').tap();
+  await until(() => holds().length > 0);
+  await knob(page, 'Nivel').fill('45');
+  await until(() => holds().at(-1).level === 45);
+  await page.waitForTimeout(400);
+  expect(holds().at(-1).level).toBe(45);
+  await page.locator('.touch').tap();
+  await until(() => last() === 'release');
+  expect(await number(page)).toContain('45');
 });

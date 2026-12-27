@@ -3,6 +3,7 @@ import { clamp } from '../control/gesture';
 import { PLAYING, type ControlSession, type ControlState } from '../control/session';
 import { draw, tapMs, type Touch } from '../control/touch';
 import { CHAMBERS, fired, howClose, newRoulette, pull, type Game, type Guess } from '../games/logic';
+import { Step } from '../ui/dial';
 import { percent, secondsText } from '../ui/format';
 import { t } from '../ui/language';
 
@@ -99,12 +100,8 @@ export function OnPrint({ table }: { table: Table }) {
 export function Answer({ table }: { table: Table }) {
   return (
     <div class="stepper" role="group" aria-label={t('Tu respuesta', 'Your answer')}>
-      <button class="step" aria-label={t('Menos', 'Less')} onClick={() => table.step(-1)}>
-        −
-      </button>
-      <button class="step" aria-label={t('Más', 'More')} onClick={() => table.step(1)}>
-        +
-      </button>
+      <Step up={false} label={t('Menos', 'Less')} onStep={() => table.step(-1)} />
+      <Step up label={t('Más', 'More')} onStep={() => table.step(1)} />
       <button class="hold" disabled={table.marked === null} onClick={table.tell}>
         {table.marked === null ? t('Marca un nivel', 'Mark a level') : t(`Responder ${percent(table.marked)}`, `Answer ${percent(table.marked)}`)}
       </button>

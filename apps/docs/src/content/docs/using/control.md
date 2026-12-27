@@ -5,7 +5,7 @@ description: Modes, ways of touching the print, rhythms, games, heart-rate bands
 
 Open **Control** to drive the selected device. The status light at the top shows whether the device is **Worn**, **Not worn**, **Paused**, **Busy**, **Simulator**, **Device off** or **Offline**.
 
-![Holding the print sends vibration at 55%](../../../assets/control.webp)
+![Holding the print sends vibration at 52%](../../../assets/control.webp)
 
 ## Modes
 
@@ -13,13 +13,13 @@ Choose **Vibration**, **Sound** or **Shock** above the print. Only modes allowed
 
 ## Ways of touching
 
-Pick how the print reacts in the **Way of touching** row under the modes:
+Pick how the print reacts in the **Way of touching** row under the print. The numbers are always in the same place: the level at the left of the print, and the time or the speed at the right. Drag a number to change it a lot. Tap **−** or **+** to change it one step, or keep them pressed to go on. When there are two levels, **−** and **+** move the filled one, which is the last you touched.
 
-- **Slide.** Hold the print and slide up to increase the level, or down to lower it. Lift your finger to stop. You can also use the **−** and **+** buttons below the print, or a keyboard: Space or Enter holds, and the Up and Down arrow keys move the level.
+- **Slide.** Hold the print and slide up to increase the level, or down to lower it. Lift your finger to stop. **Starts at**, at the left, is the level the touch begins with. You can also use a keyboard: Space or Enter holds, and the Up and Down arrow keys move the level.
 - **Rings.** Hold a ring on the print. Rings further out are stronger. Lift your finger to stop.
-- **Tap.** Set **Level** on the left dial and **Lasts** on the right dial. Tap the print once to send a single shot. Tap again to stop it early.
-- **Random.** Set the lowest and highest **Level** on the left dial and **Up to** on the right dial. Tap once to send a random level and duration within those limits. Tap again to stop.
-- **Rhythm.** Pick one of five patterns (**Pulse**, **Wave**, **Ramp**, **Heartbeat** or **Steps**), set the lowest and highest **Level** on the left dial and **Speed** on the right dial, then tap the print to start. Tap again to stop.
+- **Tap.** Set **Level** and **Lasts**, from 0.3 to 10 seconds. Tap the print once to send a single shot. Tap again to stop it early.
+- **Random.** Set the lowest and highest **Level**, and **Up to** for the longest time. Tap once to send a random level and duration within those limits. Tap again to stop.
+- **Rhythm.** Pick one of five patterns (**Pulse**, **Wave**, **Ramp**, **Heartbeat** or **Steps**), set the lowest and highest **Level** and the **Speed**, then tap the print to start. Tap again to stop.
 - **Games.** Play **Roulette** or **Guess** within your allowed modes and limits. See [Mini-games](../../mini-games/).
 - **Heart.** Connect a Bluetooth heart-rate band so your pulse sets the level. This option appears only in browsers with Web Bluetooth (Chrome and Edge on Android and desktop, not Safari or Firefox). Tap **Connect band**, choose a rule (**Beats**, **Gradual**, **Above** or **Below**), adjust the dials and tap the print to start or stop. Readings stay in the page and are never sent to the server. See [Sports bands](../../integrations/#sports-bands) for rule details.
 

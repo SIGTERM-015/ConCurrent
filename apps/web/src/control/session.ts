@@ -1,5 +1,5 @@
 // The control's state machine. A hold sends its level with a heartbeat, lifting sends a release, a dropped link
-// freezes. It owns no DOM, so the print, the keyboard and the stepper drive the same rules through one grip.
+// freezes. It owns no DOM, so the print, the keyboard and the dial drive the same rules through one grip.
 import type { LiveFrame, StateFrame } from '@concurrent/core';
 import {
   allowedModes,
@@ -14,7 +14,7 @@ import {
 } from '../api/client';
 import { explain, explainCode, explainReason } from '../api/errors';
 import { t } from '../ui/language';
-import { clampLevel, hapticFor, stepLevel, type Haptic } from './gesture';
+import { clampLevel, hapticFor, type Haptic } from './gesture';
 
 export const HEARTBEAT_MS = 400;
 /** At most ten level messages a second, however fast the finger moves. */
@@ -66,7 +66,7 @@ export class ControlSession {
   private _state: ControlState;
   private readonly listeners = new Set<Listener>();
   private grip: Grip | null = null;
-  /** The level a touch starts at. Only − and + move it, and it goes back to the start with every mode. */
+  /** The level a touch starts at. Only `aim` moves it, and it goes back to the start with every mode. */
   private target: number;
   private link: LiveLink | null = null;
   private nextHold: ReturnType<typeof setTimeout> | undefined;
@@ -307,10 +307,15 @@ export class ControlSession {
     this.scheduleHold(Math.max(0, this.lastHoldAt + LEVEL_GAP_MS - Date.now()));
   }
 
-  /** − and +. They choose the level the next touch starts at and, during a hold, move it too. */
+  /** One step from the level on screen. */
   step(delta: number) {
+    this.aim(this._state.level + delta);
+  }
+
+  /** Choose the level the next touch starts at. During a hold it moves that too. */
+  aim(level: number) {
     if (this.frozen()) return;
-    const next = stepLevel(this._state.level, delta, this.device.cap);
+    const next = clampLevel(level, this.device.cap);
     this.target = next;
     if (this._state.holding) this.move(next);
     else this.set({ level: next });
