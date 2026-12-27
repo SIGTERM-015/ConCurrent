@@ -6,8 +6,11 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+/** The nightly is another app, with its own name, icon and server, so that a phone can have both. */
+val nightly = providers.gradleProperty("concurrentChannel").orElse("stable").get() == "nightly"
+
 val concurrentHost = providers.gradleProperty("concurrentHost")
-    .orElse("concurrent.sigterm.vodka")
+    .orElse(if (nightly) "nightly.concurrent.sigterm.vodka" else "concurrent.sigterm.vodka")
     .get()
     .trim()
     .removePrefix("https://")
@@ -60,6 +63,7 @@ android {
 
     defaultConfig {
         applicationId = "app.concurrent.android"
+        if (nightly) applicationIdSuffix = ".nightly"
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode
@@ -68,10 +72,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "CONCURRENT_HOST", "\"$concurrentHost\"")
+        buildConfigField("boolean", "NIGHTLY", nightly.toString())
         buildConfigField("int", "APP_REVISION", appRevision.toString())
         buildConfigField("boolean", "ALLOW_DEBUG_OVERRIDES", "false")
         manifestPlaceholders["concurrentHost"] = concurrentHost
     }
+
+    // Over the resources of `main`, which a build type may replace and `main` itself may not.
+    if (nightly) for (type in listOf("debug", "release")) sourceSets[type].res.srcDir("src/nightly/res")
+    // `debug` has a manifest of its own, with what the tests open, so there the nightly has one icon.
+    if (nightly) sourceSets["release"].manifest.srcFile("src/nightly/AndroidManifest.xml")
 
     signingConfigs {
         if (hasReleaseSigning) {

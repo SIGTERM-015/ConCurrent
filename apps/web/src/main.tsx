@@ -9,6 +9,7 @@ import { noteApp, tellLanguage } from './control/notice';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
 import { language, t } from './ui/language';
+import { startSky } from './ui/sky';
 import { startTheme } from './ui/theme';
 import './styles.css';
 
@@ -81,6 +82,7 @@ document.documentElement.lang = language;
 noteApp();
 void tellLanguage().catch(console.error);
 startTheme();
+startSky();
 applyGrain();
 void start();
 

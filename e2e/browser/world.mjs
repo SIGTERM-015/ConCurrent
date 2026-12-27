@@ -13,7 +13,7 @@ const CLERK_HOST = 'clerk.example.test';
 const output = new URL('../../apps/worker/.cloudflare/output/v1/workers/default/', import.meta.url);
 const migrations = new URL('../../apps/worker/migrations/', import.meta.url);
 
-export async function startWorld() {
+export async function startWorld({ version } = {}) {
 	const clerk = createClerkStandIn({ issuer: `https://${CLERK_HOST}` });
 	const providers = createProvidersServer();
 	const provider = await providers.listen();
@@ -51,10 +51,12 @@ export async function startWorld() {
 				directory: fileURLToPath(new URL('assets/', output)),
 				binding: 'ASSETS',
 				assetConfig: { not_found_handling: config.assets.notFoundHandling },
-				routerConfig: { has_user_worker: true, static_routing: { user_worker: config.assets.runWorkerFirst } },
+				run_worker_first: config.assets.runWorkerFirst,
+				routerConfig: { has_user_worker: true },
 			},
 			bindings: {
 				...Object.fromEntries(text),
+				...(version && { VERSION: version }),
 				CLERK_PUBLISHABLE_KEY: encodePublishableKey(CLERK_HOST),
 				CREDENTIALS_KEY: randomBytes(32).toString('base64'),
 				GUEST_TOKEN_SECRET: randomBytes(32).toString('hex'),

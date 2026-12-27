@@ -78,6 +78,7 @@ class LauncherActivity : AppCompatActivity() {
             return (home ?: Uri.Builder().scheme("https").authority(builtInHost).path("/").build())
                 .buildUpon()
                 .appendQueryParameter("android", notices.toString())
+                .apply { if (BuildConfig.NIGHTLY) appendQueryParameter("app", "nightly") }
                 .appendQueryParameter("version", BuildConfig.VERSION_NAME)
                 .appendQueryParameter("revision", BuildConfig.APP_REVISION.toString())
                 .appendQueryParameter("language", language)

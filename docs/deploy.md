@@ -89,7 +89,7 @@ CLERK_PUBLISHABLE_KEY=pk_test_...
 There is one Worker codebase and two [GitHub Release](https://github.com/SIGTERM-015/ConCurrent/releases) channels:
 
 - **Stable** (`vX.Y.Z`, marked *Latest*): a nightly that people already ran, promoted unchanged. Recommended for day-to-day use.
-- **Nightly** (`vX.Y.0-nightly.<date>.<run>`, marked *Pre-release*): built from `main` at 03:17 UTC whenever the app or Worker changed and `ci-ok` passed.
+- **Nightly** (`vX.Y.0-nightly.<date>.<run>`, marked *Pre-release*): built from `main` every day at 20:00 in Madrid whenever the app or Worker changed and `ci-ok` passed.
 
 See [Releases](releases.md) for the full channel and versioning model.
 

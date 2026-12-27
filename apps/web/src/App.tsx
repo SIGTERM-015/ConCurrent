@@ -22,6 +22,7 @@ import { Brand, Icon } from './ui/icons';
 import { listText, pageLabel, untilTime } from './ui/format';
 import { language, LANGUAGES, setLanguage, t } from './ui/language';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
+import { SkyBanner } from './ui/sky';
 
 const PAGES = ['Control', 'Acceso', 'Aparatos'] as const;
 type Page = (typeof PAGES)[number];
@@ -271,10 +272,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         {t('Ir al contenido', 'Skip to content')}
       </a>
       <header class="top">
-        <div class="brand">
-          <Brand />
-          <span>ConCurrent</span>
-        </div>
+        <SkyBanner onFound={() => toast(t('Has encontrado la aurora. Elige cielo en Tu cuenta.', 'You found the aurora. Choose your sky in Your account.'))} />
+        <Brand />
         {device && !loadError && (
           <nav class="nav" aria-label={t('Pantallas', 'Screens')}>
             {pages.map((p) => (
@@ -499,10 +498,7 @@ export function SignIn({ auth, invitation }: { auth: Auth; invitation?: Invitati
   }, []);
   return (
     <main id="main" class="side signin">
-      <div class="brand">
-        <Brand />
-        ConCurrent
-      </div>
+      <Brand />
       {invitation && !invitation.used ? (
         <>
           <h1>

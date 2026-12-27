@@ -13,21 +13,21 @@ const ReleasesSchema = z.array(
     assets: z.array(z.object({ label: z.string().nullable(), browser_download_url: z.string().startsWith(DOWNLOADS) })),
   }),
 );
-export type Installed = { version: string; revision: number };
+/** Nightly and stable are two apps, and one cannot update the other. */
+export type Installed = { version: string; revision: number; nightly: boolean };
 export type Update = { revision: number; url: string };
 
 /** What an app from our releases says of itself in the address it opens. One that somebody built says nothing. */
 export function installedIn(query: URLSearchParams): Installed | null {
   const version = query.get('version') ?? '', revision = Number(query.get('revision'));
-  return version && Number.isInteger(revision) && revision > 0 ? { version, revision } : null;
+  return version && Number.isInteger(revision) && revision > 0 ? { version, revision, nightly: query.get('app') === 'nightly' } : null;
 }
 export const noteInstalled = (app: Installed) => sessionStorage.setItem(APP_KEY, JSON.stringify(app));
 
 /** The newest app of the same channel, when it is newer than this one. */
-export function newerIn(releases: unknown, { version, revision }: Installed): Update | null {
-  const nightly = version.includes('-');
+export function newerIn(releases: unknown, { revision, nightly }: Installed): Update | null {
   const found = ReleasesSchema.parse(releases)
-    .filter((release) => nightly || !release.prerelease)
+    .filter((release) => release.prerelease === nightly)
     .flatMap(({ assets }) => assets.map((asset) => ({ url: asset.browser_download_url, revision: Number(/^Android app, revision (\d+)$/.exec(asset.label ?? '')?.[1] ?? 0) })));
   const newest = found.reduce<Update | null>((best, next) => (next.revision > (best?.revision ?? revision) ? next : best), null);
   return newest;

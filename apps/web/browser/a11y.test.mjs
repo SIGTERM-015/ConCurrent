@@ -17,13 +17,16 @@ async function problems(page, where) {
 const grant = { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 40, maxDuration: 5, cooldown: 0, games: true, webhooks: false };
 
 const dark = { colorScheme: 'dark' };
-for (const [size, options] of [
+for (const [size, options, nightly] of [
   ['phone', PHONE],
   ['desktop', DESKTOP],
   ['phone, dark', { ...PHONE, ...dark }],
   ['desktop, dark', { ...DESKTOP, ...dark }],
+  ['nightly phone', PHONE, true],
+  ['nightly desktop, dark', { ...DESKTOP, ...dark }, true],
 ])
   it(`has no accessibility problem on any screen (${size})`, async () => {
+    w.nightly = !!nightly;
     const { space, device } = w.seed();
     w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: grant } });
     const page = await open(options);

@@ -1,3 +1,5 @@
+import { isNightly } from './sky';
+
 const PATHS = {
   Control: 'M7 19c-3-7-2-15 5-16 7-1 10 5 9 10 M10 21c-3-5-4-12 0-14 4-3 9 1 7 6-1 3-1 5 0 7 M13 19c-2-4-3-8-1-9 2-1 3 1 2 4',
   Acceso: 'M3 19c0-4 3-6 7-6s7 2 7 6 M10 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7 M17 5a3 3 0 0 1 0 6 M19 14q3 1 3 5',
@@ -29,6 +31,16 @@ export function Icon({ name, class: cls }: { name: IconName; class?: string }) {
 }
 
 export function Brand() {
+  return (
+    <div class="brand">
+      <Mark />
+      <span>ConCurrent</span>
+      {isNightly() && <small>Nightly</small>}
+    </div>
+  );
+}
+
+function Mark() {
   return (
     <svg aria-hidden="true" viewBox="0 0 36 36">
       <path d="M5 25V15.5a13 13 0 0 1 26 0V28M9.6 32.5V15.5a8.4 8.4 0 0 1 16.8 0V33.5M20.2 13L15.2 20.5H20.8L16.2 29" />

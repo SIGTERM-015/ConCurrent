@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><defs>
+<linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1331"/><stop offset=".5" stop-color="#642a4d"/><stop offset="1" stop-color="#a9525e"/></linearGradient>
+<radialGradient id="g" gradientUnits="userSpaceOnUse" cx="31" cy="15" r="17"><stop offset="0" stop-color="#f0a078" stop-opacity=".75"/><stop offset=".5" stop-color="#d9776a" stop-opacity=".3"/><stop offset="1" stop-color="#d9776a" stop-opacity="0"/></radialGradient>
+<linearGradient id="a" gradientUnits="userSpaceOnUse" x1="33" y1="15" x2="26" y2="32"><stop offset="0" stop-color="#f3b48c"/><stop offset=".4" stop-color="#b9606a"/><stop offset="1" stop-color="#7c3757"/></linearGradient>
+<linearGradient id="b" gradientUnits="userSpaceOnUse" x1="33" y1="22" x2="25" y2="37"><stop offset="0" stop-color="#e79a7c"/><stop offset=".4" stop-color="#a24d60"/><stop offset="1" stop-color="#6c2e50"/></linearGradient>
+<linearGradient id="d" gradientUnits="userSpaceOnUse" x1="4" y1="25" x2="8" y2="37"><stop offset="0" stop-color="#cf7f74"/><stop offset=".5" stop-color="#8f4259"/><stop offset="1" stop-color="#57244a"/></linearGradient>
+<clipPath id="c"><rect width="36" height="36" rx="8"/></clipPath></defs>
+<g clip-path="url(#c)"><path fill="url(#s)" d="M0 0h36v36H0z"/><path fill="url(#g)" d="M0 0h36v36H0z"/>
+<path fill="url(#a)" d="M37 15.200a4.600 4.600 0 0 0-7.300 2.900 3.700 3.700 0 0 0-4.600 3.900 3.400 3.400 0 0 0-4.300 3 4 4 0 0 0-5 2.600 3 3 0 0 0-3.600 1.600V37h25z"/>
+<path fill="url(#d)" d="M-1 26.200a4.400 4.400 0 0 1 7.200.9 3.600 3.600 0 0 1 5 2.300 3.400 3.400 0 0 1 4.600 1.900A4 4 0 0 1 20 34v3H-1z"/>
+<path fill="url(#b)" d="M37 23.300a4.700 4.700 0 0 0-6.400 2.500 3.900 3.900 0 0 0-5 2.900 3.400 3.400 0 0 0-4.500 2 3.200 3.200 0 0 0-4 1.700 3 3 0 0 0-3.600 1.600L12 37h25z"/></g>
+<path d="M5 25V15.5a13 13 0 0 1 26 0V28M9.6 32.5V15.5a8.4 8.4 0 0 1 16.8 0V33.5M20.2 13L15.2 20.5H20.8L16.2 29" fill="none" stroke="#fbf3e4" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" transform="translate(4 4) scale(.78)"/></svg>

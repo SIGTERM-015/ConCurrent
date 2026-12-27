@@ -10,20 +10,20 @@ import { onTheme } from '../ui/theme';
 import { Slide } from './Control';
 
 /** What the Android app asks for: a key for this widget, and a word that proves the answer is to its question. */
-export type WidgetRequest = { widget: string; state: string };
+export type WidgetRequest = { widget: string; state: string; nightly: boolean };
 
 export function widgetRequest(search: string): WidgetRequest | null {
   const query = new URLSearchParams(search);
   const widget = query.get('widget') ?? '', state = query.get('state') ?? '';
-  return /^[1-9]\d{0,9}$/.test(widget) && /^[\w-]{16,128}$/.test(state) ? { widget, state } : null;
+  return /^[1-9]\d{0,9}$/.test(widget) && /^[\w-]{16,128}$/.test(state) ? { widget, state, nightly: query.get('app') === 'nightly' } : null;
 }
 
 /** The way back into the app, with the key on board. Only our own app can take it. */
-export function returnIntent({ widget, state }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated, start: number) {
+export function returnIntent({ widget, state, nightly }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated, start: number) {
   const extras = { widget, state, server, device: device.id, name: device.name, key: key.secret, language, ...(key.shot && { mode: key.shot.mode, modes: [key.shot.mode, ...(key.shot.otherModes ?? [])].join() }) };
   const text = Object.entries(extras).map(([name, value]) => `S.${name}=${encodeURIComponent(value)};`);
   const numbers = key.shot ? `i.intensity=${start};i.max=${key.shot.intensity};i.durationMs=${key.shot.durationMs};` : '';
-  return `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;${text.join('')}${numbers}end`;
+  return `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android${nightly ? '.nightly' : ''};${text.join('')}${numbers}end`;
 }
 
 const MIN_MS = 300;

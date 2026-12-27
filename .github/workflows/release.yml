@@ -1,17 +1,21 @@
 name: release
 
-# Publishes ConCurrent, one Worker bundle with two channels and one plan, scripts/release.mjs:
+# Publishes ConCurrent and deploys it. One Worker bundle, two channels and one plan, scripts/release.mjs:
 #
-# - Nightly: every night, and on demand, from `main`. When the Worker, web app, or Android app changed since the last
+# - Nightly: every evening, and on demand, from `main`. When the Worker, web app, or Android app changed since the last
 #   nightly and the commit passed `ci-ok`, it publishes `X.Y.0-nightly.<date>.<run>` as a GitHub pre-release.
 # - Stable from `main`: promotes the commit of the latest nightly, unchanged, to `X.Y.0` (or the version you type).
 # - Stable from `release-X.Y`: a fix, published as the next patch of X.Y.
+#
+# What it publishes goes to the server of its channel, with the variables and the token of the GitHub environment of the
+# same name. An environment without D1_ID, as in a fork, deploys nothing.
 #
 # Only someone with the admin or maintain role can publish a stable release: the plan checks who started the run.
 # The steps for a person are in docs/releases.md.
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "0 20 * * *"
+      timezone: Europe/Madrid
   workflow_dispatch:
     inputs:
       channel:
@@ -40,6 +44,7 @@ jobs:
       checks: read
     outputs:
       releases: ${{ steps.plan.outputs.releases }}
+      deploys: ${{ steps.plan.outputs.deploys }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,6 +132,7 @@ jobs:
           APK_ASSET: ${{ matrix.release.apkAsset }}
           VERSION_NAME: ${{ matrix.release.version }}
           VERSION_CODE: ${{ github.run_number }}
+          CHANNEL: ${{ matrix.release.channel }}
           APP_REVISION: ${{ matrix.release.appRevision }}
         run: |
           KS_FILE="$(mktemp)"
@@ -134,6 +140,7 @@ jobs:
           printf '%s' "$KS_B64" | base64 -d > "$KS_FILE"
           export ANDROID_KEYSTORE_FILE="$KS_FILE"
           (cd apps/android && ./gradlew assembleRelease \
+            -PconcurrentChannel="$CHANNEL" \
             -PconcurrentVersionName="$VERSION_NAME" \
             -PconcurrentVersionCode="$VERSION_CODE" \
             -PconcurrentRevision="$APP_REVISION")
@@ -165,3 +172,70 @@ jobs:
           else
             gh release create "$TAG" "${files[@]}" --target "$SHA" --title "$TITLE" --notes "$NOTES" "$FLAG"
           fi
+
+  deploy:
+    needs: [plan, publish]
+    if: needs.plan.outputs.deploys != '' && needs.plan.outputs.deploys != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.deploys) }}
+    environment:
+      name: ${{ matrix.release.channel }}
+      url: https://${{ vars.HOST }}
+    env:
+      D1_ID: ${{ vars.D1_ID }}
+    steps:
+      - if: ${{ !env.D1_ID }}
+        run: echo "::notice::The environment has no D1_ID, so nothing is deployed."
+      - if: env.D1_ID
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.release.sha }}
+          persist-credentials: false
+      - if: env.D1_ID
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: env.D1_ID
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: env.D1_ID
+        run: pnpm install --frozen-lockfile
+      - name: Download the published bundle
+        if: env.D1_ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ matrix.release.tag }}
+          ASSET: ${{ matrix.release.asset }}
+        run: |
+          mkdir release
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D release -p "$ASSET" -p SHA256SUMS
+          (cd release && sha256sum -c --ignore-missing SHA256SUMS)
+          tar -xzf "release/$ASSET" -C apps/worker
+      - name: Migrate the database and deploy
+        if: env.D1_ID
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CF_SEND_TELEMETRY: "false"
+          WORKER_NAME: ${{ vars.WORKER_NAME }}
+          DOMAINS: ${{ vars.DOMAINS || vars.HOST }}
+          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
+        run: node scripts/deploy.mjs
+      - name: Check that it answers with this version
+        if: env.D1_ID
+        env:
+          HOST: ${{ vars.HOST }}
+          VERSION: ${{ matrix.release.version }}
+        run: |
+          for _ in $(seq 24); do
+            answer="$(curl -s -m 10 "https://$HOST/healthz" || true)"
+            [ "$(jq -r .version <<< "$answer" 2> /dev/null)" = "$VERSION" ] && echo "$answer" && exit 0
+            sleep 5
+          done
+          echo "::error::$HOST does not answer with $VERSION: $answer"
+          exit 1

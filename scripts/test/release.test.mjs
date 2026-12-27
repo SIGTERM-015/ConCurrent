@@ -62,6 +62,7 @@ test('stable promotes the commit of the latest nightly, unchanged', () => {
 	assert.equal(releases[0].tag, 'v0.1.0');
 	assert.equal(releases[0].sha, 'promoted-sha');
 	assert.equal(releases[0].releaseFlag, '--latest');
+	assert.equal(releases[0].deploy, true);
 });
 
 test('stable takes the admin or maintain role and refuses an already shipped nightly', () => {
@@ -80,6 +81,9 @@ test('a fix on release-X.Y publishes the next patch of that line', () => {
 		io: io({ tags: ['v0.3.0', 'v0.3.1', 'v0.4.0'] }),
 	});
 	assert.equal(releases[0].version, '0.3.2');
+	// 0.4.0 is out, so this one neither becomes the latest nor replaces it where we run it.
+	assert.equal(releases[0].releaseFlag, '--latest=false');
+	assert.equal(releases[0].deploy, false);
 	assert.throws(
 		() => plan({ ...base, event: 'workflow_dispatch', channel: 'stable', refName: 'feature-x', io: io({ tags: ['v0.3.0'] }) }),
 		/not from feature-x/,

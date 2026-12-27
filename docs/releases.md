@@ -2,13 +2,13 @@
 
 How ConCurrent gets from `main` to the people who run it. [AGENTS.md](../AGENTS.md) holds the short rules. This guide holds the model and the steps. The `release` workflow does the work, and `scripts/release.mjs` decides what it publishes.
 
-ConCurrent is one Worker (with the web app bundled as its static assets). Whoever deploys it picks a channel by picking which release to deploy. For full Cloudflare, D1, secrets, and Clerk setup steps, see [Deploy](deploy.md).
+ConCurrent is one Worker (with the web app bundled as its static assets). Whoever deploys it picks a channel by picking which release to deploy. Ours runs both, see [Where we run it](#where-we-run-it). For full Cloudflare, D1, secrets, and Clerk setup steps, see [Deploy](deploy.md).
 
 ## Channels
 
 | Channel | Comes from | When | Version | GitHub Release |
 | --- | --- | --- | --- | --- |
-| Nightly | `main` | Every night at 03:17 UTC, if the app or Worker changed and `ci-ok` passed | `0.3.0-nightly.20261126.57` | Pre-release |
+| Nightly | `main` | Every day at 20:00 in Madrid, if the app or Worker changed and `ci-ok` passed | `0.3.0-nightly.20261126.57` | Pre-release |
 | Stable | A nightly, unchanged | When a maintainer decides | `0.3.0` | Latest |
 
 A nightly carries the number of the next stable release (one minor above the last one), then the date and the run number. By SemVer, `0.3.0-nightly.…` sorts after `0.2.0` and before `0.3.0`.
@@ -34,6 +34,20 @@ cd apps/worker && cf deploy --prebuilt --secrets-file /path/to/secrets.env
 ```
 
 See [Deploy](deploy.md) for creating the D1 database, running migrations, generating `secrets.env` (`GUEST_TOKEN_SECRET`, `CREDENTIALS_KEY`, `CLERK_PUBLISHABLE_KEY`), and updating existing deployments.
+
+## Where we run it
+
+| | Stable | Nightly |
+| --- | --- | --- |
+| Web | [concurrent.sigterm.vodka](https://concurrent.sigterm.vodka) | [nightly.concurrent.sigterm.vodka](https://nightly.concurrent.sigterm.vodka) |
+| Android | `app.concurrent.android` | `app.concurrent.android.nightly`, installable next to the other |
+| Accounts and data | Its own | Its own |
+
+The `deploy` job of the `release` workflow puts each release on the server of its channel: it downloads the published bundle, checks its checksum, applies the migrations, deploys with `scripts/deploy.mjs` and waits for `/healthz` to answer with the version. A fix for an older line is published and not deployed.
+
+Each channel is a GitHub environment, `nightly` or `stable`, with the variables `WORKER_NAME`, `HOST`, `DOMAINS` (when there are more than `HOST`), `D1_ID`, `CLOUDFLARE_ACCOUNT_ID` and `ANDROID_CERT_SHA256`, and the secret `CLOUDFLARE_API_TOKEN`. The secrets of the Worker are set once, on the first deploy ([Deploy](deploy.md)), and later ones keep them. To deploy a release again, run its `deploy` job again.
+
+A nightly shows a dusk sky in the header, a badge and another icon. The Worker adds them when its version is not a stable one, so the bundle that is promoted does not change.
 
 ## Branches
 

@@ -6,7 +6,7 @@ A shared remote for PiShock and OpenShock devices, on one Cloudflare Worker. Arc
 
 - **pnpm only.** `pnpm install`, `pnpm test`, `pnpm typecheck`, `pnpm build`.
 - **`cf`, not wrangler.** Dev, build and deploy go through the Cloudflare CLI (`cf dev`, `cf build`, `cf deploy`). The Worker is configured in `apps/worker/cloudflare.config.ts`.
-- **One Worker.** Nightly and stable are two releases of the same code, never two Workers.
+- **One codebase, two channels.** Nightly and stable are the same Worker code, released twice and each deployed on its own with its own database, Clerk instance and Android app. What tells them apart comes from the version, never from a branch or a flag in the build.
 - **Conventional Commits** for every commit and PR title. The `commit-msg` hook rejects anything else. Never bypass it.
 - **No AI attribution** in commits, PRs, comments or docs.
 - **Squash merge** PRs into `main`. Nobody tags by hand: the `release` workflow does.
