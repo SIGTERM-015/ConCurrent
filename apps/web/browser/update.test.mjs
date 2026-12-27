@@ -46,10 +46,12 @@ it('opens offline, shows a new release at once, and never keeps private answers'
   w.dist = await nextRelease();
   await page.reload();
   expect(await page.evaluate(() => document.documentElement.dataset.release)).toBe('2');
-  await until(async () => {
+  // The browser takes about 3 s to look for the new one, and longer on a busy machine.
+  const replaced = async () => {
     const names = Object.keys(await cached(page));
     return names.length === 1 && names[0] !== Object.keys(before)[0];
-  });
+  };
+  await expect.poll(replaced, { timeout: 12_000 }).toBe(true);
 
   await page.context().setOffline(true);
   await page.reload();

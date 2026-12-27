@@ -1,4 +1,4 @@
-import { longestMs, type DeviceKeyCreated, type DeviceKeyShot, type DeviceKeyView } from '@concurrent/core';
+import { longestMs, type DeviceKeyCreated, type DeviceKeyShot } from '@concurrent/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
@@ -167,7 +167,6 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
           {t('Crear un botón de parar', 'Create a stop button')}
         </button>
       )}
-      {device && !request && <Buttons key={device.id} api={api} device={device} />}
     </main>
   );
 }
@@ -202,34 +201,6 @@ function Shortcut({ address }: { address: string }) {
         {t('Volver a ConCurrent', 'Back to ConCurrent')}
       </a>
     </main>
-  );
-}
-
-/** The buttons a device already has, widgets included, to take them back. */
-function Buttons({ api, device }: { api: ApiClient; device: Device }) {
-  const [keys, setKeys] = useState<DeviceKeyView[]>([]);
-  const [error, setError] = useState('');
-  const load = () => api.keys(device.id).then(setKeys, (e) => setError(explain(e)));
-  useEffect(() => void load(), []);
-  const revoke = (key: DeviceKeyView) => api.revokeKey(device.id, key.id).then(load, (e) => setError(explain(e)));
-  if (!keys.length && !error) return null;
-  return (
-    <details class="buttons">
-      <summary>{t('Botones y widgets creados', 'Buttons and widgets you made')}</summary>
-      {keys.map((key) => (
-        <div class="formrow" key={key.id}>
-          <span>{key.name}</span>
-          <button class="quiet" aria-label={`${t('Quitar', 'Remove')} ${key.name}`} onClick={() => void revoke(key)}>
-            {t('Quitar', 'Remove')}
-          </button>
-        </div>
-      ))}
-      {error && (
-        <p class="error" role="alert">
-          {error}
-        </p>
-      )}
-    </details>
   );
 }
 

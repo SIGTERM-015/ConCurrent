@@ -67,4 +67,4 @@ There is no native iOS app. A button made with Apple's **Shortcuts** app works f
 4. Tap **Show More** and change the method from GET to **POST**. GET returns `405`, so link previews never trigger it.
 5. In the shortcut details, tap **Add to Home Screen**.
 
-Anyone with that address can trigger that one button within your current permission. To revoke a button, open **Your account → iPhone button** and tap **Remove** under **Buttons and widgets you made**. The keys of Android widgets are in the same list. That entry only shows on an iPhone, so on Android open `https://<host>/?boton` in the browser.
+Anyone with that address can trigger that one button within your current permission. To revoke a button, open **Access** and tap **Remove** next to it under **Buttons and widgets**. Android widgets and the notification of a phone are in the same list. The owner of a device sees everybody's.

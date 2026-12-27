@@ -305,7 +305,6 @@ p.device { margin: 0; }
 .steps { text-align: left; padding-left: 1.4em; margin: 6px 0; width: 100%; font-size: 16px; line-height: 1.4; }
 .steps li { padding: 9px 0 9px 6px; border-bottom: 1px solid var(--hair); }
 .steps li::marker { font: italic 19px var(--serif); }
-.widget .buttons { width: 100%; text-align: left; }
 .action.link, .plain.link { display: grid; place-items: center; text-decoration: none; }
 
 /* First run: one question per page, written in ink */
