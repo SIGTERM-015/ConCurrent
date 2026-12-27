@@ -41,4 +41,4 @@ Devices that other people shared with you appear in the **Shared with you** sect
 
 ## API keys
 
-Under **API** at the bottom of **Access**, tap **+ Create key** to make a key (`cg_<code>`) for your own programs or for an AI assistant using MCP. An API key has its own permissions, appears under **API** with its own switch, and can be edited or revoked at any time. See [Integrations](../../integrations/) and [MCP server](../../mcp/).
+Open **Advanced** at the bottom of **Access** and tap **+ Create key** to make a key (`cg_<code>`) for your own programs or for an AI assistant using MCP. An API key has its own permissions, appears under **API** with its own switch, and can be edited or revoked at any time. See [Integrations](../../integrations/) and [MCP server](../../mcp/).

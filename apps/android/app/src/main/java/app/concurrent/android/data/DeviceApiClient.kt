@@ -92,23 +92,34 @@ class DeviceApiClient(
             execute(singleShotClient, request)
         }
 
-    private fun execute(client: OkHttpClient, request: Request): ApiResult<DeviceStateSnapshot> {
+    /** Takes the key of a widget back, with the key itself. Doing it twice does no harm. */
+    suspend fun revoke(entry: WidgetKeyEntry): ApiResult<Unit> = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(deviceUrl(entry.serverOrigin, entry.deviceId, "keys/self"))
+            .header("Authorization", "Bearer ${entry.secret}")
+            .delete()
+            .build()
+        call(stopClient, request) {}
+    }
+
+    private fun execute(client: OkHttpClient, request: Request): ApiResult<DeviceStateSnapshot> = call(client, request) { raw ->
+        val json = JSONObject(raw)
+        DeviceStateSnapshot(
+            mode = if (json.isNull("mode")) null else json.optString("mode", "").ifEmpty { null },
+            requestedLevel = json.optInt("requestedLevel", 0),
+            acknowledgedLevel = json.optInt("acknowledgedLevel", 0),
+            stopUnconfirmed = json.optBoolean("stopUnconfirmed", false),
+            simulated = json.optBoolean("simulated", false),
+            busy = json.optBoolean("busy", false),
+        )
+    }
+
+    private fun <T> call(client: OkHttpClient, request: Request, read: (String) -> T): ApiResult<T> {
         return try {
             client.newCall(request).execute().use { response ->
                 val raw = response.body?.string().orEmpty()
                 if (response.isSuccessful) {
-                    val json = JSONObject(raw)
-                    val mode = if (json.isNull("mode")) null else json.optString("mode", "").ifEmpty { null }
-                    ApiResult.Ok(
-                        DeviceStateSnapshot(
-                            mode = mode,
-                            requestedLevel = json.optInt("requestedLevel", 0),
-                            acknowledgedLevel = json.optInt("acknowledgedLevel", 0),
-                            stopUnconfirmed = json.optBoolean("stopUnconfirmed", false),
-                            simulated = json.optBoolean("simulated", false),
-                            busy = json.optBoolean("busy", false),
-                        ),
-                    )
+                    ApiResult.Ok(read(raw))
                 } else {
                     val errorCode = parseErrorCode(raw, response.code)
                     ApiResult.Refused(response.code, errorCode)

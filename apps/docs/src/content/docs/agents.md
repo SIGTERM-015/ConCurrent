@@ -11,7 +11,7 @@ This page is written for an AI agent that uses a device for someone, and for who
 Read https://docs.concurrent.sigterm.vodka/agents.md and connect to my ConCurrent server at https://<your server>/mcp.
 ```
 
-An assistant with MCP support opens ConCurrent in the browser, where you sign in and choose the devices, the modes and the limits. For any other program, open **Access**, **API**, **+ Create key** and give it the key.
+An assistant with MCP support opens ConCurrent in the browser, where you sign in and choose the devices, the modes and the limits. For any other program, open **Access**, **Advanced**, **+ Create key** and give it the key.
 
 ## Pick a way in
 

@@ -374,6 +374,7 @@ it('documents all public operations and their successful responses', async () =>
     '/devices/{deviceId}/told/{userId}': 'delete:204 put:204',
     '/devices/{deviceId}/keys': 'get:200 post:201',
     '/devices/{deviceId}/keys/{keyId}': 'delete:204',
+    '/devices/{deviceId}/keys/self': 'delete:204',
     '/devices/{deviceId}/live': 'get:101',
     '/spaces/{spaceId}/members': 'get:200 post:201',
     '/spaces/{spaceId}/members/{userId}': 'delete:204 get:200 patch:200',

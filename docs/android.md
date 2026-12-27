@@ -28,6 +28,7 @@ Add the widget from the Android launcher's widget picker (**ConCurrent**). You c
 2. Pick the device, the mode, the level it starts at and the time. The page creates a revocable per-device key (`POST /api/v1/devices/:id/keys`) and returns via `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;...;end`.
 3. The app checks that `S.server` matches the built-in host and `S.state` matches the pending configuration nonce for `S.widget`, encrypts the key with an AES-256-GCM key in Android Keystore (excluded from cloud and device backups), and updates the widget.
 4. Long-press a widget to reconfigure it at any time.
+5. When a widget is removed or set up again, the app takes its old key back (`DELETE /api/v1/devices/:id/keys/self`), as soon as there is a network.
 
 ### What the widget does
 
@@ -42,7 +43,7 @@ Add the widget from the Android launcher's widget picker (**ConCurrent**). You c
 - The widget is light or dark as the phone is. The theme chosen inside ConCurrent is only for the app.
 - It is in the language chosen inside ConCurrent, in **Your account**, and until the app knows it, in the one of the phone. The page tells the app when a widget is saved, and on every change if notifications are allowed (the tag `app-language~<es|en>` of a web notification that is never shown).
 
-Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` inside that shot: one of its modes, and no stronger or longer. A key made for the notification may also read the device, pause it and take it off. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
+Per-device keys (`ck_...`) are allowlisted on the Worker to `GET /api/v1/devices/:id/state`, `POST /api/v1/devices/:id/stop`, `DELETE /api/v1/devices/:id/keys/self`, and (only when created with a `shot`) `POST /api/v1/devices/:id/commands` inside that shot: one of its modes, and no stronger or longer. A key made for the notification may also read the device, pause it and take it off. Every send runs as the creator through `DeviceSession` with their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working the moment they are revoked or their creator loses access to the device.
 
 ## Notification while a device is worn
 

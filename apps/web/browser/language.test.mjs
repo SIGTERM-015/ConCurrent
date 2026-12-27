@@ -49,6 +49,7 @@ it('has every screen in English', async () => {
   await close();
   await look('invite', () => page.getByRole('button', { name: '+ Invite' }).click());
   await close();
+  await look('advanced', () => page.getByText('Advanced').click());
   await look('key', () => page.getByRole('button', { name: '+ Create key' }).click());
   await close();
   await look('devices', () => button('Devices').click());

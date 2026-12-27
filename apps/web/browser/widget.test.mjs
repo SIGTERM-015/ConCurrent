@@ -53,6 +53,10 @@ it('makes the address of a button for an iPhone, and takes it back', async () =>
   w.keys.push({ ...w.keys[0], id: 'hers', userId: 'vera', name: 'Widget · hasta 12 %' });
   const android = await open(PHONE);
   await android.getByRole('button', { name: 'Acceso' }).click();
+  await android.getByRole('heading', { name: 'Personas' }).waitFor();
+  expect(await android.getByRole('heading', { name: /Botones y widgets|API/ }).count()).toBe(0);
+  await shot(android, 'acceso-phone');
+  await android.getByText('Avanzado').click();
   await android.getByText('De Vera', { exact: true }).scrollIntoViewIfNeeded();
   await shot(android, 'botones-phone');
   await android.getByRole('button', { name: 'Quitar iPhone · Electro 20 % · 1 s' }).click();

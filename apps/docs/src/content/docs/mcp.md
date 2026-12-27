@@ -9,11 +9,11 @@ When a device is linked to a PiShock or OpenShock connection, MCP commands reach
 
 ## Connect
 
-Give your assistant the address `https://<your worker>/mcp`. If it supports MCP authorization it opens ConCurrent, where you sign in and choose the devices and the limits. It then shows up under **Access**, **Integrations**, where you can change it, switch it off or remove it. See [OAuth for integrations](../oauth/).
+Give your assistant the address `https://<your worker>/mcp`. If it supports MCP authorization it opens ConCurrent, where you sign in and choose the devices and the limits. It then shows up under **Access**, **Advanced**, **Integrations**, where you can change it, switch it off or remove it. See [OAuth for integrations](../oauth/).
 
 For a program without that, use the Streamable HTTP transport and send the same bearer token as the REST API in the `Authorization` header: a key made for the program (`cg_<code>`), a Clerk session token or the token of a public link. Per-device keys (`ck_...`) are not accepted on `/mcp`. A request without a valid token gets HTTP 401, with the address of the authorization metadata in `WWW-Authenticate`.
 
-To make a key, open **Access**, **API**, **+ Create key**, choose what it may do and copy the address and the key (`cg_<code>`). It has its own grant, can be paused or changed at any time, and stops working the moment you revoke it. It cannot be opened as a link.
+To make a key, open **Access**, **Advanced**, **+ Create key**, choose what it may do and copy the address and the key (`cg_<code>`). It has its own grant, can be paused or changed at any time, and stops working the moment you revoke it. It cannot be opened as a link.
 
 The server speaks protocol revision `2026-07-28`, where every request carries its version, and answers `server/discover`. Older clients that open with `initialize` (revisions `2025-03-26` to `2025-11-25`) work too. The server keeps no session and returns every response as one JSON object. `GET` and `DELETE` on `/mcp` return HTTP 405.
 

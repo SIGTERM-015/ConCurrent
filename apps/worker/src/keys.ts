@@ -76,6 +76,7 @@ export function allowedForDeviceKey(
   if (method === 'GET' && path === base + '/state') return true;
   if (method === 'POST' && path === base + '/stop') return true;
   if (method === 'POST' && path === base + '/commands' && actor.shot !== null) return true;
+  if (method === 'DELETE' && path === base + '/keys/self') return true;
   // What it may change is checked with the body, by `allowedForNotice`.
   if ((method === 'GET' || method === 'PATCH') && path === base && actor.notice) return true;
   return false;
@@ -185,6 +186,14 @@ deviceKeys.post(listPath, async (c) => {
     .run();
   c.header('Cache-Control', 'no-store');
   return c.json({ ...view(row), secret } satisfies DeviceKeyCreated, 201);
+});
+
+/** A widget that goes takes its key with it. It has the secret, and not the id. */
+deviceKeys.delete(listPath + '/self', async (c) => {
+  const actor = c.get('actor');
+  if (actor.kind !== 'device_key') throw new HTTPException(403, { message: 'device_key_required' });
+  await c.env.DB.prepare('DELETE FROM device_keys WHERE id=?').bind(actor.id).run();
+  return c.body(null, 204);
 });
 
 deviceKeys.delete(onePath, async (c) => {

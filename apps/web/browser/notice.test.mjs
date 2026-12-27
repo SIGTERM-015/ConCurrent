@@ -70,6 +70,31 @@ it('turns it on from the light, and makes another key when the app was installed
   expect(w.keys[0].id).not.toBe(first.id);
 });
 
+it('is off here too once its key is removed in Access, on this phone or on another', async () => {
+  w.seed();
+  const page = await openApp();
+  const turnOn = async (keysMade) => {
+    await light(page);
+    await row(page, /^Notificación en este móvil/).click();
+    await until(() => keys().length === keysMade && w.keys.length === 1);
+  };
+  await linked(page);
+  await turnOn(1);
+  await row(page, 'Acceso').click();
+  await page.getByText('Avanzado').click();
+  await row(page, 'Quitar Notificación de Android').click();
+  await until(() => w.keys.length === 0);
+  await row(page, 'Control').click();
+  await turnOn(2);
+  w.keys = [];
+  await page.goto(w.origin + '/?android=1');
+  await linked(page);
+  await page.waitForTimeout(200);
+  await light(page);
+  await row(page, /^Notificación en este móvil/).waitFor();
+  expect(keys().length).toBe(2);
+});
+
 it('offers it to who already wears the device, and again when the app lacks the permission', async () => {
   const { device } = w.seed();
   const strip = (page) => page.getByText('Ten una notificación mientras lo llevas puesto.');

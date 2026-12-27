@@ -167,6 +167,8 @@ it('lets a stop-only key read state and stop only its own device, and refuses ev
     for (const method of Object.keys(operations)) {
       // Public, so no key is asked for.
       if (!operations[method].security) continue;
+      // It would be the end of this key. It has a test of its own.
+      if (template.endsWith('/keys/self')) continue;
       const upper = method.toUpperCase();
       const isAllowed =
         (upper === 'GET' && template === '/api/v1/devices/{deviceId}/state') ||
@@ -281,6 +283,25 @@ it('lets a key with a fixed shot send only that shot, enforces current grant/coo
   await json(f.device + '/grants/member', owner, 'PUT', grant);
   expect((await call(f.device + '/keys/' + key.id, member, 'DELETE')).status).toBe(204);
   expect((await call(f.device + '/commands', key.secret, 'POST', shot)).status).toBe(401);
+});
+
+it('lets a key revoke itself and no other, also when its creator lost access', async () => {
+  const f = await fixture();
+  await json(f.space + '/members', owner, 'POST', { userId: 'member' }, 201);
+  await json(f.device + '/grants/member', owner, 'PUT', grant);
+  const make = (who, name) => json(f.device + '/keys', who, 'POST', { name }, 201);
+  const [first, second, kept] = [await make(owner, 'Widget'), await make(member, 'Widget'), await make(owner, 'Other')];
+  const names = async () => (await json(f.device + '/keys', owner)).map((k) => k.id).sort();
+
+  expect((await call(f.device + '/keys/' + kept.id, first.secret, 'DELETE')).status).toBe(403);
+  expect((await call(f.device + '/keys/self', owner, 'DELETE')).status).toBe(403);
+  expect(await names()).toEqual([first.id, second.id, kept.id].sort());
+
+  expect((await call(f.device + '/keys/self', first.secret, 'DELETE')).status).toBe(204);
+  expect((await call(f.device + '/keys/self', first.secret, 'DELETE')).status).toBe(401);
+  await json(f.device + '/grants/member', owner, 'DELETE', undefined, 204);
+  expect((await call(f.device + '/keys/self', second.secret, 'DELETE')).status).toBe(204);
+  expect(await names()).toEqual([kept.id]);
 });
 
 it('invalidates a key immediately when its creator loses access to the device', async () => {

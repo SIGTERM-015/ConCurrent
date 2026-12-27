@@ -46,8 +46,8 @@ function document() {
   const r = new OpenAPIRegistry();
   for (const [name, description, bearerFormat] of [
     ['ClerkBearer', 'Clerk session JWT', 'JWT'],
-    ['GuestToken', 'cg_ and the code of an API key or a public link. Make a key in the app, under Access, API', 'opaque'],
-    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, and optionally sending one fixed shot on one device. One made for a notification also reads the device, pauses it and takes it off', 'opaque'],
+    ['GuestToken', 'cg_ and the code of an API key or a public link. Make a key in the app, under Access, Advanced, API', 'opaque'],
+    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, revoking itself, and optionally sending one fixed shot on one device. One made for a notification also reads the device, pauses it and takes it off', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {
       type: 'http',
@@ -98,7 +98,7 @@ function document() {
     const params = Object.fromEntries(
       [...path.matchAll(/\{(\w+)\}/g)].map((m) => [m[1]!, z.string().min(1)]),
     );
-    const security: Array<Record<string, string[]>> = [{ ClerkBearer: [] }];
+    const security: Array<Record<string, string[]>> = path.endsWith('/keys/self') ? [] : [{ ClerkBearer: [] }];
     if (guest) security.push({ GuestToken: [] });
     if (path.endsWith('/live')) security.push({ LiveProtocol: [] });
     if (deviceKey) security.push({ DeviceKey: [] });
@@ -214,6 +214,7 @@ function document() {
   route('delete', '/push', 'Stop taking notifications in this browser', 204, undefined, PushSubscriptionSchema.pick({ endpoint: true }));
   route('get', '/push-key', 'Read the public key a browser needs to take pushes from this server', 200, PushKeyViewSchema);
   route('delete', devices + '/keys/{keyId}', 'Revoke a per-device key', 204);
+  route('delete', devices + '/keys/self', 'Revoke the per-device key that asks', 204, undefined, undefined, false, true);
   route(
     'get',
     devices + '/live',

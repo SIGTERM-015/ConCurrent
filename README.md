@@ -63,7 +63,7 @@ The demo needs no account and no device.
 
 ## Build on it
 
-Create a key in **Access → API** and send your first command:
+Create a key in **Access → Advanced → API** and send your first command:
 
 ```sh
 curl https://concurrent.sigterm.vodka/api/v1/devices/$DEVICE_ID/commands \

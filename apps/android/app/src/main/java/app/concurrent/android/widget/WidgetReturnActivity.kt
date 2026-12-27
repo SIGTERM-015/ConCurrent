@@ -39,6 +39,7 @@ class WidgetReturnActivity : AppCompatActivity() {
             }
             WidgetRefreshWorker.schedule(applicationContext)
             WidgetRefreshWorker.runNow(applicationContext)
+            WidgetRevokeWorker.run(applicationContext)
             WidgetConfigureActivity.bringBack()
             finish()
         }

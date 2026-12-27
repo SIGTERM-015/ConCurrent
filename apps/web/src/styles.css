@@ -326,6 +326,8 @@ form > .ink-input { margin-top: 22px; }
 summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font: italic 19px var(--serif); }
 summary::before { content: '+'; margin-right: 9px; }
 details[open] > summary::before { content: '−'; }
+.advanced { margin-top: 28px; }
+.advanced:not(:has(.section-title)) { display: none; }
 .by-hand .ink-field { margin: 6px 0 16px; }
 a { color: inherit; text-underline-offset: 3px; }
 

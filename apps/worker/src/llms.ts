@@ -9,7 +9,7 @@ export function llms(origin: string, version: string) {
 > A shared remote for PiShock and OpenShock devices. This is a server, version ${version}.
 
 - MCP server: \`${origin}/mcp\`. It asks the person for access by itself.
-- REST API: \`${origin}/api/v1\`, with \`Authorization: Bearer <key>\`. The person makes a key in Access, API.
+- REST API: \`${origin}/api/v1\`, with \`Authorization: Bearer <key>\`. The person makes a key in Access, Advanced, API.
 - [OpenAPI document](${origin}/openapi.json): every operation with its schemas
 
 ## Docs for this version

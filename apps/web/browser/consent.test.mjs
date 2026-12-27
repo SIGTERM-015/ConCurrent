@@ -88,6 +88,7 @@ for (const [size, options] of [['phone', PHONE], ['desktop-dark', { ...DESKTOP, 
     const one = (id, name, userId) => ({ id, name, returnsTo: 'luces.example', modes: ['vibrate', 'sound'], userId, grants: { [device.id]: grant } });
     w.integrations.push(one('i1', 'Luces del salón', 'ada'), one('i2', 'Asistente', 'vera'));
     const page = await open(options, { path: '/#/acceso' });
+    await page.getByText('Avanzado').click();
     await page.getByText('De Vera · Vibración, hasta 30 %').waitFor();
     await accessible(page);
     await page.getByRole('switch', { name: 'Luces del salón puede usarlo' }).click();

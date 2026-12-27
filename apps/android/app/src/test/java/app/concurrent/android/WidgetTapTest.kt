@@ -12,12 +12,16 @@ import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
 import app.concurrent.android.widget.DeviceWidgetReceiver
 import app.concurrent.android.widget.WidgetConfigureActivity
+import app.concurrent.android.widget.WidgetRevokeWorker
 import app.concurrent.android.widget.WidgetTap
 import app.concurrent.android.widget.WidgetTapActivity
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.QueueDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -114,6 +118,42 @@ class WidgetTapTest {
         assertEquals(18, shot.copy(intensity = 15).stepped(5).intensity)
         assertEquals(1, shot.copy(intensity = 5).stepped(-5).intensity)
         assertEquals(5, shot.copy(intensity = 1).stepped(5).intensity)
+    }
+
+    private fun revoke() = runBlocking { WidgetRevokeWorker.revokeGone(context) }
+
+    @Test
+    fun aRemovedWidgetTakesItsKeyBackOnceTheServerAnswers() {
+        configure()
+        server.takeRequest(100, TimeUnit.MILLISECONDS)
+        DeviceWidgetReceiver().onDeleted(context, intArrayOf(7))
+        assertNull(store.getForWidget(7))
+
+        server.dispatcher = QueueDispatcher().apply { enqueueResponse(MockResponse().setResponseCode(503)) }
+        assertFalse(revoke())
+        val asked = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE /api/v1/devices/dev-1/keys/self HTTP/1.1", asked.requestLine)
+        assertEquals("Bearer ck_" + "a".repeat(43), asked.getHeader("Authorization"))
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(revoke())
+        assertEquals("DELETE", server.takeRequest(5, TimeUnit.SECONDS)?.method)
+        assertTrue(revoke())
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun aWidgetSetUpAgainTakesBackOnlyTheKeyItHadBefore() {
+        configure()
+        val origin = server.url("/").toString().trimEnd('/')
+        store.saveForWidget(7, origin, "dev-2", "Otro", "ck_" + "b".repeat(43), null)
+        server.dispatcher = QueueDispatcher().apply { enqueueResponse(MockResponse().setResponseCode(401)) }
+        assertTrue(revoke())
+        val asked = server.takeRequest(5, TimeUnit.SECONDS)!!
+        assertEquals("DELETE /api/v1/devices/dev-1/keys/self HTTP/1.1", asked.requestLine)
+        assertEquals("Bearer ck_" + "a".repeat(43), asked.getHeader("Authorization"))
+        assertEquals("dev-2", store.getForWidget(7)?.deviceId)
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
     }
 
     @Test

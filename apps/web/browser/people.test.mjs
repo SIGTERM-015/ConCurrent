@@ -178,6 +178,8 @@ it('a member sees who shared with them, and nothing of the owner', async () => {
   await page.getByRole('heading', { name: 'Compartido contigo' }).waitFor();
   expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Acceso', 'Aparatos']);
   expect(await page.getByRole('button', { name: /Invitar|Pausar|Crear clave|Avisar/ }).count()).toBe(0);
+  // Nothing to put in it.
+  expect(await page.getByText('Avanzado').isVisible()).toBe(false);
   await page.locator('.nav button', { hasText: 'Aparatos' }).tap();
   await page.getByText('No tienes ninguno propio.').waitFor();
   expect(await page.getByRole('button', { name: /Quitar|Collar/ }).count()).toBe(0);
@@ -242,6 +244,7 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
 it('makes a key for an assistant, with its address', async () => {
   w.seed();
   const page = await open(PHONE, { path: '/#/acceso' });
+  await page.getByText('Avanzado').tap();
   await page.getByRole('button', { name: '+ Crear clave' }).tap();
   await page.getByLabel('Vibración').check();
   await shot(page, 'clave-nueva-phone');
