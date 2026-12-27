@@ -1,7 +1,7 @@
 import type { InvitationPreview } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ApiError, type ApiClient, type Device } from './api/client';
+import { ApiError, type ApiClient, type Device, type DeviceChange } from './api/client';
 import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
@@ -9,11 +9,12 @@ import { ControlSession, type ControlState } from './control/session';
 import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
 import { Aparatos } from './screens/Aparatos';
 import { Control } from './screens/Control';
+import { later, Puesto } from './screens/Puesto';
 import { Cuenta } from './screens/Cuenta';
 import { Acceso, summary } from './screens/Acceso';
 import { draftStore, Setup, type Draft } from './screens/Setup';
 import { Brand, Icon } from './ui/icons';
-import { listText, pageLabel } from './ui/format';
+import { listText, pageLabel, untilTime } from './ui/format';
 import { language, LANGUAGES, setLanguage, t } from './ui/language';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
 
@@ -29,7 +30,7 @@ function pageInHash(): Page | undefined {
 const buzz = (p: Haptic) => navigator.vibrate?.(p);
 
 /** Everything about a device that changes what its control may do. */
-const accessKey = ({ online: _, paused: __, ...rest }: Device) => JSON.stringify(rest);
+const accessKey = ({ online: _, paused: __, pausedUntil: ___, ...rest }: Device) => JSON.stringify(rest);
 
 const CHOSEN_KEY = 'concurrent-aparatos';
 function savedChoice(): string[] {
@@ -82,7 +83,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const [userId, setUserId] = useState<string | null>(null);
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [sheet, setSheet] = useState<'account' | 'invited' | null>(null);
+  const [sheet, setSheet] = useState<'account' | 'invited' | 'worn' | null>(null);
   const [message, setMessage] = useState('');
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -162,16 +163,25 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     return () => removeEventListener('hashchange', on);
   }, []);
 
+  // A pause that ends by itself: read again then, and once more if this clock runs ahead of the server's.
+  useEffect(() => {
+    const ends = (devices ?? []).flatMap((d) => (d.pausedUntil ? [Date.parse(d.pausedUntil)] : []));
+    if (!ends.length) return;
+    const timer = setTimeout(() => void reload.current(), Math.min(3_600_000, Math.max(1000, Math.min(...ends) - Date.now() + 200)));
+    return () => clearTimeout(timer);
+  }, [devices]);
+
   const go = (p: Page) => {
     setDraft(null);
     location.hash = p === 'Control' ? '' : `/${p.toLowerCase()}`;
     scrollTo(0, 0);
   };
-  const pause = async (d: Device, paused: boolean) => {
+  /** What the owner changes in one tap: whether it is worn, and the pause. */
+  const change = async (d: Device, what: DeviceChange) => {
     try {
-      const next = await api.pauseDevice(d.id, paused);
+      const next = await api.updateDevice(d.id, what);
       setDevices((list) => list && list.map((x) => (x.id === next.id ? next : x)));
-      toast(paused ? t('Todos en pausa', 'Everyone paused') : t('Todos reanudados', 'Everyone resumed'));
+      if ('paused' in what) toast(what.paused ? t('Todos en pausa', 'Everyone paused') : t('Todos reanudados', 'Everyone resumed'));
     } catch (error) {
       toast(explain(error));
     }
@@ -214,17 +224,26 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         </div>
       </header>
       <StopFailed />
-      {api.kind === 'demo' && !(device?.owner && device.paused) ? (
+      {api.kind === 'demo' && !(device?.owner && device.paused && device.worn) ? (
         <p class="strip">
           <b>Demo.</b> {t('No hay ningún aparato conectado.', 'No device is connected.')}
         </p>
-      ) : !device || setup || loadError ? null : device.owner && device.paused ? (
-        <p class="strip">
+      ) : !device || setup || loadError ? null : device.owner && device.paused && device.worn ? (
+        <aside class="strip" aria-label={t('Pausa', 'Pause')}>
           <span>
-            <b>{t('En pausa.', 'Paused.')}</b> {t(`Solo tú puedes usar ${device.name}.`, `Only you can use ${device.name}.`)}
+            {device.pausedUntil ? (
+              <b>{t(`En pausa hasta ${untilTime(device.pausedUntil)}`, `Paused until ${untilTime(device.pausedUntil)}`)}</b>
+            ) : (
+              <>
+                <b>{t('En pausa.', 'Paused.')}</b> {t(`Solo tú puedes usar ${device.name}.`, `Only you can use ${device.name}.`)}
+              </>
+            )}
           </span>
-          <button onClick={() => void pause(device, false)}>{t('Reanudar', 'Resume')}</button>
-        </p>
+          <span class="strip-actions">
+            {device.pausedUntil && <button onClick={() => void change(device, later(device))}>+10 min</button>}
+            <button onClick={() => void change(device, { paused: false })}>{t('Reanudar', 'Resume')}</button>
+          </span>
+        </aside>
       ) : (
         live?.simulated && (
           <p class="strip">
@@ -270,9 +289,11 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             others={others}
             onChoose={choose}
             onCheck={() => void load()}
+            onWorn={() => setSheet('worn')}
+            onPutOn={() => change(device, { worn: true })}
           />
         ) : page === 'Acceso' ? (
-          <Acceso api={api} device={device} onPause={() => void pause(device, true)} onChange={() => void load()} />
+          <Acceso api={api} device={device} onPause={() => void change(device, { paused: true })} onChange={() => void load()} />
         ) : (
           <Aparatos
             api={api}
@@ -284,6 +305,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           />
         )}
       </main>
+      {sheet === 'worn' && device?.owner && <Puesto device={device} onChange={(what) => void change(device, what)} onClose={() => setSheet(null)} />}
       {sheet === 'invited' && <CodeSheet onClose={() => setSheet(null)} />}
       {sheet === 'account' && (
         <Cuenta

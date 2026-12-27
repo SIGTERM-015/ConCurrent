@@ -7,7 +7,7 @@ let world;
 before(async () => (world = await startWorld()));
 after(() => world?.close());
 
-const linked = (page) => page.locator('.link', { hasText: 'Conectado' }).waitFor();
+const linked = (page) => page.locator('.link', { hasText: 'Puesto' }).waitFor();
 const print = (page) => page.getByRole('button', { name: /^Huella\./ });
 const tab = (page, name) => page.locator('.nav button', { hasText: name });
 const shocker = DEFAULT_PISHOCK.owned[0];

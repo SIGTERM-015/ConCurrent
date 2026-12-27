@@ -13,6 +13,7 @@ const STATUS: Record<string, 400 | 404 | 409 | 502 | 503> = {
   duration_too_short: 400,
   device_not_found: 404,
   busy: 409,
+  not_worn: 409,
   cancelled: 409,
   send_failed: 502,
   stop_failed: 502,

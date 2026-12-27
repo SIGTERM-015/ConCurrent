@@ -20,6 +20,8 @@
     <string name="refused_cooldown">Espera un poco</string>
     <string name="refused_outside_schedule">Fuera de horario</string>
     <string name="refused_expired">Permiso caducado</string>
+    <string name="refused_not_worn">Quitado</string>
+    <string name="refused_paused">En pausa</string>
     <string name="refused_busy">Ocupado</string>
     <string name="refused_shot_mismatch">No permitido</string>
     <string name="refused_device_not_found">Sin acceso</string>

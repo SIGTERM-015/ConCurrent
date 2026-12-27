@@ -46,17 +46,17 @@ it('keeps what the person chose, whatever the system says, from the first paint'
   expect(await paper(page)).toBe(LIGHT);
 });
 
-it('shows one light for the link, green or red, and nothing to press', async () => {
+it('shows one light, green or red, that opens nothing without a connection', async () => {
   w.seed();
   const page = await open();
   await linked(page);
   const light = () => page.locator('.link .dot').evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(await light()).toBe('rgb(76, 127, 58)');
-  expect(await page.locator('.link').evaluate((el) => el.closest('button') ?? el.querySelector('button'))).toBe(null);
   await page.context().setOffline(true);
   w.drop();
   await page.locator('.link', { hasText: 'Sin conexión' }).waitFor();
   expect(await light()).toBe('rgb(179, 38, 30)');
+  expect(await page.locator('button.link').count()).toBe(0);
   await shot(page, 'sin-enlace-phone');
   await page.context().setOffline(false);
   await linked(page);

@@ -27,6 +27,10 @@ export const DeviceViewSchema = DeviceSchema.extend({
   linked: z.boolean(),
   /** The owner has paused everyone else. For them it also shows as `grant.paused`. */
   paused: z.boolean(),
+  /** When that pause ends by itself. Null when it is not paused, or until the owner ends it. */
+  pausedUntil: z.iso.datetime().nullable(),
+  /** The owner says they are wearing it. While they are not, nobody can send anything, not even them. */
+  worn: z.boolean(),
   online: z.boolean().nullable(),
 });
 

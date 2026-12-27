@@ -44,7 +44,7 @@ describe('webhook templates', () => {
       games: false,
       webhooks: false,
     };
-    expect(checkCommand(grant, rendered!.command, 0, null)).toEqual({
+    expect(checkCommand({ grant, owner: false, worn: true }, rendered!.command, 0, null)).toEqual({
       allowed: true,
       clamped: { mode: 'vibrate', intensity: 30, durationMs: 1000 },
     });

@@ -22,6 +22,8 @@
     <string name="refused_cooldown">Wait a little</string>
     <string name="refused_outside_schedule">Outside schedule</string>
     <string name="refused_expired">Permission expired</string>
+    <string name="refused_not_worn">Not worn</string>
+    <string name="refused_paused">Paused</string>
     <string name="refused_busy">Busy</string>
     <string name="refused_shot_mismatch">Not allowed</string>
     <string name="refused_device_not_found">No access</string>

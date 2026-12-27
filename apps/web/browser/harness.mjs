@@ -62,7 +62,7 @@ export async function open(options = PHONE, { user = 'ada', path = '/', block = 
   return page;
 }
 export const shot = async (page, name) => shots && page.screenshot({ path: `${shots}/${name}.png` });
-export const linked = (page) => page.locator('.link', { hasText: 'Conectado' }).waitFor();
+export const linked = (page) => page.locator('.link', { hasText: 'Puesto' }).waitFor();
 export const until = (check, what = String(check)) => expect.poll(check, { timeout: 5000, message: what }).toBeTruthy();
 export const holds = () => w.messages.filter((m) => m.type === 'hold');
 export const last = () => w.messages.at(-1)?.type;

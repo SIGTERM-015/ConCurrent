@@ -23,7 +23,7 @@ const view: DeviceView = {
   owner: false,
   ownerName: 'Inés',
   linked: true,
-  paused: false, online: null,
+  worn: true, paused: false, pausedUntil: null, online: null,
 };
 const state = {
   type: 'state' as const,

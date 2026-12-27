@@ -3,7 +3,7 @@ import { PHONE, linked, open, shot, w } from './harness.mjs';
 
 const ENGLISH = { locale: 'en-GB' };
 const grant = { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 40, maxDuration: 5, cooldown: 0, games: true, webhooks: false };
-const connected = (page) => page.locator('.link', { hasText: 'Connected' }).waitFor();
+const connected = (page) => page.locator('.link', { hasText: 'Worn' }).waitFor();
 /** Letters and words that only the Spanish texts have, in what is read and in what is said aloud. */
 const spanish = (page) =>
   page.evaluate(() => {
@@ -37,6 +37,12 @@ it('has every screen in English', async () => {
   });
   await look('account', () => button('Your account').click());
   await close();
+  await look('worn', () => page.locator('button.link').click());
+  await look('paused', () => page.getByRole('button', { name: /^Pause 10 min/ }).click());
+  await look('paused-sheet', () => page.locator('button.link').click());
+  await look('not-worn', () => page.getByRole('button', { name: /^Take it off/ }).click());
+  await button("I'm wearing it").click();
+  await connected(page);
   await look('access', () => button('Access').click());
   await look('person', () => page.getByRole('button', { name: /Vera/ }).first().click());
   await look('limits', () => page.getByText('More settings').click());

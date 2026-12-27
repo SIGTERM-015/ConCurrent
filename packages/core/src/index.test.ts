@@ -14,39 +14,47 @@ const grant: Grant = {
 };
 const cmd = { mode: 'vibrate', intensity: 80, durationMs: 1800 } as const;
 const t = Date.parse('2026-12-13T23:00:00Z');
+const guest = (grant: Grant) => ({ grant, owner: false, worn: true });
+const owner = (grant: Grant) => ({ grant, owner: true, worn: true });
 describe('device permissions', () => {
   it('clamps both caps and permits the exact cooldown boundary', () => {
-    expect(checkCommand(grant, cmd, t, t - 2000)).toEqual({
+    expect(checkCommand(guest(grant), cmd, t, t - 2000)).toEqual({
       allowed: true,
       clamped: { mode: 'vibrate', intensity: 23, durationMs: 750 },
     });
-    expect(checkCommand(grant, cmd, t, t - 1999)).toEqual({ allowed: false, reason: 'cooldown' });
+    expect(checkCommand(guest(grant), cmd, t, t - 1999)).toEqual({ allowed: false, reason: 'cooldown' });
   });
   it('rejects commands at expiry', () => {
-    expect(checkCommand({ ...grant, expiresAt: '2026-12-13T23:00:00Z' }, cmd, t, null)).toEqual({
+    expect(checkCommand(guest({ ...grant, expiresAt: '2026-12-13T23:00:00Z' }), cmd, t, null)).toEqual({
       allowed: false,
       reason: 'expired',
     });
   });
   it('checks modes and stops despite expiry, schedule and cooldown', () => {
-    expect(checkCommand(grant, { ...cmd, mode: 'shock' }, t, null, true)).toEqual({
+    expect(checkCommand(owner(grant), { ...cmd, mode: 'shock' }, t, null)).toEqual({
       allowed: true,
       clamped: { ...cmd, mode: 'shock' },
     });
     for (const mode of ['sound', 'shock'] as const)
-      expect(checkCommand(grant, { ...cmd, mode }, t, null)).toEqual({
+      expect(checkCommand(guest(grant), { ...cmd, mode }, t, null)).toEqual({
         allowed: false,
         reason: 'mode_denied',
       });
     const inactive = { ...grant, expiresAt: '2026-01-01T00:00:00Z', schedule: [] };
-    expect(checkCommand(inactive, { mode: 'stop' }, t, t)).toEqual({
+    expect(checkCommand(guest(inactive), { mode: 'stop' }, t, t)).toEqual({
       allowed: true,
       clamped: { mode: 'stop' },
     });
-    expect(checkCommand({ ...inactive, view: false }, { mode: 'stop' }, t, t, true)).toEqual({
+    expect(checkCommand(owner({ ...inactive, view: false }), { mode: 'stop' }, t, t)).toEqual({
       allowed: true,
       clamped: { mode: 'stop' },
     });
+  });
+  it('lets nobody send while it is not worn, and everybody stop', () => {
+    for (const who of [guest(grant), owner(grant)]) {
+      expect(checkCommand({ ...who, worn: false }, cmd, t, null)).toEqual({ allowed: false, reason: 'not_worn' });
+      expect(checkCommand({ ...who, worn: false }, { mode: 'stop' }, t, null)).toEqual({ allowed: true, clamped: { mode: 'stop' } });
+    }
   });
   it('evaluates UTC weekly windows including overnight and exclusive end', () => {
     const scheduled = { ...grant, schedule: [{ day: 0, start: '22:30', end: '01:00' }] };
@@ -56,9 +64,9 @@ describe('device permissions', () => {
       ['2026-12-14T00:59Z', true],
       ['2026-12-14T01:00Z', false],
     ] as const)
-      expect(checkCommand(scheduled, cmd, Date.parse(iso), null).allowed).toBe(allowed);
+      expect(checkCommand(guest(scheduled), cmd, Date.parse(iso), null).allowed).toBe(allowed);
     expect(
-      checkCommand({ ...grant, schedule: [{ day: 0, start: '12:00', end: '13:00' }] }, cmd, t, null),
+      checkCommand(guest({ ...grant, schedule: [{ day: 0, start: '12:00', end: '13:00' }] }), cmd, t, null),
     ).toEqual({ allowed: false, reason: 'outside_schedule' });
   });
 });

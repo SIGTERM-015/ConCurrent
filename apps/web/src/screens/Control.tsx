@@ -6,7 +6,7 @@ import { band, canUseBand, grows, heartPlayer, MAX_LIMIT, MIN_LIMIT, RULES, type
 import { draw, heightAt, levelForRing, maxTapMs, MIN_TAP_MS, player, RHYTHMS, ringLevels, tapMs, TOUCHES, type Rhythm, type Touch } from '../control/touch';
 import { useHold } from '../control/useHold';
 import { GAMES, playable, type Game } from '../games/logic';
-import { clockTime, gameLabel, modeLabel, pad, percent, rhythmLabel, ruleLabel, secondsText, theirs, touchLabel } from '../ui/format';
+import { clockTime, gameLabel, modeLabel, pad, percent, rhythmLabel, ruleLabel, secondsText, theirs, touchLabel, untilTime } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
 import { Answer, OnPrint, useGame, type Table } from './Juegos';
@@ -24,17 +24,23 @@ type Props = {
   /** The devices to use from now on, the one that leads first. */
   onChoose: (ids: string[]) => void;
   onCheck: () => void;
+  /** The owner taps the light while they wear it. */
+  onWorn: () => void;
+  onPutOn: () => Promise<void>;
 };
 
 const capName = (device: Device) => (device.ownerName ? t(`Límite de ${device.ownerName}`, `${device.ownerName}'s limit`) : t('Tu límite', 'Your limit'));
 
-function linkLabel(state: ControlState, online: boolean | null) {
-  if (state.link === 'ended') return t('Sin acceso', 'No access');
-  if (state.link === 'lost') return t('Sin conexión', 'Offline');
-  if (state.link === 'connecting') return t('Conectando', 'Connecting');
-  if (state.simulated) return t('Simulador', 'Simulator');
-  if (online === false) return t('Aparato apagado', 'Device off');
-  return state.busy ? t('Ocupado', 'Busy') : t('Conectado', 'Connected');
+/** What the light says. The first that is true wins, for everyone alike. Green is that an order would be felt. */
+function lightOf(state: ControlState, { worn, paused, online }: Device): [string, string] {
+  if (state.link === 'ended') return ['bad', t('Sin acceso', 'No access')];
+  if (state.link === 'lost') return ['bad', t('Sin conexión', 'Offline')];
+  if (!worn) return ['', t('Quitado', 'Not worn')];
+  if (state.link === 'connecting') return ['', t('Conectando', 'Connecting')];
+  if (paused) return ['half', t('En pausa', 'Paused')];
+  if (state.simulated) return ['', t('Simulador', 'Simulator')];
+  if (online === false) return ['bad', t('Aparato apagado', 'Device off')];
+  return state.busy ? ['busy', t('Ocupado', 'Busy')] : ['good', t('Puesto', 'Worn')];
 }
 
 function statusLine(state: ControlState, device: Device) {
@@ -57,6 +63,10 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
   const host = device.ownerName ?? t('Quien te invitó', 'Whoever invited you');
   if (state.link === 'ended') return [t('Ya no tienes acceso', 'You no longer have access'), t('Pregunta a quien te invitó.', 'Ask whoever invited you.')];
   if (state.link === 'lost') return [t('Sin conexión', 'Offline'), t('Reconectando. Al volver no se envía nada solo.', 'Reconnecting. Nothing is sent by itself afterwards.')];
+  if (!device.worn)
+    return device.owner
+      ? [t('No lo llevas puesto', 'You are not wearing it'), t('Nadie puede enviar nada.', 'Nobody can send anything.')]
+      : [t(`${host} no lo lleva puesto`, `${host} is not wearing it`), t('Podrás usarlo cuando se lo ponga.', 'You can use it once they put it on.')];
   if (state.holding && how.touch === 'juegos') return table.caption;
   if (state.holding)
     return [
@@ -71,7 +81,11 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
               ? t('Hacia fuera sube. Suelta para parar.', 'Outwards is stronger. Let go to stop.')
               : t('Arriba sube, abajo baja. Suelta para parar.', 'Up is stronger, down is weaker. Let go to stop.'),
     ];
-  if (device.grant.paused) return [t('En pausa', 'Paused'), t(`${host} lo ha pausado.`, `${host} paused it.`)];
+  if (device.grant.paused)
+    return [
+      t('En pausa', 'Paused'),
+      device.pausedUntil ? t(`${host} lo ha pausado hasta ${untilTime(device.pausedUntil)}.`, `${host} paused it until ${untilTime(device.pausedUntil)}.`) : t(`${host} lo ha pausado.`, `${host} paused it.`),
+    ];
   if (state.busy) return [
       t('Ocupado', 'Busy'),
       device.owner
@@ -134,8 +148,10 @@ function savedHow(device: Device): How {
   return { ...first, ms: Math.min(first.ms, maxTapMs(device)), high, low: Math.min(first.low, high) };
 }
 
-export function Control({ session, state, online, devices, others, onChoose, onCheck }: Props) {
+export function Control({ session, state, online, devices, others, onChoose, onCheck, onWorn, onPutOn }: Props) {
   const { device } = session;
+  /** As it is now. A session keeps the one it began with, and a pause does not start another. */
+  const now = devices.find((d) => d.id === device.id) ?? device;
   const [how, setHow] = useState(() => savedHow(device));
   const [choosing, setChoosing] = useState(false);
   const [heart, setHeart] = useState(band.state);
@@ -156,16 +172,21 @@ export function Control({ session, state, online, devices, others, onChoose, onC
     return () => void lock?.then((l) => l?.release());
   }, [state.holding]);
   const frozen = state.link === 'lost' || state.link === 'ended';
-  const off = online === false && !state.simulated && !frozen;
+  /** Nobody wears it, so there is nothing to choose or to touch. */
+  const away = !device.worn && !frozen;
+  const off = online === false && !state.simulated && !frozen && !away;
   const table = useGame(session, state, how);
-  const game = how.touch === 'juegos' && !frozen ? table : null;
+  const game = how.touch === 'juegos' && !frozen && !away ? table : null;
   const secret = game?.secret ?? false;
   const word = levelWord(state.level, device.cap);
   const status = secret ? t('Nivel secreto', 'Secret level') : statusLine(state, device);
   /** At rest these ways have no single level to show. */
   const ranged = !state.holding && !frozen && (how.touch === 'azar' || how.touch === 'ritmo' || how.touch === 'corazon');
   const single = how.touch === 'corazon' && !grows(how.rule);
-  const [caption, hint] = captionOf(state, device, online, how, heart, table);
+  const [caption, hint] = captionOf(state, now, online, how, heart, table);
+  const [light, says] = lightOf(state, now);
+  const canChange = device.owner && !frozen && !away;
+  const Light = canChange ? 'button' : 'p';
   const names = others.map((o) => o.device.name);
   const troubles = others.flatMap((o) => {
     const trouble = troubleOf(o, devices.find((d) => d.id === o.device.id)?.online ?? null, state.mode);
@@ -179,6 +200,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
         (frozen ? ' offline' : '') +
         (state.link === 'up' && !off ? '' : ' unlinked') +
         (state.atCap && !secret ? ' wall' : '') +
+        (away ? ' away' : '') +
         (state.holding ? ' holding' : '') +
         (state.mode === 'shock' ? ' electro' : '')
       }
@@ -189,15 +211,16 @@ export function Control({ session, state, online, devices, others, onChoose, onC
           <h1 class="name" id="who">
             {device.name}
           </h1>
-          <p class="link">
-            <i class={'dot ' + (frozen || online === false ? 'bad' : state.busy ? 'busy' : state.link === 'up' && !state.simulated ? 'good' : '')} />
-            {linkLabel(state, online)}
+          <Light class="link" onClick={canChange ? onWorn : undefined}>
+            <i class={'dot ' + light} />
+            {says}
+            {canChange && <Icon name="chevron" class="small" />}
             {state.link === 'up' && state.ackAt !== null && !secret && (
               <small>
                 {percent(state.acknowledged)} {t('a las', 'at')} {clockTime(state.ackAt)}
               </small>
             )}
-          </p>
+          </Light>
         </div>
         {devices.length > 1 ? (
           <div class="devices">
@@ -224,7 +247,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
             </p>
           )
         )}
-        {session.modes.length > 0 && (
+        {!away && session.modes.length > 0 && (
           <div class="modes" role="group" aria-label={t('Modo', 'Mode')}>
             {session.modes.map((m) => (
               <button
@@ -239,7 +262,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
             ))}
           </div>
         )}
-        <div class="reading">
+        {!away && <div class="reading">
           <div class="number" aria-hidden="true">
             {game ? game.reading : !ranged ? pad(state.level) : single ? how.high : `${how.low}–${how.high}`}
             <small>%</small>
@@ -253,13 +276,13 @@ export function Control({ session, state, online, devices, others, onChoose, onC
           <p class="visually-hidden" role="status">
             {game ? `${caption}. ${hint}` : `${percent(state.level)}, ${word}. ${state.mode ? modeLabel[state.mode] : t('Sin modo', 'No mode')}. ${status}.`}
           </p>
-        </div>
+        </div>}
         {frozen && state.ackAt !== null && (
           <p class="last" role="alert">
             {t('Última confirmación a las', 'Last confirmed at')} {clockTime(state.ackAt)} · {percent(state.acknowledged)}
           </p>
         )}
-        {!device.owner && (
+        {!device.owner && !away && (
           <div class="ledger">
             <span>{capName(device)}</span>
             <b>
@@ -269,12 +292,14 @@ export function Control({ session, state, online, devices, others, onChoose, onC
         )}
       </div>
       <div class="plate">
-        <Print session={session} state={state} how={how} tune={tune} table={game} />
-        <div class="caption" role={state.notice ? 'alert' : undefined}>
+        <Print session={session} state={state} how={how} tune={tune} table={game} away={away} />
+        <div class={'caption' + (away || now.grant.paused ? ' told' : '')} role={away ? 'status' : state.notice ? 'alert' : undefined}>
           <strong>{caption}</strong>
-          <span>{(!state.notice && troubles[0]) || hint}</span>
+          <span>{(!state.notice && !away && troubles[0]) || hint}</span>
         </div>
-        {off ? (
+        {away ? (
+          device.owner && <PutOn onPutOn={onPutOn} />
+        ) : off ? (
           <button class="plain spaced" onClick={onCheck}>
             {t('Comprobar otra vez', 'Check again')}
           </button>
@@ -345,6 +370,15 @@ export function Control({ session, state, online, devices, others, onChoose, onC
   );
 }
 
+function PutOn({ onPutOn }: { onPutOn: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button class="action put-on" disabled={busy} onClick={() => (setBusy(true), void onPutOn().finally(() => setBusy(false)))}>
+      {t('Me lo pongo', "I'm wearing it")}
+    </button>
+  );
+}
+
 /** What a touch does. The settings of a rhythm can change while it plays. */
 function begin(session: ControlSession, how: { current: How }, grip: Grip, ring?: number, table?: Table | null): boolean {
   const { touch, low, high } = how.current;
@@ -386,7 +420,7 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 const RIPPLE_MS = 700;
 
 /** The print itself, the thing to touch and the gauge of what is being sent. Space and Enter hold it, the arrows move it. */
-function Print({ session, state, how, tune, table }: { session: ControlSession; state: ControlState; how: How; tune: (change: Partial<How>) => void; table: Table | null }) {
+function Print({ session, state, how, tune, table, away }: { session: ControlSession; state: ControlState; how: How; tune: (change: Partial<How>) => void; table: Table | null; away: boolean }) {
   const { device } = session;
   const canvas = useRef<HTMLCanvasElement>(null);
   const finger = useRef({ id: -1, startY: 0, start: 0, x: 0.5, y: 0.57 });
@@ -448,6 +482,7 @@ function Print({ session, state, how, tune, table }: { session: ControlSession; 
   };
 
   const frozen = state.link === 'lost' || state.link === 'ended';
+  const stamp = frozen ? t('Sin conexión', 'Offline') : away ? t('Quitado', 'Not worn') : state.simulated ? t('Simulador', 'Simulator') : null;
   return (
     <div class="field">
       <button
@@ -499,7 +534,7 @@ function Print({ session, state, how, tune, table }: { session: ControlSession; 
       >
         <canvas ref={canvas} aria-hidden="true" width={PRINT_W} height={PRINT_H} />
         {table && <OnPrint table={table} />}
-        {how.touch === 'anillos' && (
+        {how.touch === 'anillos' && !away && (
           <span class="rings" aria-hidden="true">
             {ringLevels(device.cap).map((level, i, all) => (
               <i key={i} class={state.holding && state.level === level ? 'on' : ''} style={{ inset: `${50 - (50 * (i + 1)) / all.length}%` }}>
@@ -509,23 +544,23 @@ function Print({ session, state, how, tune, table }: { session: ControlSession; 
           </span>
         )}
       </button>
-      {how.touch === 'arrastre' && session.modes.length > 0 && (
+      {how.touch === 'arrastre' && !away && session.modes.length > 0 && (
         <div class="guide" aria-hidden="true" style={{ '--at': state.level / device.cap }}>
           <b>{t('Más', 'More')}</b>
           <span />
           <b>{t('Menos', 'Less')}</b>
         </div>
       )}
-      {!table?.secret && <Dials device={device} how={how} tune={tune} />}
-      {!device.owner && session.modes.length > 0 && (how.touch === 'arrastre' || how.touch === 'anillos') && (
+      {!table?.secret && !away && <Dials device={device} how={how} tune={tune} />}
+      {!device.owner && !away && session.modes.length > 0 && (how.touch === 'arrastre' || how.touch === 'anillos') && (
         <div class="mark" aria-hidden="true">
           <span>{capName(device)}</span>
           <b>{percent(device.cap)}</b>
         </div>
       )}
-      {(frozen || state.simulated) && (
+      {stamp && (
         <span class={frozen ? 'frozen' : 'frozen pretend'} aria-hidden="true">
-          {frozen ? t('Sin conexión', 'Offline') : t('Simulador', 'Simulator')}
+          {stamp}
         </span>
       )}
     </div>

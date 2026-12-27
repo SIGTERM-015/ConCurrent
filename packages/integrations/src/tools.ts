@@ -7,7 +7,7 @@ const device = z.strictObject({ deviceId: id.describe('Device id, as returned by
 const PERSON =
   'The device is worn by a real person. Every command acts on their body. Only act on what they have agreed to, and stop at once if asked.';
 const LIMITS =
-  'The server enforces the caller\'s grant (allowed modes, intensity cap, duration cap, cooldown, schedule, expiry) and clamps or refuses the command. A refusal is final: do not retry to get around it.';
+  'The server enforces the caller\'s grant (allowed modes, intensity cap, duration cap, cooldown, schedule, expiry) and clamps or refuses the command. While nobody is wearing the device every command is refused with not_worn. A refusal is final: do not retry to get around it.';
 
 export const SendCommandInput = z.strictObject({
   deviceId: device.shape.deviceId,

@@ -20,7 +20,7 @@ import {
   type StateFrame,
 } from '@concurrent/core';
 import { t } from '../ui/language';
-import { ApiError, toDevice, type ApiClient, type InvitationInput, type LiveHandlers, type LiveLink } from './client';
+import { ApiError, toDevice, type ApiClient, type DeviceChange, type InvitationInput, type LiveHandlers, type LiveLink } from './client';
 
 const ME = 'tu';
 const OWNER_GRANT: Grant = {
@@ -72,7 +72,9 @@ export class DemoClient implements ApiClient {
       owner: false,
       ownerName: 'Inés',
       linked: false,
+      worn: true,
       paused: false,
+      pausedUntil: null,
       online: null,
       grant: grant({ sound: true, maxIntensity: 60, games: true }),
     },
@@ -84,7 +86,9 @@ export class DemoClient implements ApiClient {
       owner: true,
       ownerName: t('Tú', 'You'),
       linked: false,
+      worn: true,
       paused: false,
+      pausedUntil: null,
       online: null,
       grant: OWNER_GRANT,
     },
@@ -106,6 +110,7 @@ export class DemoClient implements ApiClient {
   private view(deviceId: string) {
     const view = this.views.find((d) => d.id === deviceId);
     if (!view) throw new ApiError(404, 'device_not_found');
+    if (view.pausedUntil && Date.parse(view.pausedUntil) <= Date.now()) Object.assign(view, { paused: false, pausedUntil: null });
     return view;
   }
   private output(deviceId: string) {
@@ -123,19 +128,23 @@ export class DemoClient implements ApiClient {
     return space;
   }
   async devices() {
-    return this.views.map(toDevice);
+    return this.views.map((v) => toDevice(this.view(v.id)));
   }
   async device(deviceId: string) {
     return toDevice(this.view(deviceId));
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
-    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, paused: false, online: null, grant: OWNER_GRANT };
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, paused: false, pausedUntil: null, online: null, grant: OWNER_GRANT };
     this.views.push(view);
     this.people.set(view.id, [{ userId: ME, name: t('Tú', 'You'), kind: 'owner', grant: OWNER_GRANT }]);
     return toDevice(view);
   }
-  async pauseDevice(deviceId: string, paused: boolean) {
-    this.view(deviceId).paused = paused;
+  async updateDevice(deviceId: string, change: DeviceChange) {
+    const view = this.view(deviceId);
+    if ('pausedUntil' in change) Object.assign(view, { paused: true, ...change });
+    else if ('paused' in change || (!change.worn && view.pausedUntil)) Object.assign(view, { paused: false, pausedUntil: null }, change);
+    else Object.assign(view, change);
+    if (!view.worn) this.output(deviceId).end();
     return this.device(deviceId);
   }
   async deleteDevice(deviceId: string) {
@@ -212,7 +221,7 @@ export class DemoClient implements ApiClient {
 
   async sendCommand(deviceId: string, command: Command) {
     const view = this.view(deviceId);
-    const check = checkCommand(view.grant, command, Date.now(), null, view.owner);
+    const check = checkCommand(view, command, Date.now(), null);
     if (!check.allowed) throw new ApiError(403, check.reason);
     const { clamped } = check;
     if (clamped.mode === 'stop') return this.stop(deviceId);
@@ -265,7 +274,7 @@ class DemoOutput {
         if (message.type === 'release') later(() => this.end());
         if (message.type === 'hold') {
           const { mode, level } = message;
-          const check = checkCommand(view.grant, { mode, intensity: level, durationMs: HEARTBEAT_MS }, Date.now(), null, view.owner);
+          const check = checkCommand(view, { mode, intensity: level, durationMs: HEARTBEAT_MS }, Date.now(), null);
           const sent = check.allowed && check.clamped.mode !== 'stop' ? check.clamped.intensity : 0;
           const at = Date.now();
           later(() => this.run(mode, effectiveLevel({ requestedLevel: sent, lastHeartbeatAt: at }, Date.now()), HEARTBEAT_MS));

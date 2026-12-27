@@ -54,6 +54,9 @@ export type Mode = DriverMode;
 /** A device plus the two numbers every control needs: how high it may go and where it starts. */
 export type Device = DeviceView & { cap: number; start: number };
 
+/** What the owner can change in one tap. A pause with an end is `pausedUntil`, one without is `paused`. */
+export type DeviceChange = { worn: boolean } | { paused: boolean } | { pausedUntil: string };
+
 export function toDevice(view: DeviceView): Device {
   const cap = view.owner ? 100 : view.grant.maxIntensity;
   return { ...view, cap, start: Math.min(20, cap) };
@@ -93,7 +96,7 @@ export interface ApiClient {
   device(deviceId: string): Promise<Device>;
   createDevice(spaceId: string, input: { name: string; kind: DriverKind }): Promise<Device>;
   /** Holds everyone but the owner back, or lets them on again. */
-  pauseDevice(deviceId: string, paused: boolean): Promise<Device>;
+  updateDevice(deviceId: string, change: DeviceChange): Promise<Device>;
   deleteDevice(deviceId: string, force?: boolean): Promise<void>;
   linkDevice(deviceId: string, link: DeviceLink, force?: boolean): Promise<Device>;
   unlinkDevice(deviceId: string, force?: boolean): Promise<Device>;
@@ -214,8 +217,8 @@ export class HttpClient implements ApiClient {
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
     return toDevice(await this.read(DeviceViewSchema, 'POST', `/spaces/${enc(spaceId)}/devices`, input));
   }
-  async pauseDevice(id: string, paused: boolean) {
-    return toDevice(await this.read(DeviceViewSchema, 'PATCH', `/devices/${enc(id)}`, { paused }));
+  async updateDevice(id: string, change: DeviceChange) {
+    return toDevice(await this.read(DeviceViewSchema, 'PATCH', `/devices/${enc(id)}`, change));
   }
   async deleteDevice(id: string, force = false) {
     await this.request('DELETE', `/devices/${enc(id)}${forced(force)}`);

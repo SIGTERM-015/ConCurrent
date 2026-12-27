@@ -58,6 +58,15 @@ for (const [size, options] of [
     expect(await page.title()).toBe('Aparatos · ConCurrent');
     await visit('Un aparato', () => page.locator('.side .row').first().click());
     await close();
+    await visit('Puesto', async () => {
+      await button('Control').click();
+      await page.locator('button.link').click();
+    });
+    await visit('En pausa', () => page.getByRole('button', { name: /^Pausar 10 min/ }).click());
+    await visit('Quitado', async () => {
+      await page.locator('button.link').click();
+      await page.getByRole('button', { name: /^Me lo quito/ }).click();
+    });
     await visit('Botón', () => page.goto(w.origin + '/?boton'));
     const nobody = await open(options, { user: 'leo' });
     await nobody.getByRole('heading', { level: 1 }).waitFor();

@@ -1,4 +1,4 @@
-import { GrantSchema, InvitationSchema, type Device, type Grant, type Space } from '@concurrent/core';
+import { GrantSchema, InvitationSchema, type Device, type Grant, type Space, type Standing } from '@concurrent/core';
 import type { Actor, AuthEnv } from './auth';
 import type { DeviceSession } from './session';
 
@@ -15,7 +15,9 @@ export type Env = AuthEnv & {
   ASSETS?: Fetcher;
 };
 export type AppEnv = { Bindings: Env; Variables: { actor: Actor } };
-export type Access = { kind: Device['kind']; spaceId: string; owner: boolean; grant: Grant };
+export type Access = Standing & { kind: Device['kind']; spaceId: string };
+/** What the owner has set on a device, as D1 keeps it. */
+export type Held = { worn: number; paused: number; pausedUntil: number | null };
 export const ownerGrant: Grant = {
   view: true,
   vibrate: true,
@@ -54,11 +56,12 @@ export async function guestInvitation(db: D1Database, actor: Extract<Actor, { ki
 export async function access(db: D1Database, actor: Actor, device: string): Promise<Access | null> {
   if (actor.expires <= Date.now()) return null;
   const space = await db
-    .prepare('SELECT s.*, d.kind, d.paused FROM spaces s JOIN devices d ON s.id=d.spaceId WHERE d.id=?')
+    .prepare('SELECT s.*, d.kind, d.worn, d.paused, d.pausedUntil FROM spaces s JOIN devices d ON s.id=d.spaceId WHERE d.id=?')
     .bind(device)
-    .first<Space & Pick<Device, 'kind'> & { paused: number }>();
+    .first<Space & Pick<Device, 'kind'> & Held>();
   if (!space) return null;
-  const lent = (grant: Grant): Access => ({ kind: space.kind, spaceId: space.id, owner: false, grant: held(grant, space.paused) });
+  const here = { kind: space.kind, spaceId: space.id, worn: space.worn === 1 };
+  const lent = (grant: Grant): Access => ({ ...here, owner: false, grant: held(grant, space) });
   if (actor.kind === 'guest') {
     if (actor.space !== space.id) return null;
     const invitation = await guestInvitation(db, actor);
@@ -73,8 +76,7 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
     if (!exists) return null;
     return access(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device);
   }
-  if (space.ownerId === actor.id)
-    return { kind: space.kind, spaceId: space.id, owner: true, grant: ownerGrant };
+  if (space.ownerId === actor.id) return { ...here, owner: true, grant: ownerGrant };
   const policy = await db
     .prepare('SELECT policy FROM grants WHERE deviceId=? AND userId=?')
     .bind(device, actor.id)
@@ -82,7 +84,8 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
   return policy ? lent(GrantSchema.parse(JSON.parse(policy))) : null;
 }
 /** A grant as it stands while its device may be paused for everyone but the owner. */
-export const held = (grant: Grant, devicePaused: number): Grant => (devicePaused ? { ...grant, paused: true } : grant);
+export const held = (grant: Grant, device: Held): Grant => (isPaused(device) ? { ...grant, paused: true } : grant);
+export const isPaused = ({ paused, pausedUntil }: Held) => paused === 1 && (pausedUntil === null || pausedUntil > Date.now());
 export const sessionOf = (env: Env, device: string) => env.SESSIONS.get(env.SESSIONS.idFromName(device));
 
 export function canView<T extends Pick<Access, 'grant'>>(a: T | null): a is T {
