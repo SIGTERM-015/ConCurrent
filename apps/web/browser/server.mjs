@@ -38,7 +38,7 @@ import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { z } from 'zod';
 
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 export const CLERK_HOST = 'clerk.test';
 const OWNER_GRANT = { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: null, cooldown: 0, games: true, webhooks: true };
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -50,6 +50,8 @@ const jwt = (sub, lifeSec) => {
 export async function startServer(port, dist = process.env.DIST ? pathToFileURL(process.env.DIST + '/') : new URL('../dist/', import.meta.url)) {
   const w = {
     dist,
+    /** What the Worker says of a nightly in the page. */
+    nightly: false,
     /** Seconds a sign-in token lasts. */
     tokenLife: 60,
     /** What the provider says about an account, and about each stop. */
@@ -67,7 +69,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     reset() {
       for (const s of w.sockets) s.ws.terminate();
       Object.assign(w, {
-        dist, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
+        dist, nightly: false, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
         pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
       });
     },
@@ -375,7 +377,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const asset = new URL('.' + url.pathname, w.dist);
     const file = url.pathname !== '/' && existsSync(asset) ? asset : new URL('index.html', w.dist);
     res.writeHead(200, { 'content-type': TYPES[extname(file.pathname)] });
-    res.end(readFileSync(file));
+    if (!w.nightly || extname(file.pathname) !== '.html') return res.end(readFileSync(file));
+    res.end(readFileSync(file, 'utf8').replace('<html', '<html data-channel="nightly"').replace(/(<link rel="(?:manifest|icon|apple-touch-icon)" href=")/g, '$1/nightly'));
   });
 
   const sockets = new WebSocketServer({ noServer: true, handleProtocols: (offered) => (offered.has('concurrent.v1') ? 'concurrent.v1' : false) });

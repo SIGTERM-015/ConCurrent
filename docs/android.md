@@ -4,6 +4,10 @@ ConCurrent ships an Android app (`apps/android`, package `app.concurrent.android
 
 The app is tied to a single server host chosen at build time (`concurrentHost`, default `concurrent.sigterm.vodka`). Users never type a server address.
 
+The nightly is a second app, `app.concurrent.android.nightly`, with its own name, icon and server (`nightly.concurrent.sigterm.vodka`), so a phone can have both. `-PconcurrentChannel=nightly` builds it from the same code.
+
+The nightly has two icons, and the page chooses with `intent://icon/<dusk|aurora>#Intent;scheme=concurrent;...;end`. `IconActivity` turns on the launcher entry (`activity-alias`) that has it and turns off the other one.
+
 ## Install from GitHub Releases
 
 1. A release has an APK only when the app changed. The notes of the others link to the one that has it. Download `concurrent-<version>.apk` and `SHA256SUMS` from the [GitHub Releases](https://github.com/SIGTERM-015/ConCurrent/releases) page.
@@ -59,7 +63,7 @@ A notification with a message, such as somebody else putting their device on, is
 
 ## Updates
 
-The web app is always the one on the server, but the APK is installed by hand. The app opens the page with its version and `revision`, the number of commits that changed `apps/android` when it was built. The page reads the latest releases from the GitHub API, where the APK carries the label `Android app, revision <n>`, and offers a download when there is a higher one: on a strip under the header, until **Later**, and in **Your account**. An app from a stable release is only told of stable ones, and an app you build yourself is told of none.
+The web app is always the one on the server, but the APK is installed by hand. The app opens the page with its version and `revision`, the number of commits that changed `apps/android` when it was built. The page reads the latest releases from the GitHub API, where the APK carries the label `Android app, revision <n>`, and offers a download when there is a higher one: on a strip under the header, until **Later**, and in **Your account**. Each app is only told of releases of its own channel, and an app you build yourself is told of none.
 
 ## Build with your own server host
 
@@ -94,7 +98,7 @@ Extract its SHA-256 certificate fingerprint:
 keytool -list -v -keystore concurrent-release.jks -alias concurrent | grep SHA256:
 ```
 
-Set `ANDROID_CERT_SHA256` on the Worker (comma-separated if you rotate keys) so the Worker serves `GET /.well-known/assetlinks.json` for `app.concurrent.android`. Without it, `/.well-known/assetlinks.json` returns `404` and Chrome displays a URL bar instead of full-screen TWA mode.
+Set `ANDROID_CERT_SHA256` on the Worker (comma-separated if you rotate keys) so the Worker serves `GET /.well-known/assetlinks.json` for both apps. Without it, `/.well-known/assetlinks.json` returns `404` and Chrome displays a URL bar instead of full-screen TWA mode.
 
 ### GitHub Release signing secrets
 

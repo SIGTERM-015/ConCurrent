@@ -3,7 +3,7 @@ import { linked, open, PHONE, shot, w } from './harness.mjs';
 
 const url = 'https://github.com/SIGTERM-015/ConCurrent/releases/download/v0.2.0-nightly.1/concurrent.apk';
 const releases = (revision) => [{ prerelease: true, assets: [{ label: `Android app, revision ${revision}`, browser_download_url: url }] }];
-const app = '/?android=0&version=0.1.0-nightly.1&revision=12';
+const app = '/?android=0&app=nightly&version=0.1.0-nightly.1&revision=12';
 
 /** GitHub, for a page that is about to open. */
 async function visit(path, revision, options = PHONE) {
@@ -33,6 +33,14 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
     expect(await page.getByRole('link', { name: /Actualizar la app/ }).getAttribute('href')).toBe(url);
     expect(await strip(page).count()).toBe(0);
   });
+
+it('does not send the stable app to a nightly, which is another app', async () => {
+  w.seed();
+  const { page, asked } = await visit(app.replace('&app=nightly', ''), 13);
+  await page.waitForTimeout(300);
+  expect(asked()).toBe(1);
+  expect(await strip(page).count()).toBe(0);
+});
 
 it('says nothing when the app is the same, and does not even ask in a browser', async () => {
   w.seed();

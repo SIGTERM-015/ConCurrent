@@ -14,13 +14,14 @@ export function noteApp() {
   const url = new URL(location.href);
   const shown = url.searchParams.get('android');
   if (shown === null) return;
+  const nightly = url.searchParams.get('app') === 'nightly';
   const app = installedIn(url.searchParams);
   if (app) noteInstalled(app);
   const speaks = url.searchParams.get('language');
   if (speaks) sessionStorage.setItem(LANGUAGE_KEY, speaks);
-  for (const name of ['android', 'version', 'revision', 'language']) url.searchParams.delete(name);
+  for (const name of ['android', 'app', 'version', 'revision', 'language']) url.searchParams.delete(name);
   history.replaceState(null, '', url);
-  sessionStorage.setItem(APP_KEY, '1');
+  sessionStorage.setItem(APP_KEY, nightly ? 'nightly' : '1');
   // Installed again: what the last one had is gone.
   if (shown === '0') for (const [id, notice] of Object.entries(saved())) if (notice) save(id, { ...notice, push: '' });
 }
@@ -36,6 +37,7 @@ export async function tellLanguage() {
   await hand(await navigator.serviceWorker.ready, `app-language~${language}`);
   sessionStorage.setItem(LANGUAGE_KEY, language);
 }
+export const inNightlyApp = () => sessionStorage.getItem(APP_KEY) === 'nightly';
 export const inApp = () => sessionStorage.getItem(APP_KEY) !== null && 'PushManager' in window;
 
 /** For each device, the key this phone has and where it takes pushes, empty when the app lost it. Null when the person said no. */

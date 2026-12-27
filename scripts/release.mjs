@@ -121,6 +121,7 @@ function release({ version, sha, channel, prevTag, io }) {
 	const tag = `${TAG_PREFIX}${version}`;
 	const prevSha = prevTag ? io.commitOf(prevTag) : null;
 	const app = appOf({ sha, channel, io });
+	const newest = channel === 'nightly' || versionsOf(io.tags()).filter(isStable).every((other) => compareVersions(other, version) < 0);
 	return {
 		channel,
 		version,
@@ -132,7 +133,9 @@ function release({ version, sha, channel, prevTag, io }) {
 		/** Null when the app did not change, so there is nothing to build. */
 		apkAsset: app.from ? null : `concurrent-${version}.apk`,
 		appRevision: app.revision,
-		releaseFlag: channel === 'nightly' ? '--prerelease' : '--latest',
+		releaseFlag: channel === 'nightly' ? '--prerelease' : newest ? '--latest' : '--latest=false',
+		/** A fix for an older line is for whoever runs that line. Ours stays on the newest. */
+		deploy: newest,
 	};
 }
 
@@ -265,7 +268,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		});
 		for (const line of skipped) console.log(`::notice::${line}`);
 		for (const r of releases) console.log(`${r.tag} from ${r.sha}\n  ${r.asset}`);
-		if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `releases=${JSON.stringify(releases)}\n`);
+		if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `releases=${JSON.stringify(releases)}\ndeploys=${JSON.stringify(releases.filter((r) => r.deploy))}\n`);
 	} catch (error) {
 		console.error(`::error::${error.message}`);
 		process.exit(1);

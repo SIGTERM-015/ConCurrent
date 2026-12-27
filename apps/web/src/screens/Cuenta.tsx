@@ -6,6 +6,7 @@ import { printURL } from '../ui/ink';
 import { language, LANGUAGES, setLanguage, t, type Language } from '../ui/language';
 import { Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
+import { iconOf, isNightly, setSky, SKIES, sky, type Sky } from '../ui/sky';
 import { setTheme, theme, THEMES, type Theme } from '../ui/theme';
 
 const TITLE = { clerk: t('Tu cuenta', 'Your account'), guest: t('Tu invitación', 'Your invitation'), demo: 'Demo' };
@@ -14,6 +15,8 @@ const ABOUT = {
   demo: t('Sin cuenta y sin aparato.', 'No account and no device.'),
 };
 const LOOKS: Record<Theme, string> = { auto: t('Automático', 'Automatic'), light: t('Claro', 'Light'), dark: t('Oscuro', 'Dark') };
+
+const SKY: Record<Sky, string> = { dusk: t('Atardecer', 'Dusk'), aurora: 'Aurora' };
 
 /** The button goes in Apple's Shortcuts app. An iPad says it is a Mac, but one with a touch screen. */
 const onApplePhone = () => /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -37,6 +40,7 @@ export function Cuenta({ auth, name, update, onRename, onLeave, onClose }: Props
       {about && <p class="whose">{about}</p>}
       {onRename && <Name name={name ?? ''} onSave={onRename} />}
       <Looks />
+      {isNightly() && sky() && <Skies />}
       <div class="rows">
         <Languages />
         {update && (
@@ -107,6 +111,21 @@ function Languages() {
       {(Object.keys(LANGUAGES) as Language[]).map((l) => (
         <button key={l} lang={l} aria-pressed={l === language} onClick={() => l !== language && setLanguage(l)}>
           {LANGUAGES[l]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Each sky shows the icon that comes with it. */
+function Skies() {
+  const [now, setNow] = useState(sky);
+  return (
+    <div class="looks skies" role="group" aria-label={t('Cielo', 'Sky')}>
+      {SKIES.map((s) => (
+        <button key={s} aria-pressed={now === s} onClick={() => (setSky(s), setNow(s))}>
+          <img src={iconOf(s)} alt="" />
+          {SKY[s]}
         </button>
       ))}
     </div>

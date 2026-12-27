@@ -119,6 +119,7 @@ class WidgetConfigureActivity : AppCompatActivity() {
             Uri.Builder().scheme("https").authority(host).path("/")
                 .appendQueryParameter("widget", appWidgetId.toString())
                 .appendQueryParameter("state", state)
+                .apply { if (BuildConfig.NIGHTLY) appendQueryParameter("app", "nightly") }
                 .build()
     }
 }

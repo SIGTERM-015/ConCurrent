@@ -41,16 +41,12 @@ export function createApp(fetcher: typeof fetch = fetch) {
       .map((s) => s.trim())
       .filter(Boolean);
     if (fingerprints.length === 0) return c.json({ error: 'not_found' }, 404);
-    return c.json([
-      {
+    return c.json(
+      ['app.concurrent.android', 'app.concurrent.android.nightly'].map((name) => ({
         relation: ['delegate_permission/common.handle_all_urls'],
-        target: {
-          namespace: 'android_app',
-          package_name: 'app.concurrent.android',
-          sha256_cert_fingerprints: fingerprints,
-        },
-      },
-    ]);
+        target: { namespace: 'android_app', package_name: name, sha256_cert_fingerprints: fingerprints },
+      })),
+    );
   });
   app.get('/api/v1/invitations/:invitationId', previewInvitation);
   app.use('/api/v1/*', async (c, next) => {

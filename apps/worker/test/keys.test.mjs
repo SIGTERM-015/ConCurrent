@@ -34,16 +34,12 @@ it('serves Digital Asset Links only when ANDROID_CERT_SHA256 is set', async () =
   try {
     const res = await configured.mf.dispatchFetch(origin + '/.well-known/assetlinks.json');
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([
-      {
+    expect(await res.json()).toEqual(
+      ['app.concurrent.android', 'app.concurrent.android.nightly'].map((package_name) => ({
         relation: ['delegate_permission/common.handle_all_urls'],
-        target: {
-          namespace: 'android_app',
-          package_name: 'app.concurrent.android',
-          sha256_cert_fingerprints: [fp1, fp2],
-        },
-      },
-    ]);
+        target: { namespace: 'android_app', package_name, sha256_cert_fingerprints: [fp1, fp2] },
+      })),
+    );
   } finally {
     await configured.dispose();
   }
