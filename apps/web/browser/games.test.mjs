@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PHONE, w, open, shot, linked, until, holds, last, number } from './harness.mjs';
+import { PHONE, w, open, shot, linked, until, holds, last, number, knob } from './harness.mjs';
 
 const pushed = () => holds().map((m) => m.level);
 async function playing(game, options = PHONE) {
@@ -18,7 +18,7 @@ it('roulette sends nothing on an empty chamber, and the mode, level and time on 
   await page.getByRole('button', { name: 'Toque', exact: true }).tap();
   await page.getByRole('button', { name: 'Juegos', exact: true }).tap();
   await page.getByRole('button', { name: 'Electro' }).tap();
-  await page.getByLabel('Nivel', { exact: true }).fill('35');
+  await knob(page, 'Nivel').fill('35');
   await page.locator('.caption').getByText('Una de las seis envía 35 % durante 1 s.').waitFor();
   await shot(page, 'ruleta-phone');
   const print = page.locator('.touch');
@@ -42,7 +42,7 @@ it('roulette sends nothing on an empty chamber, and the mode, level and time on 
 it('leaving while a game plays stops it', async () => {
   w.seed();
   const page = await playing('Adivina');
-  await page.getByLabel('Duración').fill('10000');
+  await knob(page, 'Duración').fill('10000');
   await page.locator('.touch').tap();
   await until(() => holds().length > 0);
   await page.getByRole('button', { name: 'Acceso', exact: true }).tap();
@@ -52,8 +52,8 @@ it('leaving while a game plays stops it', async () => {
 it('guess keeps the level secret until the answer, marked on the print', async () => {
   w.seed();
   const page = await playing('Adivina');
-  await page.getByLabel('Nivel más alto').fill('60');
-  await page.getByLabel('Nivel más bajo').fill('20');
+  await knob(page, 'Nivel más alto').fill('60');
+  await knob(page, 'Nivel más bajo').fill('20');
   await shot(page, 'adivina-phone');
   await page.locator('.touch').tap();
   await until(() => holds().length > 0);
@@ -79,7 +79,7 @@ it('guess keeps the level secret until the answer, marked on the print', async (
 it('a refused game is not guessed', async () => {
   w.seed();
   const page = await playing('Adivina');
-  await page.getByLabel('Duración').fill('5000');
+  await knob(page, 'Duración').fill('5000');
   await page.locator('.touch').tap();
   await until(() => holds().length > 0);
   w.push({ type: 'error', error: 'cooldown' });

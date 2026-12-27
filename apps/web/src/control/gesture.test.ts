@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hapticFor, levelForTravel, levelWord, ownerLevelForTravel, stepLevel } from './gesture';
+import { hapticFor, levelForTravel, levelWord, ownerLevelForTravel } from './gesture';
 
 describe('resistance curve', () => {
   it('starts at the agreed level with no travel', () => {
@@ -36,15 +36,6 @@ describe('owner drag', () => {
   it('can land on every level', () => {
     const reached = new Set(Array.from({ length: 401 }, (_, px) => ownerLevelForTravel((px - 100) / 300, 20)));
     expect(reached.size).toBe(101);
-  });
-});
-
-describe('keyboard and stepper', () => {
-  it('moves one step and holds at the cap and at zero', () => {
-    expect(stepLevel(24, 1, 60)).toBe(25);
-    expect(stepLevel(60, 1, 60)).toBe(60);
-    expect(stepLevel(58, 5, 60)).toBe(60);
-    expect(stepLevel(0, -1, 60)).toBe(0);
   });
 });
 

@@ -25,7 +25,7 @@ for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['dark', 
     await ada.getByText('No lo llevas puesto').waitFor();
     await vera.getByText('Ada no lo lleva puesto').waitFor();
     for (const page of [ada, vera]) {
-      expect(await page.locator('.modes, .touches, .stepper').count()).toBe(0);
+      expect(await page.locator('.modes, .touches, .dial').count()).toBe(0);
       expect(await page.locator('.touch').getAttribute('aria-disabled')).toBe('true');
       await page.locator('.touch').click({ force: true });
       await fits(page);

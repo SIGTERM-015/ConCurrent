@@ -67,6 +67,8 @@ export const linked = (page) => page.locator('.link', { hasText: 'Puesto' }).wai
 export const until = (check, what = String(check)) => expect.poll(check, { timeout: 5000, message: what }).toBeTruthy();
 export const holds = () => w.messages.filter((m) => m.type === 'hold');
 export const last = () => w.messages.at(-1)?.type;
+/** A number at one side of the print, by its name. */
+export const knob = (page, name) => page.getByRole('slider', { name, exact: true });
 export const number = (page) => page.locator('.number').innerText();
 
 /** Real touches, several fingers at once. */

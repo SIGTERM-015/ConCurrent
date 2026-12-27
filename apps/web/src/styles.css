@@ -202,28 +202,31 @@ p.device { margin: 0; }
 .rules button { font-size: 16px; min-height: 40px; }
 .rhythms svg { width: 48px; height: 20px; opacity: 0.55; }
 .rhythms [aria-pressed='true'] svg { opacity: 1; stroke-width: 2.4; }
-.dial { --knob: var(--ink); touch-action: none; position: absolute; inset-block: 2% 4%; width: 48px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 13px; }
+.dial { --knob: var(--ink); --under: var(--paper); --step: clamp(34px, 13cqh, 44px); touch-action: none; position: absolute; z-index: 1; inset-block: 0; width: 48px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; }
 .dial.left { left: -4px; }
 .dial.right { right: -4px; }
-.dial b { font-weight: 600; white-space: nowrap; }
-.dial small { color: var(--muted); font-size: 12px; }
-.dial span { flex: 1; min-height: 0; width: 100%; position: relative; }
-.dial span::before, .dial span::after { content: ''; position: absolute; left: 50%; translate: -50%; border-radius: 3px; }
-.dial span::before { inset-block: 13px; width: 2px; background: var(--hair); }
-.dial span::after { width: 4px; background: var(--ink); bottom: calc(13px + (100% - 26px) * var(--from)); height: calc((100% - 26px) * (var(--to) - var(--from))); }
-.dial input[type='range'] { appearance: none; position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; max-width: none; margin: 0; background: none; writing-mode: vertical-lr; direction: rtl; touch-action: none; pointer-events: none; }
-/* Wider than it looks, for the finger. */
-.dial input[type='range']::-webkit-slider-thumb { appearance: none; pointer-events: auto; width: 44px; height: 26px; border: 0; border-radius: 0; background: radial-gradient(circle, var(--knob) 9px, var(--paper) 9.5px 12.5px, transparent 13px); }
-.dial input[type='range']::-moz-range-thumb { pointer-events: auto; width: 44px; height: 26px; border: 0; border-radius: 0; background: radial-gradient(circle, var(--knob) 9px, var(--paper) 9.5px 12.5px, transparent 13px); }
-/* Which way to slide, and where the level is now. */
-.guide { position: absolute; left: 0; inset-block: 6% 8%; width: 44px; display: flex; flex-direction: column; align-items: center; gap: 5px; color: var(--muted); font-size: 13px; pointer-events: none; }
-.guide b { font-weight: 600; }
-.guide span { flex: 1; width: 11px; position: relative; background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat; }
-.guide span::before { content: ''; position: absolute; top: 1px; left: 1.5px; width: 8px; height: 8px; border: solid currentColor; border-width: 1.5px 0 0 1.5px; rotate: 45deg; }
-.guide span::after { content: ''; position: absolute; left: 0; width: 11px; height: 11px; border-radius: 50%; background: var(--ink); bottom: calc((100% - 25px) * var(--at)); }
-.holding .guide { color: var(--ink); }
-.electro .guide span::after { background: var(--accent); }
-.electro .dial span::after { background: var(--accent); }
+/* A long name goes on over the corner of the print. */
+.dial small { color: var(--muted); font-size: 13px; line-height: 1.2; white-space: nowrap; padding-inline: 4px; align-self: flex-start; }
+.dial.right small { align-self: flex-end; }
+.dial.off .rail { opacity: 0.5; }
+.rail { flex: 1; min-height: 0; width: 100%; padding-block: 14px; cursor: grab; }
+.rail:active { cursor: grabbing; }
+.off .rail { cursor: default; }
+.track { position: relative; height: 100%; }
+.track::before, .track::after { content: ''; position: absolute; left: 50%; translate: -50%; width: 4px; border-radius: 4px; }
+.track::before { inset-block: 0; background: var(--hair); }
+.track::after { background: var(--knob); bottom: calc(100% * var(--from)); height: calc(100% * (var(--to) - var(--from))); }
+.knob { position: absolute; z-index: 1; left: 50%; bottom: calc(100% * var(--at)); translate: -50% 50%; min-width: 46px; height: 28px; padding: 0 5px; display: grid; place-items: center; border-radius: 14px; background: var(--under); color: var(--ink); box-shadow: 0 0 0 3px var(--under), inset 0 0 0 1.5px var(--knob); }
+/* Each end of a range stands on its own side of its level, so they never cover each other. */
+.range { padding-block: 30px; }
+.range .knob:first-child { translate: -50% 0; }
+.range .knob:last-child { translate: -50% 100%; }
+/* The one that − and + move. */
+.knob.used { z-index: 2; background: var(--knob); color: var(--under); }
+.knob b { font-weight: 700; white-space: nowrap; }
+/* The finger moves the rail. This one is for the keyboard and for screen readers. */
+.knob input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; margin: 0; opacity: 0; pointer-events: none; }
+.knob:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 4px; }
 .electro .dial { --knob: var(--accent); }
 .rings b::before { content: attr(data-level); }
 .rings, .rings i { position: absolute; inset: 0; pointer-events: none; }
@@ -239,12 +242,11 @@ p.device { margin: 0; }
 .guess { position: absolute; inset-inline: -8%; height: 3px; translate: 0 50%; border-radius: 3px; background: var(--accent); pointer-events: none; }
 .games { max-width: 240px; }
 
-/* Stepper: where a touch starts */
+/* − and +, on a dial and beside the answer of a game */
+.step { width: var(--step, 46px); height: var(--step, 46px); min-height: 0; border: 1px solid var(--hair); border-radius: 50%; font: 22px/1 var(--serif); flex: none; touch-action: none; }
+.step:active:not(:disabled) { background: var(--hover); }
 .stepper { display: flex; align-items: center; justify-content: center; gap: 8px; width: min(100%, 372px); }
-.step { width: 46px; height: 46px; border: 1px solid var(--hair); border-radius: 50%; font: 22px/1 var(--serif); flex: none; }
 .hold { flex: 1; min-height: 46px; border-radius: 24px; border: 1px solid var(--ink); font-weight: 600; font-size: 13px; padding: 0 12px; }
-.stepper > span { min-width: 124px; text-align: center; font-size: 14px; color: var(--muted); }
-.stepper b { color: var(--ink); }
 .hold:disabled { border-color: var(--hair); color: var(--muted); }
 
 /* Secondary pages */
@@ -490,6 +492,7 @@ dialog .legal-links { margin-top: 18px; }
   .touches, .rhythms { width: min(100%, 460px); }
   .dial.left { left: 0; }
   .dial.right { right: 0; }
+  .plate .dial { --under: var(--plate); }
   .mark { font-size: 14px; }
   .mark b { font-size: 23px; }
   .mark::after { width: clamp(40px, 6vw, 85px); }

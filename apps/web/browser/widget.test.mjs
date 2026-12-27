@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PHONE, w, open, shot } from './harness.mjs';
+import { PHONE, w, open, shot, knob } from './harness.mjs';
 
 const path = '/?widget=7&state=nonce-of-the-widget';
 const short = { ...PHONE, viewport: { width: 360, height: 568 } };
@@ -11,8 +11,8 @@ for (const [size, options] of [['phone', PHONE], ['short', short]]) {
     w.seed();
     const page = await open(options, { path });
     await page.getByRole('button', { name: 'Electro', exact: true }).click();
-    await page.getByLabel('Intensidad').fill('45');
-    await page.getByLabel('Duración').fill('2500');
+    await knob(page, 'Intensidad').fill('45');
+    await knob(page, 'Duración').fill('2500');
     await shot(page, `widget-${size}`);
     const send = page.getByRole('button', { name: 'Guardar widget' });
     expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
@@ -32,7 +32,7 @@ it('offers what the grant allows on a device of somebody else, and says when the
   const vera = await open(PHONE, { user: 'vera', path });
   await vera.getByText('12 %', { exact: true }).waitFor();
   expect(await vera.locator('.mode-pill').allInnerTexts()).toEqual(['Sonido']);
-  expect(await vera.getByLabel('Duración').getAttribute('max')).toBe('2000');
+  expect(await knob(vera, 'Duración').getAttribute('max')).toBe('2000');
   const nobody = await open(PHONE, { user: 'leo', path });
   await nobody.getByText('No tienes ningún aparato.').waitFor();
 });

@@ -4,8 +4,10 @@ import { clamp, levelForTravel, levelWord, ownerLevelForTravel } from '../contro
 import { PLAYING, type ControlSession, type ControlState, type Grip } from '../control/session';
 import { band, canUseBand, grows, heartPlayer, MAX_LIMIT, MIN_LIMIT, RULES, type BandState, type Rule } from '../control/heart';
 import { draw, heightAt, levelForRing, maxTapMs, MIN_TAP_MS, player, RHYTHMS, ringLevels, tapMs, TOUCHES, type Rhythm, type Touch } from '../control/touch';
+import { steps, timeStops } from '../control/stops';
 import { useHold } from '../control/useHold';
 import { GAMES, playable, type Game } from '../games/logic';
+import { Dial, type Knob } from '../ui/dial';
 import { clockTime, gameLabel, modeLabel, pad, percent, rhythmLabel, ruleLabel, secondsText, theirs, touchLabel, untilTime } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
@@ -315,7 +317,6 @@ export function Control({ session, state, online, devices, others, onChoose, onC
                 ))}
               </div>
               <div class="extra">
-                {(how.touch === 'arrastre' || how.touch === 'toque') && <Stepper session={session} state={state} touch={how.touch} />}
                 {game?.asking && <Answer table={game} />}
                 {game && !game.asking && (
                   <div class="rhythms games" role="group" aria-label={t('Juego', 'Game')}>
@@ -391,10 +392,8 @@ function begin(session: ControlSession, how: { current: How }, grip: Grip, ring?
       return session.press(grip);
     case 'anillos':
       return session.press(grip, ring === undefined ? undefined : levelForRing(ring, cap));
-    case 'toque': {
-      const { level } = session.state;
-      return session.play(PLAYING, () => level, ms);
-    }
+    case 'toque':
+      return session.play(PLAYING, () => session.state.level, ms);
     case 'azar': {
       const one = draw([low, high], ms);
       return session.play(PLAYING, () => one.level, one.ms);
@@ -544,14 +543,7 @@ function Print({ session, state, how, tune, table, away }: { session: ControlSes
           </span>
         )}
       </button>
-      {how.touch === 'arrastre' && !away && session.modes.length > 0 && (
-        <div class="guide" aria-hidden="true" style={{ '--at': state.level / device.cap }}>
-          <b>{t('Más', 'More')}</b>
-          <span />
-          <b>{t('Menos', 'Less')}</b>
-        </div>
-      )}
-      {!table?.secret && !away && <Dials device={device} how={how} tune={tune} />}
+      {!table?.secret && !away && session.modes.length > 0 && <Dials session={session} state={state} how={how} tune={tune} />}
       {!device.owner && !away && session.modes.length > 0 && (how.touch === 'arrastre' || how.touch === 'anillos') && (
         <div class="mark" aria-hidden="true">
           <span>{capName(device)}</span>
@@ -569,61 +561,47 @@ function Print({ session, state, how, tune, table, away }: { session: ControlSes
 
 const LEVEL = t('Nivel', 'Level');
 
-/** The numbers of a way to touch, standing at both sides of the print. They can move while it plays. */
-function Dials({ device, how, tune }: { device: Device; how: How; tune: (change: Partial<How>) => void }) {
+/** The numbers of a way to touch: how strong at the left of the print, and how long or how fast at the right. They can move while it plays. */
+function Dials({ session, state, how, tune }: { session: ControlSession; state: ControlState; how: How; tune: (change: Partial<How>) => void }) {
+  const { device } = session;
   const { touch, low, high, ms, speed, rule, limit } = how;
-  const { cap } = device;
-  const maxMs = maxTapMs(device);
-  const heart = touch === 'corazon';
+  // A ring is already a level.
+  if (touch === 'anillos') return null;
+  const levels = steps(1, device.cap);
+  const highest: Knob = { label: t('Nivel más alto', 'Highest level'), stops: levels, value: high, text: percent(high), onInput: (v) => tune({ high: v, low: Math.min(v, low) }) };
+  const lowest: Knob = { label: t('Nivel más bajo', 'Lowest level'), stops: levels, value: low, text: percent(low), onInput: (v) => tune({ low: v, high: Math.max(v, high) }) };
   /** One level instead of two. */
-  const games = touch === 'juegos';
-  const single = (heart && !grows(rule)) || (games && how.game === 'ruleta');
+  const single = (touch === 'corazon' && !grows(rule)) || (touch === 'juegos' && how.game === 'ruleta');
+  const time: Knob = { label: t('Duración', 'Duration'), stops: timeStops(MIN_TAP_MS, maxTapMs(device)), value: ms, text: secondsText(ms), onInput: (v) => tune({ ms: v }) };
   return (
     <>
-      {(touch === 'azar' || touch === 'ritmo' || heart || games) && (
-        <div class="dial left" style={{ '--from': single ? 0 : low / cap, '--to': high / cap }}>
-          <b>{percent(high)}</b>
-          <span>
-            <Slide label={single ? LEVEL : t('Nivel más alto', 'Highest level')} text={percent(high)} value={high} max={cap} onInput={(v) => tune({ high: v, low: Math.min(v, low) })} />
-            {!single && <Slide label={t('Nivel más bajo', 'Lowest level')} text={percent(low)} value={low} max={cap} onInput={(v) => tune({ low: v, high: Math.max(v, high) })} />}
-          </span>
-          {single ? <small>{LEVEL}</small> : <b>{percent(low)}</b>}
-        </div>
+      {touch === 'arrastre' || touch === 'toque' ? (
+        <Dial
+          side="left"
+          name={touch === 'toque' ? LEVEL : state.holding ? t('Ahora', 'Now') : t('Empieza en', 'Starts at')}
+          disabled={state.link !== 'up' || state.mode === null || device.grant.paused}
+          knobs={[{ label: LEVEL, stops: steps(0, device.cap), value: state.level, text: percent(state.level), onInput: (v) => session.aim(v) }]}
+        />
+      ) : (
+        <Dial side="left" name={LEVEL} knobs={single ? [{ ...highest, label: LEVEL }] : [highest, lowest]} />
       )}
-      {(touch === 'azar' || touch === 'toque' || games) && (
-        <div class="dial right" style={{ '--from': 0, '--to': (ms - MIN_TAP_MS) / Math.max(1, maxMs - MIN_TAP_MS) }}>
-          <b>{secondsText(ms)}</b>
-          <span>
-            <Slide label={t('Duración', 'Duration')} text={secondsText(ms)} value={ms} min={MIN_TAP_MS} max={maxMs} step={100} onInput={(v) => tune({ ms: v })} />
-          </span>
-          <small>{touch === 'azar' ? t('Hasta', 'Up to') : t('Dura', 'Lasts')}</small>
-        </div>
-      )}
+      {(touch === 'toque' || touch === 'juegos') && <Dial side="right" name={t('Dura', 'Lasts')} knobs={[time]} />}
+      {touch === 'azar' && <Dial side="right" name={t('Hasta', 'Up to')} knobs={[time]} />}
       {touch === 'ritmo' && (
-        <div class="dial right" style={{ '--from': 0, '--to': (speed - 25) / 175 }}>
-          <b>{percent(speed)}</b>
-          <span>
-            <Slide label={t('Velocidad', 'Speed')} text={percent(speed)} value={speed} min={25} max={200} step={5} onInput={(v) => tune({ speed: v })} />
-          </span>
-          <small>{t('Velocidad', 'Speed')}</small>
-        </div>
+        <Dial side="right" name={t('Velocidad', 'Speed')} knobs={[{ label: t('Velocidad', 'Speed'), stops: SPEEDS, value: speed, text: percent(speed), onInput: (v) => tune({ speed: v }) }]} />
       )}
-      {heart && (
-        <div class="dial right" style={{ '--from': 0, '--to': (limit - MIN_LIMIT) / (MAX_LIMIT - MIN_LIMIT) }}>
-          <b>{limit}</b>
-          <span>
-            <Slide label={t('Pulsaciones', 'Heart rate')} text={t(`${limit} pulsaciones por minuto`, `${limit} beats per minute`)} value={limit} min={MIN_LIMIT} max={MAX_LIMIT} onInput={(v) => tune({ limit: v })} />
-          </span>
-          <small>{single ? t('Pulso', 'Pulse') : t('Máximo', 'Max')}</small>
-        </div>
+      {touch === 'corazon' && (
+        <Dial
+          side="right"
+          name={single ? t('Pulso', 'Pulse') : t('Máximo', 'Max')}
+          knobs={[{ label: t('Pulsaciones', 'Heart rate'), stops: LIMITS, value: limit, text: String(limit), says: t(`${limit} pulsaciones por minuto`, `${limit} beats per minute`), onInput: (v) => tune({ limit: v }) }]}
+        />
       )}
     </>
   );
 }
-
-export function Slide({ label, text, onInput, ...range }: { label: string; text: string; value: number; min?: number; max: number; step?: number; onInput: (v: number) => void }) {
-  return <input type="range" min={1} {...range} aria-label={label} aria-valuetext={text} onInput={(e) => onInput(Number(e.currentTarget.value))} />;
-}
+const SPEEDS = steps(25, 200, 5);
+const LIMITS = steps(MIN_LIMIT, MAX_LIMIT);
 
 /** One turn of a rhythm as a line. */
 function Trace({ rhythm }: { rhythm: Rhythm }) {
@@ -632,24 +610,5 @@ function Trace({ rhythm }: { rhythm: Rhythm }) {
     <svg aria-hidden="true" viewBox="0 0 60 22">
       <polyline points={points.join(' ')} />
     </svg>
-  );
-}
-
-/** The level the next touch starts at. During a hold it moves the level itself. */
-function Stepper({ session, state, touch }: { session: ControlSession; state: ControlState; touch: Touch }) {
-  const { device } = session;
-  const up = state.link === 'up' && state.mode !== null && !device.grant.paused;
-  return (
-    <div class="stepper" role="group" aria-label={LEVEL}>
-      <button class="step" aria-label={t('Bajar el nivel', 'Lower the level')} onClick={() => session.step(-1)} disabled={!up || state.level <= 0}>
-        −
-      </button>
-      <span>
-        {state.holding ? t('Ahora', 'Now') : touch === 'toque' ? LEVEL : t('Empieza en', 'Starts at')} <b>{percent(state.level)}</b>
-      </span>
-      <button class="step" aria-label={t('Subir el nivel', 'Raise the level')} onClick={() => session.step(1)} disabled={!up || state.level >= device.cap}>
-        +
-      </button>
-    </div>
   );
 }
