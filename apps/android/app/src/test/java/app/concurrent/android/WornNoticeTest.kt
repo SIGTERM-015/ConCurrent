@@ -177,6 +177,6 @@ class WornNoticeTest {
         val tag = "p#https://concurrent.sigterm.vodka/#1worn-key~dev-2~$secret"
         assertEquals(WornKey("dev-2", secret), WornDelegationService.keyIn(tag))
         assertEquals("https://${BuildConfig.CONCURRENT_HOST}", WornDelegationService.keyIn(tag)!!.server)
-        for (other in listOf("p#https://concurrent.sigterm.vodka/#1worn", "worn-key~dev-2~nope", "worn-key~../x~$secret")) assertNull(WornDelegationService.keyIn(other))
+        for (other in listOf("p#https://concurrent.sigterm.vodka/#1worn-changed", "worn-key~dev-2~nope", "worn-key~../x~$secret")) assertNull(WornDelegationService.keyIn(other))
     }
 }

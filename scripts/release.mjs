@@ -26,6 +26,9 @@ export const PATHS = [
 	':(exclude,glob)**/*.md',
 ];
 
+/** What makes the Android app another one, for the notice that there is a newer one. */
+export const APP_PATHS = ['apps/android', ':(exclude,glob)apps/android/app/src/test/**', ':(exclude,glob)apps/android/app/src/androidTest/**'];
+
 const MAINTAINER_ROLES = ['admin', 'maintain'];
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 const RELEASE_BRANCH = /^release-(\d+)\.(\d+)$/;
@@ -85,29 +88,50 @@ function baseOf(version) {
 	return `${major}.${minor}.${patch}`;
 }
 
-function notesFor(version, prevTag, subjects) {
+function notesFor(version, prevTag, subjects, app) {
 	const changes = prevTag
 		? [`Changes since ${prevTag}:`, '', ...(subjects.length > 0 ? subjects.map((s) => `- ${s}`) : ['- None.'])]
 		: ['First release.'];
 	return [
 		...changes,
 		'',
+		app.from
+			? `The Android app has not changed since [${app.from}](https://github.com/SIGTERM-015/ConCurrent/releases/tag/${app.from}), which has its APK.`
+			: `Android: install \`concurrent-${version}.apk\`.`,
+		'',
 		`Deploy: download \`concurrent-${version}.tar.gz\`, verify it against \`SHA256SUMS\`, and follow \`docs/deploy.md\` (prebuilt unpack + \`cf deploy --prebuilt --secrets-file ...\`).`,
 	].join('\n');
+}
+
+/**
+ * The Android app of a release: its revision, and the release of the same channel that already has it. `from` is
+ * null when the app is new, and only then is it built.
+ */
+function appOf({ sha, channel, io }) {
+	const revision = io.countOf(sha, APP_PATHS);
+	const earlier = versionsOf(io.tags()).filter(channel === 'stable' ? isStable : isNightly);
+	const same = earlier.find((version) => {
+		const commit = io.commitOf(TAG_PREFIX + version);
+		return io.countOf(commit, APP_PATHS) === revision && !io.changed(commit, sha, APP_PATHS);
+	});
+	return { revision, from: same ? TAG_PREFIX + same : null };
 }
 
 function release({ version, sha, channel, prevTag, io }) {
 	const tag = `${TAG_PREFIX}${version}`;
 	const prevSha = prevTag ? io.commitOf(prevTag) : null;
+	const app = appOf({ sha, channel, io });
 	return {
 		channel,
 		version,
 		tag,
 		sha,
 		title: `ConCurrent ${version}`,
-		notes: notesFor(version, prevTag, prevSha ? io.log(prevSha, sha, PATHS) : []),
+		notes: notesFor(version, prevTag, prevSha ? io.log(prevSha, sha, PATHS) : [], app),
 		asset: `concurrent-${version}.tar.gz`,
-		apkAsset: `concurrent-${version}.apk`,
+		/** Null when the app did not change, so there is nothing to build. */
+		apkAsset: app.from ? null : `concurrent-${version}.apk`,
+		appRevision: app.revision,
 		releaseFlag: channel === 'nightly' ? '--prerelease' : '--latest',
 	};
 }
@@ -202,6 +226,8 @@ export const gitIo = {
 		if (result.status > 1 || result.status === null) throw new Error(`git diff failed: ${result.stderr}`);
 		return result.status === 1;
 	},
+	/** How many commits up to `sha` touched these paths. */
+	countOf: (sha, paths, cwd) => Number(git(['rev-list', '--count', sha, '--', ...paths], cwd)),
 	log: (from, to, paths, cwd) =>
 		git(['log', '--format=%s', `${from}..${to}`, '--', ...paths], cwd)
 			.split('\n')

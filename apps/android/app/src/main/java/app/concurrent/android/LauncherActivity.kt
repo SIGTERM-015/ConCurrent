@@ -72,11 +72,14 @@ class LauncherActivity : AppCompatActivity() {
             ) {
                 return data
             }
-            // Tells the page that this app can show the notification of a worn device, and how many it has.
+            // Tells the page that this app can show the notification of a worn device, how many it has, and which app
+            // this is, so that the page can say when there is a newer one.
             val home = data?.takeIf { it.scheme == "https" && it.host.equals(builtInHost, ignoreCase = true) && it.path == "/" }
             return (home ?: Uri.Builder().scheme("https").authority(builtInHost).path("/").build())
                 .buildUpon()
                 .appendQueryParameter("android", notices.toString())
+                .appendQueryParameter("version", BuildConfig.VERSION_NAME)
+                .appendQueryParameter("revision", BuildConfig.APP_REVISION.toString())
                 .build()
         }
     }

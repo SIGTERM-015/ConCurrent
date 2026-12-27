@@ -6,7 +6,7 @@ The app is tied to a single server host chosen at build time (`concurrentHost`, 
 
 ## Install from GitHub Releases
 
-1. Download `concurrent-<version>.apk` and `SHA256SUMS` from the [GitHub Releases](https://github.com/SIGTERM-015/ConCurrent/releases) page.
+1. A release has an APK only when the app changed. The notes of the others link to the one that has it. Download `concurrent-<version>.apk` and `SHA256SUMS` from the [GitHub Releases](https://github.com/SIGTERM-015/ConCurrent/releases) page.
 2. Verify the checksum:
 
    ```sh
@@ -52,6 +52,10 @@ While its owner says they wear a device, their phone can show a notification tha
 - Chrome only hands notifications to an app that opens the address of the site, so the app also declares `/`, and links to the home page open in it.
 - It needs the Digital Asset Links below. In a browser that does not delegate notifications it is not shown.
 
+## Updates
+
+The web app is always the one on the server, but the APK is installed by hand. The app opens the page with its version and `revision`, the number of commits that changed `apps/android` when it was built. The page reads the latest releases from the GitHub API, where the APK carries the label `Android app, revision <n>`, and offers a download when there is a higher one: on a strip under the header, until **Later**, and in **Your account**. An app from a stable release is only told of stable ones, and an app you build yourself is told of none.
+
 ## Build with your own server host
 
 Requires JDK 17 and an Android SDK with API 36 (`ANDROID_HOME`).
@@ -89,7 +93,7 @@ Set `ANDROID_CERT_SHA256` on the Worker (comma-separated if you rotate keys) so 
 
 ### GitHub Release signing secrets
 
-The `release` workflow builds and attaches `concurrent-<version>.apk` (included in `SHA256SUMS` and the provenance attestation) when all four repository secrets are set:
+The `release` workflow builds and attaches `concurrent-<version>.apk` when `apps/android` changed since the last release of the channel (included in `SHA256SUMS` and the provenance attestation) when all four repository secrets are set:
 
 - `ANDROID_KEYSTORE_BASE64` — `base64 -w0 concurrent-release.jks`
 - `ANDROID_KEYSTORE_PASSWORD` — keystore password

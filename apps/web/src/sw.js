@@ -35,7 +35,7 @@ self.addEventListener('fetch', (e) => {
 // the device and draw its own notification.
 self.addEventListener('push', (e) => {
   const spanish = navigator.language.startsWith('es');
-  e.waitUntil(self.registration.showNotification('ConCurrent', { tag: 'worn', silent: true, body: spanish ? 'Tu aparato ha cambiado.' : 'Your device has changed.' }));
+  e.waitUntil(self.registration.showNotification('ConCurrent', { tag: 'worn-changed', silent: true, body: spanish ? 'Tu aparato ha cambiado.' : 'Your device has changed.' }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

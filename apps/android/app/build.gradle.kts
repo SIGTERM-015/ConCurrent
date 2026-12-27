@@ -26,6 +26,9 @@ val appVersionCode = providers.gradleProperty("concurrentVersionCode")
     .orElse(1)
     .get()
 
+/** How many changes the app has had, given by the release workflow. 0 for anybody else's build, which is not told of updates. */
+val appRevision = providers.gradleProperty("concurrentRevision").map { it.toInt() }.orElse(0).get()
+
 val keystoreFilePath = providers.gradleProperty("androidKeystoreFile")
     .orElse(providers.environmentVariable("ANDROID_KEYSTORE_FILE"))
     .orNull
@@ -65,6 +68,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         buildConfigField("String", "CONCURRENT_HOST", "\"$concurrentHost\"")
+        buildConfigField("int", "APP_REVISION", appRevision.toString())
         buildConfigField("boolean", "ALLOW_DEBUG_OVERRIDES", "false")
         manifestPlaceholders["concurrentHost"] = concurrentHost
     }

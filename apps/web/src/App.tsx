@@ -6,6 +6,7 @@ import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { endNotice, noticeUndecided, renewNotice, startNotice } from './control/notice';
+import { findUpdate, postpone, postponed, type Update } from './control/update';
 import { ControlSession, type ControlState } from './control/session';
 import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
 import { Aparatos } from './screens/Aparatos';
@@ -86,6 +87,9 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const [live, setLive] = useState<ControlState | null>(null);
   const [sheet, setSheet] = useState<'account' | 'invited' | 'worn' | null>(null);
   const [message, setMessage] = useState('');
+  const [update, setUpdate] = useState<Update | null>(null);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => void findUpdate().then(setUpdate, console.error), []);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const toast = (text: string) => {
@@ -262,6 +266,14 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             <button onClick={() => void change(device, { paused: false })}>{t('Reanudar', 'Resume')}</button>
           </span>
         </aside>
+      ) : update && !hidden && !postponed(update) ? (
+        <aside class="strip" aria-label={t('Actualización', 'Update')}>
+          <b>{t('Hay una versión nueva.', 'There is a new version.')}</b>
+          <span class="strip-actions">
+            <a href={update.url}>{t('Descargar', 'Download')}</a>
+            <button onClick={() => (postpone(update), setHidden(true))}>{t('Luego', 'Later')}</button>
+          </span>
+        </aside>
       ) : (
         live?.simulated && (
           <p class="strip">
@@ -329,6 +341,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         <Cuenta
           auth={auth}
           name={mine?.ownerName ?? undefined}
+          update={update}
           onRename={
             mine && userId
               ? async (name) => {

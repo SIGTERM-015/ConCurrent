@@ -3,7 +3,7 @@ title: Android app, widgets and iPhone button
 description: Installable Android app with a home-screen widget, and a one-tap button for iPhone through Shortcuts.
 ---
 
-ConCurrent's web client is a responsive progressive web app (PWA), in Spanish and English, served directly by the Worker, and **Android** ships as a native APK (`app.concurrent.android`) on every signed GitHub Release.
+ConCurrent's web client is a responsive progressive web app (PWA), in Spanish and English, served directly by the Worker, and **Android** ships as a signed native APK (`app.concurrent.android`) on GitHub Releases, whenever the app changes. ConCurrent tells you inside the app when there is a newer one.
 
 ## Android app and widget
 

@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { explain } from '../api/errors';
 import type { Auth } from '../auth';
+import type { Update } from '../control/update';
 import { printURL } from '../ui/ink';
 import { language, LANGUAGES, setLanguage, t, type Language } from '../ui/language';
 import { Sheet } from '../ui/sheet';
@@ -22,11 +23,13 @@ type Props = {
   /** How the people invited see this person. Null for who has nothing to share. */
   onRename: ((name: string) => Promise<void>) | null;
   name: string | undefined;
+  /** A newer Android app than the one this is open in. */
+  update: Update | null;
   onLeave: () => void;
   onClose: () => void;
 };
 
-export function Cuenta({ auth, name, onRename, onLeave, onClose }: Props) {
+export function Cuenta({ auth, name, update, onRename, onLeave, onClose }: Props) {
   const { toast } = useShell();
   const about = auth.kind === 'clerk' ? auth.name : ABOUT[auth.kind];
   return (
@@ -36,6 +39,17 @@ export function Cuenta({ auth, name, onRename, onLeave, onClose }: Props) {
       <Looks />
       <div class="rows">
         <Languages />
+        {update && (
+          <a class="row" href={update.url}>
+            <span class="text">
+              <strong>{t('Actualizar la app', 'Update the app')}</strong>
+              <small>{t('Se descarga de GitHub y la instalas encima.', 'It downloads from GitHub, and you install it over this one.')}</small>
+            </span>
+            <span class="arrow" aria-hidden="true">
+              ↗
+            </span>
+          </a>
+        )}
         {auth.kind === 'clerk' && onApplePhone() && (
           <a class="row" href="/?boton">
             <strong class="text">{t('Botón para el iPhone', 'iPhone button')}</strong>

@@ -47,7 +47,28 @@ jobs:
       - run: pnpm build
       - run: pnpm test:browser
 
+  # Building and testing the Android app takes the longest, and most changes do not touch it.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      android: ${{ steps.diff.outputs.android }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # Three dots: what this branch changed, not what `main` did meanwhile. When git cannot tell, it runs.
+          if git diff --quiet "$BASE...HEAD" -- apps/android .github/workflows/ci.yml; then android=false; else android=true; fi
+          echo "android=$android" | tee -a "$GITHUB_OUTPUT"
+
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 14
     steps:
@@ -99,8 +120,9 @@ jobs:
   # The one check the release plan and branch protection look at.
   ci-ok:
     if: always()
-    needs: [check, browser, android]
+    needs: [check, browser, changes, android]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - run: test "${{ needs.check.result }} ${{ needs.browser.result }} ${{ needs.android.result }}" = "success success success"
+      - run: test "${{ needs.check.result }} ${{ needs.browser.result }} ${{ needs.changes.result }}" = "success success success"
+      - run: test "${{ needs.android.result }}" = "${{ needs.changes.outputs.android == 'true' && 'success' || 'skipped' }}"

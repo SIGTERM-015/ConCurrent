@@ -2,6 +2,7 @@
 // page only gives it a key, over the channel that Chrome keeps between a site and its own verified app.
 import type { ApiClient, Device } from '../api/client';
 import { t } from '../ui/language';
+import { installedIn, noteInstalled } from './update';
 
 const APP_KEY = 'concurrent-app';
 const NOTICES_KEY = 'concurrent-notices';
@@ -11,7 +12,9 @@ export function noteApp() {
   const url = new URL(location.href);
   const shown = url.searchParams.get('android');
   if (shown === null) return;
-  url.searchParams.delete('android');
+  const app = installedIn(url.searchParams);
+  if (app) noteInstalled(app);
+  for (const name of ['android', 'version', 'revision']) url.searchParams.delete(name);
   history.replaceState(null, '', url);
   sessionStorage.setItem(APP_KEY, '1');
   // Installed again: what the last one had is gone.

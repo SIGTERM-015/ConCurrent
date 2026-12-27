@@ -13,7 +13,7 @@
 - **Sharing with grants.** Spaces, Clerk sign-in (Discord, Google, email with password, and passkeys), public guest links without an account, and per-device grants (modes, intensity and duration caps, cooldown, weekly UTC schedule, and expiry).
 - **PiShock and OpenShock drivers.** Encrypted write-only provider connections in D1, shocker listing, and device linking. Unlinked devices run on a built-in simulator; linked devices send short renewed pulses to the provider API. Neither driver has been tested on physical hardware yet.
 - **Integrations.** OpenAPI REST API (`/openapi.json`, `/api/v1/*`), Streamable HTTP MCP server (`/mcp`), and signed inbound webhooks (`/hooks/*`), all behind the same grant check and device session.
-- **Android app.** A signed APK in every release, with a home-screen widget that shows a device, stops it, and sends one shot you chose, without opening the app. See [Android](docs/android.md).
+- **Android app.** A signed APK whenever the app changes, with a home-screen widget that shows a device, stops it, and sends one shot you chose, without opening the app. See [Android](docs/android.md).
 - **Mini-games.** Roulette and guess the level, played on the print with the mode and limits you already have.
 - **iPhone button.** An address for Apple's Shortcuts app that sends one shot you chose, or stops, from the home screen, the Action button or Siri.
 

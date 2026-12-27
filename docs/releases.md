@@ -21,7 +21,7 @@ No file in the repository holds a version. The workflow stamps it into the bundl
 
 ## What a release contains
 
-`concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), `concurrent-<version>.apk` (the signed Android APK, when the `ANDROID_KEYSTORE_*` secrets are configured; see [Android](android.md)), plus `SHA256SUMS` and build provenance attestations.
+`concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), `concurrent-<version>.apk` (the signed Android APK, when the app changed and the `ANDROID_KEYSTORE_*` secrets are configured; see [Android](android.md)), plus `SHA256SUMS` and build provenance attestations. When the app is the same as in an earlier release of the channel, there is no APK and the notes link to the one that has it.
 
 Verify and deploy a release tarball:
 
