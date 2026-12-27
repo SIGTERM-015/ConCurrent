@@ -18,6 +18,8 @@ data class DeviceStateSnapshot(
     val acknowledgedLevel: Int,
     val stopUnconfirmed: Boolean,
     val simulated: Boolean,
+    /** Someone else is using it. */
+    val busy: Boolean = false,
 )
 
 sealed interface ApiResult<out T> {
@@ -104,6 +106,7 @@ class DeviceApiClient(
                             acknowledgedLevel = json.optInt("acknowledgedLevel", 0),
                             stopUnconfirmed = json.optBoolean("stopUnconfirmed", false),
                             simulated = json.optBoolean("simulated", false),
+                            busy = json.optBoolean("busy", false),
                         ),
                     )
                 } else {

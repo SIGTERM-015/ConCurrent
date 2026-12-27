@@ -28,25 +28,24 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetThemeTest {
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
-    private fun draw(name: String): Bitmap {
+    private fun draw(name: String, width: Int = 320, height: Int = 160): Bitmap {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val display = WidgetDisplayState(
             appWidgetId = 7,
             configured = true,
             deviceName = "Collar",
             statusLine = "En reposo",
-            updatedAtMillis = null,
-            shot = WidgetShot("shock", 20, 1000),
+            shot = WidgetShot("shock", 20, 1000, maxIntensity = 100, modes = listOf("vibrate", "sound", "shock")),
         )
         val views = runBlocking {
-            GlanceRemoteViews().compose(context, DpSize(320.dp, 140.dp)) { DeviceWidgetContent(display) }.remoteViews
+            GlanceRemoteViews().compose(context, DpSize(width.dp, height.dp)) { DeviceWidgetContent(display) }.remoteViews
         }
         val parent = FrameLayout(context)
         parent.addView(views.apply(context, parent))
         fun exactly(size: Int) = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
-        parent.measure(exactly(320), exactly(140))
-        parent.layout(0, 0, 320, 140)
-        val bitmap = Bitmap.createBitmap(320, 140, Bitmap.Config.ARGB_8888)
+        parent.measure(exactly(width), exactly(height))
+        parent.layout(0, 0, width, height)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         parent.draw(Canvas(bitmap))
         System.getenv("SHOTS")?.let { folder ->
             File(folder, "widget-$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -56,14 +55,20 @@ class WidgetThemeTest {
 
     private fun Bitmap.hex(x: Int, y: Int) = "%06x".format(getPixel(x, y) and 0xffffff)
 
-    /** Paper between the text and the buttons, then the left end of each button. */
-    private fun Bitmap.colors() = listOf(hex(160, 72), hex(30, 107), hex(182, 107))
+    /** The paper, a mode that is not chosen, the chosen one, and the button that sends. */
+    private fun Bitmap.colors() = listOf(hex(160, 6), hex(24, 73), hex(224, 73), hex(80, 126))
 
     @Test
     @Config(qualifiers = "notnight")
-    fun isPaperByDay() = assertEquals(listOf("f6f0e2", "421d37", "a84423"), draw("day").colors())
+    fun isPaperByDay() = assertEquals(listOf("f6f0e2", "eee3cf", "a84423", "a84423"), draw("day").colors())
+
+    @Test
+    fun fitsSmallSizes() {
+        draw("low", 320, 100)
+        draw("narrow", 190, 160)
+    }
 
     @Test
     @Config(qualifiers = "night")
-    fun isDarkByNight() = assertEquals(listOf("1c1418", "dccdbd", "e0805c"), draw("night").colors())
+    fun isDarkByNight() = assertEquals(listOf("1c1418", "261b21", "e0805c", "e0805c"), draw("night").colors())
 }

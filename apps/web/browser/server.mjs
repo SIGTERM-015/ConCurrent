@@ -100,10 +100,11 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     if (!w.outputs.has(id)) w.outputs.set(id, { mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: false });
     return w.outputs.get(id);
   };
-  const frameOf = (id) => ({ type: 'state', simulated: !isLinked(id), ...outputOf(id) });
+  /** The state as `actor` sees it. */
+  const frameOf = (id, actor) => ({ type: 'state', simulated: !isLinked(id), ...outputOf(id), busy: [...w.sockets].some((s) => s.device === id && s.holding && s.actor.id !== actor.id) });
   const send = (s, frame) => s.ws.send(JSON.stringify(checked(LiveFrameSchema, frame, 'frame')));
   const broadcast = (id) => {
-    for (const s of w.sockets) if (s.device === id) send(s, frameOf(id));
+    for (const s of w.sockets) if (s.device === id) send(s, frameOf(id, s.actor));
   };
   /** When each one-shot is over. */
   const ends = new Map();
@@ -301,7 +302,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         if (!check.allowed) return fail(403, check.reason);
         set(id, check.clamped.mode, check.clamped.intensity);
         ends.set(id, setTimeout(() => set(id, null, 0), check.clamped.durationMs));
-        return ok(StateFrameSchema, frameOf(id));
+        return ok(StateFrameSchema, frameOf(id, actor));
       }
       case 'POST devices/:id/keys': {
         const { name, shot = null } = read(DeviceKeyInputSchema);
@@ -316,7 +317,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         w.keys = w.keys.filter((k) => k.id !== subId);
         return none;
       case 'POST devices/:id/stop':
-        return stop(id) ? ok(StateFrameSchema, frameOf(id)) : fail(502, 'stop_failed', w.stopRefused);
+        return stop(id) ? ok(StateFrameSchema, frameOf(id, actor)) : fail(502, 'stop_failed', w.stopRefused);
     }
     w.violations.push(`No such route: ${key}`);
     return fail(404, 'not_found');
@@ -359,11 +360,12 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     sockets.handleUpgrade(req, socket, head, (ws) => {
       const s = { ws, device, actor, pressing: false, mustLift: false, silence: undefined, holding: false };
       w.sockets.add(s);
-      send(s, frameOf(device));
+      send(s, frameOf(device, s.actor));
       const lift = () => {
         clearTimeout(s.silence);
-        if (s.holding) set(device, null, 0);
+        if (!s.holding) return;
         s.holding = false;
+        set(device, null, 0);
       };
       s.lift = lift;
       ws.on('close', () => (lift(), w.sockets.delete(s)));
@@ -377,7 +379,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         if (message.data.type === 'release') {
           s.pressing = s.mustLift = false;
           lift();
-          return send(s, frameOf(device));
+          return send(s, frameOf(device, s.actor));
         }
         s.pressing = true;
         if (s.mustLift) return send(s, { type: 'error', error: 'release_required' });
@@ -385,6 +387,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         const { mode, level } = message.data;
         const check = access && checkCommand(access.grant, { mode, intensity: level, durationMs: 1000 }, Date.now(), null, access.owner);
         if (!check?.allowed) return (s.mustLift = true), send(s, { type: 'error', error: check?.reason ?? 'device_not_found' });
+        if (!access.owner && frameOf(device, s.actor).busy) return (s.mustLift = true), send(s, { type: 'error', error: 'busy' });
+        for (const other of w.sockets) if (other !== s && other.device === device && other.holding) other.mustLift = true, other.holding = false, clearTimeout(other.silence);
         s.holding = true;
         clearTimeout(s.silence);
         s.silence = setTimeout(lift, 1500);

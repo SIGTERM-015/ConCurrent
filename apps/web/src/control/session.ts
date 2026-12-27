@@ -48,6 +48,8 @@ export type ControlState = {
   stopReason: string | null;
   /** The provider refused or did not answer the last stop, whoever sent it. */
   stopUnconfirmed: boolean;
+  /** Someone else is using it. Then only the owner can touch, and takes over. */
+  busy: boolean;
   /** Why the last hold ended by itself. */
   notice: string | null;
 };
@@ -100,6 +102,7 @@ export class ControlSession {
       stop: 'idle',
       stopReason: null,
       stopUnconfirmed: false,
+      busy: false,
       notice: null,
     };
   }
@@ -180,6 +183,9 @@ export class ControlSession {
       ackAt: frame.lastAckAt,
       simulated: frame.simulated,
       stopUnconfirmed: frame.stopUnconfirmed,
+      busy: frame.busy,
+      // What the other person interrupted is old news once they are done.
+      ...(this._state.busy && !frame.busy ? { notice: null } : {}),
       ...(this._state.link === 'lost' ? { level: frame.acknowledgedLevel } : {}),
       ...(this._state.stop === 'failed' && quiet ? { stop: 'idle', stopReason: null } : {}),
     });
@@ -191,6 +197,7 @@ export class ControlSession {
     const late = code === 'release_required' || code === 'heartbeat_lost';
     if (!this._state.holding && late) return;
     this.release();
+    if (code === 'busy') return this.set({ busy: true });
     // On the live link this only means that the device was linked to another shocker meanwhile.
     this.set({ notice: code === 'cancelled' ? 'El aparato se ha vuelto a vincular. Toca de nuevo.' : explainCode(code, detail) });
     if (['mode_denied', 'expired', 'device_not_found', 'view_required'].includes(code)) this.onAccessChange();
@@ -257,7 +264,7 @@ export class ControlSession {
 
   /** Whether a touch would do something now. */
   ready() {
-    return this._state.link === 'up' && this.grip === null && this._state.mode !== null && !this.device.grant.paused;
+    return this._state.link === 'up' && this.grip === null && this._state.mode !== null && !this.device.grant.paused && (!this._state.busy || this.device.owner);
   }
 
   /** Begin a hold, at the level on screen unless told otherwise. False when it cannot be held or something already holds it. */

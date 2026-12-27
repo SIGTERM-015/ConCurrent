@@ -3,6 +3,7 @@ package app.concurrent.android
 import android.content.Context
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
 import androidx.glance.testing.unit.hasText
 import androidx.test.core.app.ApplicationProvider
@@ -18,78 +19,59 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DeviceWidgetUiTest {
+    private val shot = WidgetShot("shock", 30, 1000, maxIntensity = 100, modes = listOf("shock", "vibrate", "sound"))
+    private val display = WidgetDisplayState(
+        appWidgetId = 6,
+        configured = true,
+        deviceName = "Collar",
+        statusLine = "En reposo",
+        shot = shot,
+    )
+
+    private fun GlanceAppWidgetUnitTest.show(width: Int, height: Int, display: WidgetDisplayState) {
+        setContext(ApplicationProvider.getApplicationContext<Context>())
+        setAppWidgetSize(DpSize(width.dp, height.dp))
+        provideComposable { DeviceWidgetContent(display) }
+    }
+
+    private fun GlanceAppWidgetUnitTest.has(vararg texts: String) = texts.forEach { onNode(hasText(it)).assertExists() }
+
+    private fun GlanceAppWidgetUnitTest.hasNo(vararg texts: String) =
+        texts.forEach { onNode(hasText(it)).assertDoesNotExist() }
+
     @Test
-    fun rendersStopOnlyWidgetWithoutSendButton() = runGlanceAppWidgetUnitTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        setContext(context)
-        setAppWidgetSize(DpSize(280.dp, 120.dp))
-
-        provideComposable {
-            DeviceWidgetContent(
-                WidgetDisplayState(
-                    appWidgetId = 5,
-                    configured = true,
-                    deviceName = "Collar",
-                    statusLine = "En reposo",
-                    updatedAtMillis = 1_700_000_000_000L,
-                    shot = null,
-                ),
-            )
-        }
-
-        onNode(hasText("Collar")).assertExists()
-        onNode(hasText("En reposo")).assertExists()
-        onNode(hasText("Parar")).assertExists()
-        onNode(hasText("Electro 30 % · 1 s")).assertDoesNotExist()
+    fun aWideAndTallWidgetHasTheModesTheLevelAndNoStop() = runGlanceAppWidgetUnitTest {
+        show(300, 150, display)
+        has("Collar", "En reposo", "Vibración", "Sonido", "Electro", "−", "+", "30 % · 1 s")
+        hasNo("Parar")
     }
 
     @Test
-    fun rendersShotButtonAndOutcomeFeedback() = runGlanceAppWidgetUnitTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        setContext(context)
-        setAppWidgetSize(DpSize(300.dp, 130.dp))
-
-        provideComposable {
-            DeviceWidgetContent(
-                WidgetDisplayState(
-                    appWidgetId = 6,
-                    configured = true,
-                    deviceName = "Collar",
-                    statusLine = "En marcha · 30 %",
-                    updatedAtMillis = 1_700_000_000_000L,
-                    shot = WidgetShot(mode = "shock", intensity = 30, durationMs = 1000),
-                    feedbackKind = WidgetFeedbackKind.SENT,
-                    feedbackText = "Enviado",
-                ),
-            )
+    fun aLowOneSaysTheModeOnTheButtonAndANarrowOneOnlyTheLevel() {
+        runGlanceAppWidgetUnitTest {
+            show(300, 100, display)
+            has("Electro 30 % · 1 s", "−", "+")
+            hasNo("Vibración")
         }
-
-        onNode(hasText("Collar")).assertExists()
-        onNode(hasText("Enviado")).assertExists()
-        onNode(hasText("Parar")).assertExists()
-        onNode(hasText("Electro 30 % · 1 s")).assertExists()
+        runGlanceAppWidgetUnitTest {
+            show(200, 100, display)
+            has("30 %")
+        }
     }
 
     @Test
-    fun rendersUnconfiguredPrompt() = runGlanceAppWidgetUnitTest {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        setContext(context)
-        setAppWidgetSize(DpSize(260.dp, 110.dp))
+    fun stopIsThereOnlyWhileALongShotPlays() = runGlanceAppWidgetUnitTest {
+        show(300, 150, display.copy(running = true, feedbackKind = WidgetFeedbackKind.SENT, feedbackText = "Enviado"))
+        has("Parar", "Enviado")
+        hasNo("30 % · 1 s")
+    }
 
-        provideComposable {
-            DeviceWidgetContent(
-                WidgetDisplayState(
-                    appWidgetId = 7,
-                    configured = false,
-                    deviceName = "ConCurrent",
-                    statusLine = "Toca para configurar",
-                    updatedAtMillis = null,
-                    shot = null,
-                ),
-            )
+    @Test
+    fun aWidgetWithNothingToSendAsksToBeConfigured() {
+        for (empty in listOf(display.copy(shot = null), display.copy(configured = false))) runGlanceAppWidgetUnitTest {
+            show(300, 150, empty)
+            has("Toca para configurar")
+            hasNo("Parar", "+")
         }
-
-        onNode(hasText("Toca para configurar")).assertExists()
-        onNode(hasText("Parar")).assertDoesNotExist()
     }
 }

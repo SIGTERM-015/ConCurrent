@@ -19,19 +19,11 @@ for (const [size, options] of [['phone', PHONE], ['short', short]]) {
     await send.click();
     await back(page).waitFor();
     await shot(page, `widget-listo-${size}`);
-    expect(keys()).toEqual([{ name: 'Widget · Electro 45 % · 2,5 s', shot: { mode: 'shock', intensity: 45, durationMs: 2500 } }]);
-    expect(await back(page).getAttribute('href')).toMatch(/^intent:\/\/widget#Intent;.*S\.mode=shock;i\.intensity=45;i\.durationMs=2500;end$/);
+    expect(keys()).toEqual([{ name: 'Widget · hasta 100 %', shot: { mode: 'shock', intensity: 100, durationMs: 2500, otherModes: ['vibrate', 'sound'] } }]);
+    expect(await back(page).getAttribute('href')).toMatch(/^intent:\/\/widget#Intent;.*S\.mode=shock;S\.modes=shock%2Cvibrate%2Csound;i\.intensity=45;i\.max=100;i\.durationMs=2500;end$/);
     expect(w.hits('POST', /commands$/)).toEqual([]);
   });
 }
-
-it('makes a widget that only stops', async () => {
-  w.seed();
-  const page = await open(PHONE, { path });
-  await page.getByRole('button', { name: 'Solo el botón de parar' }).click();
-  await back(page).waitFor();
-  expect(keys()).toEqual([{ name: 'Widget · Parar', shot: null }]);
-});
 
 it('offers what the grant allows on a device of somebody else, and says when there is no device', async () => {
   const { space, device } = w.seed();

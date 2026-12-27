@@ -111,6 +111,8 @@ export const StateFrameSchema = z.object({
   lastAckAt: z.int().nullable(),
   /** True when the provider refused or did not answer the last stop. */
   stopUnconfirmed: z.boolean(),
+  /** Someone else is using it now. Only the owner can take over. */
+  busy: z.boolean(),
 });
 /** Error body of every route, and pushed on the socket. `detail` is safe to show and never holds credentials. */
 export const ErrorBodySchema = z.object({ error: z.string(), detail: z.string().optional() });
@@ -122,11 +124,13 @@ export const LiveFrameSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('access') }),
 ]);
 
-/** Optional fixed one-shot bound to a per-device key. */
+/** The one-shot of a per-device key. The key may also send it weaker or shorter. */
 export const DeviceKeyShotSchema = z.strictObject({
   mode: z.enum(['vibrate', 'sound', 'shock']),
   intensity: z.int().min(1).max(100),
   durationMs: z.int().min(300).max(15_000),
+  /** Modes the key may send besides `mode`, for a widget where they can be switched. */
+  otherModes: z.array(z.enum(['vibrate', 'sound', 'shock'])).max(2).optional(),
 });
 /** POST /api/v1/devices/:id/keys */
 export const DeviceKeyInputSchema = z.strictObject({

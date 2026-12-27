@@ -6,11 +6,12 @@ import android.content.Intent
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.glance.GlanceId
@@ -18,10 +19,13 @@ import androidx.glance.GlanceModifier
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.action.Action
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
@@ -40,13 +44,17 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
 import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider as GlanceColor
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -61,6 +69,7 @@ import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /** The widget goes with the system, as the launcher around it does. The same colours as apps/web/src/styles.css. */
@@ -70,22 +79,34 @@ private val InkColor = ColorProvider(day = Color(0xFF421D37), night = Color(0xFF
 private val MutedColor = ColorProvider(day = Color(0xFF6A535C), night = Color(0xFFA99799))
 private val AccentColor = ColorProvider(day = Color(0xFFA84423), night = Color(0xFFE0805C))
 
+private val WIDE = 270.dp
+private val TALL = 136.dp
+
+/** From this length on, there is time to stop it. */
+private const val LONG_MS = 3_000
+
+private fun MutablePreferences.putShot(shot: WidgetShot?) {
+    if (shot != null) this[WidgetStateKeys.SHOT] = shot.toJson().toString() else remove(WidgetStateKeys.SHOT)
+}
+
 object WidgetStateKeys {
     val CONFIGURED = booleanPreferencesKey("configured")
     val DEVICE_NAME = stringPreferencesKey("device_name")
     val STATUS_LINE = stringPreferencesKey("status_line")
-    val UPDATED_AT = longPreferencesKey("updated_at")
     val FEEDBACK_KIND = stringPreferencesKey("feedback_kind")
     val FEEDBACK_TEXT = stringPreferencesKey("feedback_text")
-    val SHOT_MODE = stringPreferencesKey("shot_mode")
-    val SHOT_INTENSITY = intPreferencesKey("shot_intensity")
-    val SHOT_DURATION_MS = intPreferencesKey("shot_duration_ms")
-    val BUSY_STOP = booleanPreferencesKey("busy_stop")
-    val BUSY_SEND = booleanPreferencesKey("busy_send")
+    val SHOT = stringPreferencesKey("shot")
+    val WAITING = booleanPreferencesKey("waiting")
+    val RUNNING_UNTIL = longPreferencesKey("running_until")
 }
 
 class DeviceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
+
+    /** Narrow or wide, and with or without room for the modes. */
+    override val sizeMode = SizeMode.Responsive(
+        setOf(DpSize(180.dp, 90.dp), DpSize(WIDE, 90.dp), DpSize(180.dp, TALL), DpSize(WIDE, TALL)),
+    )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val manager = GlanceAppWidgetManager(context)
@@ -111,11 +132,7 @@ class DeviceWidget : GlanceAppWidget() {
             entry: WidgetKeyEntry?,
         ): WidgetDisplayState {
             val configured = entry != null || (prefs[WidgetStateKeys.CONFIGURED] ?: false)
-            val shot = WidgetShot.validated(
-                mode = prefs[WidgetStateKeys.SHOT_MODE] ?: entry?.shot?.mode,
-                intensity = prefs[WidgetStateKeys.SHOT_INTENSITY] ?: entry?.shot?.intensity,
-                durationMs = prefs[WidgetStateKeys.SHOT_DURATION_MS] ?: entry?.shot?.durationMs,
-            )
+            val shot = prefs[WidgetStateKeys.SHOT]?.let { WidgetShot.fromJson(JSONObject(it)) } ?: entry?.shot
             val feedbackKind = runCatching {
                 prefs[WidgetStateKeys.FEEDBACK_KIND]?.let { WidgetFeedbackKind.valueOf(it) }
             }.getOrNull() ?: WidgetFeedbackKind.NONE
@@ -131,12 +148,12 @@ class DeviceWidget : GlanceAppWidget() {
                     } else {
                         context.getString(R.string.state_idle)
                     },
-                updatedAtMillis = prefs[WidgetStateKeys.UPDATED_AT],
                 shot = shot,
                 feedbackKind = feedbackKind,
                 feedbackText = prefs[WidgetStateKeys.FEEDBACK_TEXT],
-                busyStop = prefs[WidgetStateKeys.BUSY_STOP] ?: false,
-                busySend = prefs[WidgetStateKeys.BUSY_SEND] ?: false,
+                waiting = prefs[WidgetStateKeys.WAITING] ?: false,
+                running = feedbackKind == WidgetFeedbackKind.STOP_UNCONFIRMED ||
+                    (prefs[WidgetStateKeys.RUNNING_UNTIL] ?: 0) > System.currentTimeMillis(),
             )
         }
 
@@ -151,15 +168,7 @@ class DeviceWidget : GlanceAppWidget() {
                     this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
                     remove(WidgetStateKeys.FEEDBACK_KIND)
                     remove(WidgetStateKeys.FEEDBACK_TEXT)
-                    if (entry.shot != null) {
-                        this[WidgetStateKeys.SHOT_MODE] = entry.shot.mode
-                        this[WidgetStateKeys.SHOT_INTENSITY] = entry.shot.intensity
-                        this[WidgetStateKeys.SHOT_DURATION_MS] = entry.shot.durationMs
-                    } else {
-                        remove(WidgetStateKeys.SHOT_MODE)
-                        remove(WidgetStateKeys.SHOT_INTENSITY)
-                        remove(WidgetStateKeys.SHOT_DURATION_MS)
-                    }
+                    putShot(entry.shot)
                 }
             }
             DeviceWidget().update(context, glanceId)
@@ -170,10 +179,9 @@ class DeviceWidget : GlanceAppWidget() {
             glanceId: GlanceId,
             entry: WidgetKeyEntry,
             api: DeviceApiClient = DeviceApiClient.create(),
-            nowMillis: Long = System.currentTimeMillis(),
         ) {
             val result = api.fetchState(entry)
-            applyStateResult(context, glanceId, entry, result, nowMillis)
+            applyStateResult(context, glanceId, entry, result)
         }
 
         suspend fun applyStateResult(
@@ -181,7 +189,6 @@ class DeviceWidget : GlanceAppWidget() {
             glanceId: GlanceId,
             entry: WidgetKeyEntry,
             result: ApiResult<DeviceStateSnapshot>,
-            nowMillis: Long = System.currentTimeMillis(),
         ) {
             val statusLine = when (result) {
                 is ApiResult.Ok -> formatStatusLine(context, result.value)
@@ -196,19 +203,12 @@ class DeviceWidget : GlanceAppWidget() {
                     this[WidgetStateKeys.CONFIGURED] = true
                     this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
                     this[WidgetStateKeys.STATUS_LINE] = statusLine
-                    this[WidgetStateKeys.UPDATED_AT] = nowMillis
+                    // A shot of ours that still plays can still be stopped.
+                    if (result is ApiResult.Ok && result.value.mode == null) remove(WidgetStateKeys.RUNNING_UNTIL)
                     // What the last tap did is old news once there is a newer state.
                     remove(WidgetStateKeys.FEEDBACK_KIND)
                     remove(WidgetStateKeys.FEEDBACK_TEXT)
-                    if (entry.shot != null) {
-                        this[WidgetStateKeys.SHOT_MODE] = entry.shot.mode
-                        this[WidgetStateKeys.SHOT_INTENSITY] = entry.shot.intensity
-                        this[WidgetStateKeys.SHOT_DURATION_MS] = entry.shot.durationMs
-                    } else {
-                        remove(WidgetStateKeys.SHOT_MODE)
-                        remove(WidgetStateKeys.SHOT_INTENSITY)
-                        remove(WidgetStateKeys.SHOT_DURATION_MS)
-                    }
+                    putShot(entry.shot)
                 }
             }
             DeviceWidget().update(context, glanceId)
@@ -216,6 +216,7 @@ class DeviceWidget : GlanceAppWidget() {
 
         fun formatStatusLine(context: Context, state: DeviceStateSnapshot): String {
             if (state.stopUnconfirmed) return context.getString(R.string.state_unconfirmed)
+            if (state.busy) return context.getString(R.string.refused_busy)
             val level = maxOf(state.acknowledgedLevel, state.requestedLevel)
             return if (state.mode != null && level > 0) {
                 context.getString(R.string.state_running, level)
@@ -229,15 +230,13 @@ class DeviceWidget : GlanceAppWidget() {
 @Composable
 fun DeviceWidgetContent(display: WidgetDisplayState) {
     val context = LocalContext.current
-    val cardIntent = if (display.configured) {
-        Intent(context, LauncherActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        }
-    } else {
-        WidgetTapActivity.configureIntent(context, display.appWidgetId)
-    }
-    val cardAction = actionStartActivity(cardIntent)
-    fun tapAction(tap: WidgetTap) = actionStartActivity(WidgetTapActivity.intent(context, display.appWidgetId, tap))
+    val size = LocalSize.current
+    val shot = display.shot
+    val configure = actionStartActivity(WidgetTapActivity.configureIntent(context, display.appWidgetId))
+    val openApp = actionStartActivity(
+        Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+    )
+    fun on(tap: WidgetTap) = actionStartActivity(WidgetTapActivity.intent(context, display.appWidgetId, tap))
 
     Column(
         modifier = GlanceModifier
@@ -245,7 +244,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
             .background(PaperColor)
             .cornerRadius(18.dp)
             .padding(12.dp)
-            .clickable(cardAction),
+            .clickable(if (display.configured) openApp else configure),
     ) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
@@ -269,120 +268,98 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                 modifier = GlanceModifier.defaultWeight(),
             )
             if (display.configured) {
-                Box(
-                    modifier = GlanceModifier
-                        .background(PlateColor)
-                        .cornerRadius(12.dp)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clickable(tapAction(WidgetTap.REFRESH)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = WidgetFormatting.formatUpdatedAt(context, display.updatedAtMillis),
-                        style = TextStyle(
-                            color = MutedColor,
-                            fontSize = 11.sp,
-                        ),
-                        maxLines = 1,
-                    )
-                }
+                Text(
+                    text = display.feedbackText?.takeIf { it.isNotBlank() } ?: display.statusLine,
+                    style = TextStyle(
+                        color = when (display.feedbackKind) {
+                            WidgetFeedbackKind.STOP_UNCONFIRMED, WidgetFeedbackKind.REFUSED -> AccentColor
+                            WidgetFeedbackKind.STOPPED, WidgetFeedbackKind.SENT -> InkColor
+                            WidgetFeedbackKind.NONE -> MutedColor
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = if (display.feedbackKind != WidgetFeedbackKind.NONE) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    maxLines = 1,
+                    modifier = GlanceModifier.padding(start = 8.dp, top = 4.dp, bottom = 4.dp).clickable(on(WidgetTap.REFRESH)),
+                )
             }
         }
-
-        Spacer(modifier = GlanceModifier.height(4.dp))
-
-        val secondaryLine = display.feedbackText?.takeIf { it.isNotBlank() } ?: display.statusLine
-        val secondaryColor = when (display.feedbackKind) {
-            WidgetFeedbackKind.STOP_UNCONFIRMED, WidgetFeedbackKind.REFUSED -> AccentColor
-            WidgetFeedbackKind.STOPPED, WidgetFeedbackKind.SENT -> InkColor
-            WidgetFeedbackKind.NONE -> MutedColor
-        }
-        Text(
-            text = secondaryLine,
-            style = TextStyle(
-                color = secondaryColor,
-                fontSize = 13.sp,
-                fontWeight = if (display.feedbackKind != WidgetFeedbackKind.NONE) FontWeight.Bold else FontWeight.Normal,
-            ),
-            maxLines = 1,
-        )
-
         Spacer(modifier = GlanceModifier.defaultWeight())
 
-        if (display.configured) {
-            Row(
-                modifier = GlanceModifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val stopBg = if (display.feedbackKind == WidgetFeedbackKind.STOP_UNCONFIRMED) {
-                    AccentColor
-                } else {
-                    InkColor
-                }
-                val stopLabel = if (display.busyStop) {
-                    context.getString(R.string.button_stopping)
-                } else {
-                    context.getString(R.string.button_stop)
-                }
-                Box(
-                    modifier = GlanceModifier
-                        .defaultWeight()
-                        .height(42.dp)
-                        .background(stopBg)
-                        .cornerRadius(21.dp)
-                        .clickable(tapAction(WidgetTap.STOP)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = stopLabel,
-                        style = TextStyle(
-                            color = PaperColor,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        maxLines = 1,
+        if (shot == null || !display.configured) {
+            Pill(context.getString(R.string.state_unconfigured), InkColor, PaperColor, GlanceModifier.fillMaxWidth().height(44.dp).clickable(configure))
+            return@Column
+        }
+        val tint = if (shot.mode == "shock") AccentColor else InkColor
+        val switches = shot.modes.size > 1 && size.height >= TALL
+        if (switches) {
+            Row(modifier = GlanceModifier.fillMaxWidth()) {
+                shot.modes.forEachIndexed { i, mode ->
+                    if (i > 0) Spacer(modifier = GlanceModifier.width(6.dp))
+                    val chosen = mode == shot.mode
+                    Pill(
+                        WidgetFormatting.modeLabel(context, mode),
+                        if (chosen) tint else PlateColor,
+                        if (chosen) PaperColor else if (mode == "shock") AccentColor else MutedColor,
+                        GlanceModifier.defaultWeight().height(36.dp).clickable(on(WidgetTap.valueOf(mode.uppercase()))),
+                        small = size.width < WIDE,
                     )
                 }
-
-                val shot = display.shot
-                if (shot != null) {
-                    Spacer(modifier = GlanceModifier.width(8.dp))
-                    val sendBg = if (shot.mode == "shock") AccentColor else InkColor
-                    val sendLabel = if (display.busySend) {
-                        context.getString(R.string.button_sending)
-                    } else {
-                        WidgetFormatting.shotLabel(context, shot)
-                    }
-                    Box(
-                        modifier = GlanceModifier
-                            .defaultWeight()
-                            .height(42.dp)
-                            .background(sendBg)
-                            .cornerRadius(21.dp)
-                            .clickable(tapAction(WidgetTap.SEND)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = sendLabel,
-                            style = TextStyle(
-                                color = PaperColor,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            maxLines = 1,
-                        )
-                    }
-                }
             }
+            Spacer(modifier = GlanceModifier.defaultWeight())
+        }
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Step("−", R.string.button_less, on(WidgetTap.LESS))
+            Spacer(modifier = GlanceModifier.width(6.dp))
+            Pill(
+                when {
+                    display.waiting -> context.getString(if (display.running) R.string.button_stopping else R.string.button_waiting)
+                    display.running -> context.getString(R.string.button_stop)
+                    size.width < WIDE -> "${shot.intensity} %"
+                    switches -> WidgetFormatting.shotLabel(context, shot).removePrefix(WidgetFormatting.modeLabel(context, shot.mode)).trim()
+                    else -> WidgetFormatting.shotLabel(context, shot)
+                },
+                tint,
+                PaperColor,
+                GlanceModifier.defaultWeight().height(44.dp).clickable(on(if (display.running) WidgetTap.STOP else WidgetTap.SEND)),
+            )
+            Spacer(modifier = GlanceModifier.width(6.dp))
+            Step("+", R.string.button_more, on(WidgetTap.MORE))
         }
     }
 }
 
+@Composable
+private fun Pill(text: String, back: GlanceColor, ink: GlanceColor, modifier: GlanceModifier, small: Boolean = false) {
+    Box(modifier = modifier.background(back).cornerRadius(22.dp), contentAlignment = Alignment.Center) {
+        Text(text = text, style = TextStyle(color = ink, fontSize = if (small) 11.sp else 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
+    }
+}
+
+@Composable
+private fun Step(sign: String, label: Int, tap: Action) {
+    val description = LocalContext.current.getString(label)
+    Box(
+        modifier = GlanceModifier
+            .size(44.dp)
+            .background(PlateColor)
+            .cornerRadius(22.dp)
+            .clickable(tap)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = sign, style = TextStyle(color = InkColor, fontSize = 20.sp), maxLines = 1)
+    }
+}
+
 /** Says that a tap is on its way. A slow or failed redraw must neither hold the request back nor cancel it. */
-private suspend fun showBusy(context: Context, glanceId: GlanceId, key: Preferences.Key<Boolean>) {
+private suspend fun showWaiting(context: Context, glanceId: GlanceId) {
     runCatching {
         updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-            prefs.toMutablePreferences().apply { this[key] = true }
+            prefs.toMutablePreferences().apply { this[WidgetStateKeys.WAITING] = true }
         }
         DeviceWidget().update(context, glanceId)
     }.onFailure { Log.w("ConCurrent", "Widget redraw failed", it) }
@@ -393,9 +370,8 @@ suspend fun executeStop(
     glanceId: GlanceId,
     entry: WidgetKeyEntry,
     api: DeviceApiClient,
-    nowMillis: Long = System.currentTimeMillis(),
 ): ApiResult<DeviceStateSnapshot> = coroutineScope {
-    val busy = launch { showBusy(context, glanceId, WidgetStateKeys.BUSY_STOP) }
+    val busy = launch { showWaiting(context, glanceId) }
     val result = api.sendStop(entry)
     val confirmed = result is ApiResult.Ok && !result.value.stopUnconfirmed
     val statusLine = when (result) {
@@ -416,11 +392,11 @@ suspend fun executeStop(
     busy.join()
     updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
         prefs.toMutablePreferences().apply {
-            this[WidgetStateKeys.BUSY_STOP] = false
+            this[WidgetStateKeys.WAITING] = false
+            remove(WidgetStateKeys.RUNNING_UNTIL)
             this[WidgetStateKeys.CONFIGURED] = true
             this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
             this[WidgetStateKeys.STATUS_LINE] = statusLine
-            this[WidgetStateKeys.UPDATED_AT] = nowMillis
             this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
             this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
         }
@@ -435,10 +411,11 @@ suspend fun executeSend(
     entry: WidgetKeyEntry,
     shot: WidgetShot,
     api: DeviceApiClient,
-    nowMillis: Long = System.currentTimeMillis(),
 ): ApiResult<DeviceStateSnapshot> = coroutineScope {
-    val busy = launch { showBusy(context, glanceId, WidgetStateKeys.BUSY_SEND) }
+    val busy = launch { showWaiting(context, glanceId) }
     val result = api.sendShot(entry, shot)
+    val sent = result is ApiResult.Ok
+    val runsUntil = if (sent && shot.durationMs >= LONG_MS) System.currentTimeMillis() + shot.durationMs else null
     val (statusLine, feedbackKind, feedbackText) = when (result) {
         is ApiResult.Ok -> Triple(
             DeviceWidget.formatStatusLine(context, result.value),
@@ -464,16 +441,18 @@ suspend fun executeSend(
     busy.join()
     updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
         prefs.toMutablePreferences().apply {
-            this[WidgetStateKeys.BUSY_SEND] = false
+            this[WidgetStateKeys.WAITING] = false
+            if (runsUntil != null) this[WidgetStateKeys.RUNNING_UNTIL] = runsUntil else remove(WidgetStateKeys.RUNNING_UNTIL)
             this[WidgetStateKeys.CONFIGURED] = true
             this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
             this[WidgetStateKeys.STATUS_LINE] = statusLine
-            this[WidgetStateKeys.UPDATED_AT] = nowMillis
             this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
             this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
         }
     }
     DeviceWidget().update(context, glanceId)
+    // When it is over the widget says so.
+    if (sent) WidgetRefreshWorker.runAfter(context, shot.durationMs + 500L)
     result
 }
 
@@ -496,6 +475,7 @@ class WidgetRefreshWorker(
     }
 
     companion object {
+        private const val AFTER_SEND = "concurrent_widget_after_send"
         private const val WORK_NAME = "concurrent_widget_periodic_refresh"
 
         fun schedule(context: Context) {
@@ -512,6 +492,16 @@ class WidgetRefreshWorker(
         fun runNow(context: Context) {
             runCatching {
                 WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<WidgetRefreshWorker>().build())
+            }
+        }
+
+        fun runAfter(context: Context, ms: Long) {
+            runCatching {
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    AFTER_SEND,
+                    ExistingWorkPolicy.REPLACE,
+                    OneTimeWorkRequestBuilder<WidgetRefreshWorker>().setInitialDelay(ms, TimeUnit.MILLISECONDS).build(),
+                )
             }
         }
 

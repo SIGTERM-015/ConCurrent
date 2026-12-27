@@ -86,7 +86,7 @@ class WidgetInstrumentedTest {
     }
 
     @Test
-    fun configuresFromTheLauncherAndPressesPararAndShotInARealWidgetHost() {
+    fun configuresFromTheLauncherAndSendsInARealWidgetHost() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val host = AppWidgetHost(context, 4242)
         val appWidgetId = host.allocateAppWidgetId()
@@ -113,16 +113,10 @@ class WidgetInstrumentedTest {
             // 1) Initial refresh after return intent
             server.enqueue(
                 MockResponse().setResponseCode(200).setBody(
-                    """{"type":"state","simulated":true,"mode":"vibrate","requestedLevel":20,"acknowledgedLevel":20,"lastAckAt":1000,"stopUnconfirmed":false}""",
+                    """{"type":"state","simulated":true,"mode":null,"requestedLevel":0,"acknowledgedLevel":0,"lastAckAt":1000,"stopUnconfirmed":false}""",
                 ),
             )
-            // 2) Parar button tap
-            server.enqueue(
-                MockResponse().setResponseCode(200).setBody(
-                    """{"type":"state","simulated":true,"mode":null,"requestedLevel":0,"acknowledgedLevel":0,"lastAckAt":2000,"stopUnconfirmed":false}""",
-                ),
-            )
-            // 3) Shot button tap
+            // 2) Shot button tap
             server.enqueue(
                 MockResponse().setResponseCode(200).setBody(
                     """{"type":"state","simulated":true,"mode":"shock","requestedLevel":30,"acknowledgedLevel":30,"lastAckAt":3000,"stopUnconfirmed":false}""",
@@ -146,24 +140,18 @@ class WidgetInstrumentedTest {
 
             val saved = store.getForWidget(appWidgetId)
             assertNotNull(saved)
-            assertEquals(WidgetShot("shock", 30, 1000), saved!!.shot)
+            assertEquals(WidgetShot("shock", 30, 1000, 100, listOf("vibrate", "sound", "shock")), saved!!.shot)
 
             // The browser is gone and the launcher is back in front, with nobody closing anything.
-            val stopBtn = uiDevice.wait(Until.findObject(By.text("Parar")), 10_000)
-            assertNotNull("Widget should display Parar button", stopBtn)
+            val more = uiDevice.wait(Until.findObject(By.text("+")), 10_000)
+            assertNotNull("Widget should let the level be raised", more)
             assertEquals(Activity.RESULT_OK, WidgetTestHostActivity.result)
             assertNotNull(uiDevice.findObject(By.text("Collar azul")))
             saveScreenshot("widget")
+            more!!.click()
 
-            stopBtn!!.click()
-            val stopReq = server.takeRequest(10, TimeUnit.SECONDS)
-            assertNotNull("Tapping Parar must send POST /stop", stopReq)
-            assertEquals("POST", stopReq!!.method)
-            assertEquals("/api/v1/devices/dev-emu/stop", stopReq.path)
-            assertEquals("Bearer $secret", stopReq.getHeader("Authorization"))
-
-            val shotBtn = uiDevice.wait(Until.findObject(By.text("Electro 30 % · 1 s")), 10_000)
-            assertNotNull("Widget should display configured shot button", shotBtn)
+            val shotBtn = uiDevice.wait(Until.findObject(By.textContains("35 %")), 10_000)
+            assertNotNull("The button should show the new level", shotBtn)
             shotBtn!!.click()
 
             val shotReq = server.takeRequest(10, TimeUnit.SECONDS)
@@ -173,7 +161,7 @@ class WidgetInstrumentedTest {
             assertEquals("Bearer $secret", shotReq.getHeader("Authorization"))
             val body = JSONObject(shotReq.body.readUtf8())
             assertEquals("shock", body.getString("mode"))
-            assertEquals(30, body.getInt("intensity"))
+            assertEquals(35, body.getInt("intensity"))
             assertEquals(1000, body.getInt("durationMs"))
 
             uiDevice.wait(Until.hasObject(By.text("Enviado")), 5_000)

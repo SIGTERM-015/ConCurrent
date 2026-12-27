@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { DESKTOP, w, open, shot, linked, until, holds, holding } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, holds, holding, fingers, centre } from './harness.mjs';
 
 const policy = { view: true, vibrate: true, sound: false, shock: false, maxIntensity: 25, maxDuration: null, cooldown: 0, games: false, webhooks: false };
 /** Ada's own device, and one of Leo's with a cap of 25 and only vibration. */
@@ -97,9 +97,35 @@ it('says which device did not confirm its stop', async () => {
   await page.getByRole('button', { name: 'Listo' }).click();
   await until(() => [...w.sockets].some((s) => s.device === band.id));
   for (const s of w.sockets)
-    if (s.device === band.id) s.ws.send(JSON.stringify({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: true }));
+    if (s.device === band.id) s.ws.send(JSON.stringify({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: true, busy: false }));
   await page.getByText('No he podido confirmar la parada de Banda.').waitFor();
   await page.getByRole('button', { name: 'Parar otra vez' }).tap();
   await until(() => w.hits('POST', new RegExp(`devices/${band.id}/stop`)).length === 1);
   await page.getByText('Parado.').waitFor();
+});
+
+it('says that someone else is using it, and lets only the owner take over', async () => {
+  const { space, device } = w.seed();
+  for (const [id, name] of [['vera', 'Vera'], ['leo', 'Leo']]) w.members.push({ spaceId: space.id, userId: id, name, grants: { [device.id]: policy } });
+  const [ada, vera, leo] = [await open(), await open(PHONE, { user: 'vera' }), await open(PHONE, { user: 'leo' })];
+  for (const page of [ada, vera, leo]) await linked(page);
+  const { touch } = await holding(vera);
+  for (const page of [ada, leo]) await page.locator('.link', { hasText: 'Ocupado' }).waitFor();
+  await leo.locator('.caption', { hasText: 'Espera a que termine.' }).waitFor();
+  expect(await vera.locator('.link').innerText()).toContain('Conectado');
+  expect(await leo.locator('.touch').getAttribute('aria-disabled')).toBe('true');
+  await shot(leo, 'ocupado-phone');
+  // A touch of the other guest sends nothing.
+  const before = w.messages.filter((m) => m.type === 'hold' && m.level !== 20).length;
+  const theirs = await fingers(leo);
+  await theirs.down(1, await centre(leo.locator('.touch')));
+  await leo.waitForTimeout(300);
+  await theirs.up(1);
+  expect(w.messages.filter((m) => m.type === 'hold' && m.level !== 20)).toHaveLength(before);
+  const own = await fingers(ada);
+  await own.down(1, await centre(ada.locator('.touch')));
+  await vera.locator('.link', { hasText: 'Ocupado' }).waitFor();
+  await own.up(1);
+  await touch.up(1);
+  for (const page of [ada, vera, leo]) await linked(page);
 });

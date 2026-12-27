@@ -32,7 +32,8 @@ function linkLabel(state: ControlState, online: boolean | null) {
   if (state.link === 'lost') return 'Sin conexión';
   if (state.link === 'connecting') return 'Conectando';
   if (state.simulated) return 'Simulador';
-  return online === false ? 'Aparato apagado' : 'Conectado';
+  if (online === false) return 'Aparato apagado';
+  return state.busy ? 'Ocupado' : 'Conectado';
 }
 
 function statusLine(state: ControlState, device: Device) {
@@ -40,6 +41,7 @@ function statusLine(state: ControlState, device: Device) {
     return state.ackAt === null ? 'Todavía no he podido enlazar' : 'Último nivel confirmado';
   if (state.link === 'connecting') return 'Conectando…';
   if (state.holding) return state.atCap ? 'En contacto · Tope' : state.level === 0 ? 'Pausa' : 'En contacto';
+  if (state.busy) return `En uso · ${state.acknowledged} %`;
   if (state.acknowledged > 0) return `En marcha ahora · ${state.acknowledged} %`;
   if (device.grant.paused) return 'En pausa';
   if (state.mode === null) return device.grant.shock ? 'Elige un modo' : 'Solo mirar';
@@ -59,6 +61,7 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
         : how.touch === 'ritmo' ? 'Toca otra vez para parar.' : how.touch === 'toque' || how.touch === 'azar' ? '' : how.touch === 'anillos' ? 'Hacia fuera sube. Suelta para parar.' : 'Hacia arriba sube, hacia abajo baja. Suelta para parar.',
     ];
   if (device.grant.paused) return ['En pausa', `${device.ownerName ?? 'Quien te invitó'} lo ha pausado. Podrás seguir cuando lo reanude.`];
+  if (state.busy) return ['Ocupado', device.owner ? 'Lo está usando otra persona. Si tocas, tomas tú el control.' : 'Lo está usando otra persona. Espera a que termine.'];
   if (state.notice) return ['No se envía nada', state.notice];
   if (state.mode === null)
     return device.grant.shock
@@ -172,7 +175,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
             )}
           </h1>
           <p class="link">
-            <i class={'dot ' + (frozen || online === false ? 'bad' : state.link === 'up' && !state.simulated ? 'good' : '')} />
+            <i class={'dot ' + (frozen || online === false ? 'bad' : state.busy ? 'busy' : state.link === 'up' && !state.simulated ? 'good' : '')} />
             {linkLabel(state, online)}
             {state.link === 'up' && state.ackAt !== null && !secret && (
               <small>
@@ -437,7 +440,7 @@ function Print({ session, state, how, tune, table }: { session: ControlSession; 
         class="touch"
         aria-label={`Huella. ${touchLabel[how.touch]}${state.simulated ? ', con el simulador' : ''}. Con teclado, usa espacio y las flechas arriba y abajo.`}
         aria-pressed={state.holding}
-        aria-disabled={state.link !== 'up' || state.mode === null || device.grant.paused}
+        aria-disabled={!state.holding && !session.ready()}
         onPointerDown={(e) => {
           place(e);
           e.preventDefault();

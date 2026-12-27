@@ -51,11 +51,11 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 
 Per-device keys (`ck_...`) are managed by signed-in members with access to the device (never guests):
 
-- `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000 } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
+- `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000, otherModes? } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
 - `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
 - `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
 
-A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop`, and (only when created with a `shot`) `POST /devices/{deviceId}/commands` matching that exact shot (same mode, intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
+A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop`, and (only when created with a `shot`) `POST /devices/{deviceId}/commands` inside that shot (its `mode` or one of its `otherModes`, intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
 
 `POST /devices/{deviceId}/commands` accepts `{ mode: "vibrate" | "sound" | "shock", intensity: 0..100, durationMs }` and returns a `StateFrame`. The space owner is not clamped by a grant (only by device/provider limits). Members and guests are checked and clamped against their grant. Command durations are in milliseconds; grant `maxDuration` and `cooldown` are in seconds; weekly schedule days are UTC (`0` = Sunday, end time exclusive, windows may cross midnight).
 
@@ -86,7 +86,7 @@ Client messages (`LiveMessage`):
 
 Holds end on release, after 1500 ms without a heartbeat, on loss of access, or when the grant's `maxDuration` is reached. A hold interrupted by the server requires `release` before the next `hold` on that socket. The server closes the socket with `4401` when the token expires and `4403` when access is revoked.
 
-Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt` (epoch ms or `null`), and `stopUnconfirmed`.
+Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt` (epoch ms or `null`), `stopUnconfirmed` and `busy`, which is true while someone else is using the device. The owner may still take over; anyone else is refused with `busy`.
 
 ## Verification
 

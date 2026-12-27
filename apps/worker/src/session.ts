@@ -50,7 +50,7 @@ type Output = {
 };
 /** A start waiting for its permission check. Removing it from `starting` cancels it. */
 type Start = { client: Client; mode: DriverCommand['mode']; intensity: number; durationMs: number };
-type Saved = { output: Output | null; shown: Omit<StateFrame, 'type' | 'simulated'>; lastCommandAt: number | null; simulated: boolean };
+type Saved = { output: Output | null; shown: Omit<StateFrame, 'type' | 'simulated' | 'busy'>; lastCommandAt: number | null; simulated: boolean };
 type Failure = { error: string; detail?: string };
 export type Reply = { ok: true; state: StateFrame } | ({ ok: false } & Failure);
 
@@ -131,13 +131,13 @@ export class DeviceSession extends DurableObject<Env> {
     } catch {
       /* Keep the last known answer. */
     }
-    return { ok: true, state: this.frame() };
+    return { ok: true, state: this.frame(client) };
   }
 
   async command(client: Client, command: Command): Promise<Reply> {
     if (command.mode === 'stop') return this.stopAll(client);
     const failure = await this.start({ client, ...command });
-    return failure ? { ok: false, ...failure } : { ok: true, state: this.frame() };
+    return failure ? { ok: false, ...failure } : { ok: true, state: this.frame(client) };
   }
 
   /** Stops everyone. A linked device is told to stop even when nothing seems to be running. */
@@ -163,7 +163,7 @@ export class DeviceSession extends DurableObject<Env> {
     await this.log(client, permission?.spaceId ?? '', { mode: 'stop' }, stopped.ok ? 'stopped' : 'stop_failed');
     await this.broadcast(client.device);
     return stopped.ok
-      ? { ok: true, state: this.frame() }
+      ? { ok: true, state: this.frame(client) }
       : { ok: false, error: 'stop_failed', detail: stopped.error };
   }
 
@@ -477,7 +477,7 @@ export class DeviceSession extends DurableObject<Env> {
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1]);
     pair[1].serializeAttachment({ ...client, socket: crypto.randomUUID(), pressing: false, mustLift: false } satisfies Attachment);
-    this.push(pair[1], this.frame());
+    this.push(pair[1], this.frame(client));
     this.ctx.waitUntil(this.warm(client.device));
     const protocol = req.headers.get('Sec-WebSocket-Protocol');
     return new Response(null, {
@@ -512,21 +512,21 @@ export class DeviceSession extends DurableObject<Env> {
       out.heartbeatAt = Date.now();
       if (level === 0) {
         const resting = this.rest(out);
-        this.push(ws, this.frame());
+        this.push(ws, this.frame(client));
         return resting;
       }
       out.intensity = level;
       out.mode = mode;
       // A pulse that is being checked or sent plans the next one itself.
       if (out.nextAt !== Infinity) this.plan(out, out.nextAt);
-      return this.push(ws, this.frame());
+      return this.push(ws, this.frame(client));
     }
     // The first message of a hold is still being checked. The newest level wins.
     const waiting = [...this.starting].find((s) => s.client.socket === client.socket);
     if (waiting) {
       waiting.intensity = level;
       waiting.mode = mode;
-      return this.push(ws, this.frame());
+      return this.push(ws, this.frame(client));
     }
     if (client.actor.expires <= Date.now()) return this.close(ws, TOKEN_EXPIRED, 'Token expired');
     const person: Client = { device: client.device, actor: client.actor, socket: client.socket };
@@ -549,10 +549,11 @@ export class DeviceSession extends DurableObject<Env> {
 
   /** The finger left the screen. This needs no permission check and waits for nothing. */
   private async lift(ws: WebSocket) {
-    const { socket, device } = this.attachment(ws);
+    const client = this.attachment(ws);
+    const { socket, device } = client;
     for (const start of this.starting) if (start.client.socket === socket) this.starting.delete(start);
     const out = this.output;
-    if (out?.client.socket !== socket) return this.push(ws, this.frame());
+    if (out?.client.socket !== socket) return this.push(ws, this.frame(client));
     this.take();
     await this.end(out);
     await this.broadcast(device);
@@ -598,8 +599,10 @@ export class DeviceSession extends DurableObject<Env> {
     const ws = this.socketOf(socket);
     if (ws) this.mark(ws, change);
   }
-  private frame(): StateFrame {
-    return { type: 'state', simulated: this.simulated, ...this.shown };
+  /** The state as `client` sees it. */
+  private frame(client: Client): StateFrame {
+    const busy = this.output !== null && who(this.output.client) !== who(client);
+    return { type: 'state', simulated: this.simulated, ...this.shown, busy };
   }
   private push(ws: WebSocket, frame: LiveFrame) {
     try {
@@ -625,14 +628,15 @@ export class DeviceSession extends DurableObject<Env> {
     }
     await Promise.all(
       sockets.map(async (ws) => {
-        const { actor } = this.attachment(ws);
+        const client = this.attachment(ws);
+        const { actor } = client;
         if (actor.expires <= Date.now()) return this.close(ws, TOKEN_EXPIRED, 'Token expired');
         try {
           if (!canView(await access(this.env.DB, actor, device))) return this.close(ws, ACCESS_ENDED, 'Access ended');
         } catch {
           return this.close(ws, 1011, 'State unavailable');
         }
-        this.push(ws, this.frame());
+        this.push(ws, this.frame(client));
       }),
     );
   }

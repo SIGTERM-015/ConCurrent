@@ -61,7 +61,7 @@ class WidgetTapTest {
 
     private fun configure() {
         val origin = server.url("/").toString().trimEnd('/')
-        store.saveForWidget(7, origin, "dev-1", "Collar", "ck_" + "a".repeat(43), WidgetShot("vibrate", 20, 1000))
+        store.saveForWidget(7, origin, "dev-1", "Collar", "ck_" + "a".repeat(43), WidgetShot("vibrate", 20, 1000, maxIntensity = 30, modes = listOf("vibrate", "shock")))
         server.enqueue(MockResponse().setBody("""{"mode":null,"requestedLevel":0,"acknowledgedLevel":0}"""))
     }
 
@@ -80,6 +80,40 @@ class WidgetTapTest {
             assertEquals(line, server.takeRequest(5, TimeUnit.SECONDS)?.requestLine)
         }
         assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+    }
+
+    @Test
+    fun theLevelAndTheModeChangeWithoutSending() {
+        configure()
+        fun after(vararg taps: WidgetTap): Pair<String, Int> {
+            taps.forEach { tap(it).create() }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(300)
+            return store.getForWidget(7)!!.shot!!.let { it.mode to it.intensity }
+        }
+        assertEquals("vibrate" to 25, after(WidgetTap.MORE))
+        assertEquals("vibrate" to 30, after(WidgetTap.MORE, WidgetTap.MORE))
+        // No mode inherits the level of another.
+        assertEquals("shock" to 20, after(WidgetTap.SHOCK))
+        assertEquals("shock" to 15, after(WidgetTap.LESS))
+        // Not one of this widget.
+        assertEquals("shock" to 15, after(WidgetTap.SOUND))
+        assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+        server.enqueue(MockResponse().setBody("{}"))
+        tap(WidgetTap.SEND).create()
+        assertEquals(
+            "{\"mode\":\"shock\",\"intensity\":15,\"durationMs\":1000}",
+            server.takeRequest(5, TimeUnit.SECONDS)?.body?.readUtf8(),
+        )
+    }
+
+    @Test
+    fun theLevelMovesInFivesInsideItsLimits() {
+        val shot = WidgetShot("vibrate", 12, 1000, maxIntensity = 18)
+        assertEquals(listOf(15, 10), listOf(5, -5).map { shot.stepped(it).intensity })
+        assertEquals(18, shot.copy(intensity = 15).stepped(5).intensity)
+        assertEquals(1, shot.copy(intensity = 5).stepped(-5).intensity)
+        assertEquals(5, shot.copy(intensity = 1).stepped(5).intensity)
     }
 
     @Test

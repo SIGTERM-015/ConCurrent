@@ -16,11 +16,33 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** What the button of a widget sends now, and how far it can be changed on the widget itself. */
 data class WidgetShot(
     val mode: String,
     val intensity: Int,
     val durationMs: Int,
+    val maxIntensity: Int = intensity,
+    val modes: List<String> = listOf(mode),
+    /** The level every mode begins at. */
+    val start: Int = intensity,
 ) {
+    fun stepped(by: Int): WidgetShot {
+        // From 12, more is 15 and less is 10.
+        val next = if (by > 0) (intensity / by + 1) * by else -(((intensity - 1) / -by) * by)
+        return copy(intensity = next.coerceIn(1, maxIntensity))
+    }
+
+    /** No mode inherits the level chosen for another. */
+    fun withMode(next: String): WidgetShot = if (next == mode || next !in modes) this else copy(mode = next, intensity = start)
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("mode", mode)
+        .put("intensity", intensity)
+        .put("durationMs", durationMs)
+        .put("maxIntensity", maxIntensity)
+        .put("modes", modes.joinToString(","))
+        .put("start", start)
+
     fun formatLabel(modeLabel: String): String {
         val durationText = if (durationMs % 1000 == 0) {
             "${durationMs / 1000} s"
@@ -34,12 +56,33 @@ data class WidgetShot(
     companion object {
         val VALID_MODES = setOf("vibrate", "sound", "shock")
 
-        fun validated(mode: String?, intensity: Int?, durationMs: Int?): WidgetShot? {
+        /** Widgets saved before the level could be changed have only the first three. */
+        fun fromJson(json: JSONObject): WidgetShot? = validated(
+            mode = json.optString("mode"),
+            intensity = json.optInt("intensity", -1),
+            durationMs = json.optInt("durationMs", -1),
+            maxIntensity = if (json.has("maxIntensity")) json.optInt("maxIntensity", -1) else null,
+            modes = json.optString("modes").ifEmpty { null },
+            start = if (json.has("start")) json.optInt("start", -1) else null,
+        )
+
+        fun validated(
+            mode: String?,
+            intensity: Int?,
+            durationMs: Int?,
+            maxIntensity: Int? = null,
+            modes: String? = null,
+            start: Int? = null,
+        ): WidgetShot? {
             if (mode == null || mode !in VALID_MODES) return null
             val level = intensity ?: return null
             val duration = durationMs ?: return null
             if (level !in 1..100 || duration !in 300..15_000) return null
-            return WidgetShot(mode = mode, intensity = level, durationMs = duration)
+            val max = maxIntensity ?: level
+            val all = modes?.split(",") ?: listOf(mode)
+            val first = start ?: level
+            if (max !in level..100 || first !in 1..max || mode !in all || !VALID_MODES.containsAll(all)) return null
+            return WidgetShot(mode, level, duration, max, all, first)
         }
     }
 }
@@ -194,6 +237,19 @@ class WidgetKeyStore(
     @Synchronized
     fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = readMapLocked()[appWidgetId]
 
+    /** Changes what the button sends. Two quick taps both count. */
+    @Synchronized
+    fun changeShot(appWidgetId: Int, change: (WidgetShot) -> WidgetShot): WidgetKeyEntry? {
+        val map = readMapLocked().toMutableMap()
+        val entry = map[appWidgetId] ?: return null
+        val changed = entry.copy(shot = entry.shot?.let(change))
+        if (changed != entry) {
+            map[appWidgetId] = changed
+            writeMapLocked(map)
+        }
+        return changed
+    }
+
     @Synchronized
     fun listEntries(): List<WidgetKeyEntry> = readMapLocked().values.toList()
 
@@ -226,13 +282,7 @@ class WidgetKeyStore(
                     val widgetId = key.toIntOrNull() ?: continue
                     val obj = root.getJSONObject(key)
                     val shotObj = obj.optJSONObject("shot")
-                    val shot = shotObj?.let {
-                        WidgetShot.validated(
-                            mode = it.optString("mode"),
-                            intensity = it.optInt("intensity", -1),
-                            durationMs = it.optInt("durationMs", -1),
-                        )
-                    }
+                    val shot = shotObj?.let(WidgetShot::fromJson)
                     put(
                         widgetId,
                         WidgetKeyEntry(
@@ -259,15 +309,7 @@ class WidgetKeyStore(
                 .put("deviceId", entry.deviceId)
                 .put("deviceName", entry.deviceName)
                 .put("secret", entry.secret)
-            entry.shot?.let { s ->
-                obj.put(
-                    "shot",
-                    JSONObject()
-                        .put("mode", s.mode)
-                        .put("intensity", s.intensity)
-                        .put("durationMs", s.durationMs),
-                )
-            }
+            entry.shot?.let { obj.put("shot", it.toJson()) }
             root.put(widgetId.toString(), obj)
         }
         val encrypted = cipher.encrypt(root.toString().toByteArray(StandardCharsets.UTF_8))
