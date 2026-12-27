@@ -1,0 +1,52 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import { CHANNEL } from '../../site.mjs';
+import SiteTitle from './SiteTitle.astro';
+import Sky from './Sky.astro';
+import VersionSelect from './VersionSelect.astro';
+---
+
+{CHANNEL === 'nightly' && <Sky />}
+<div class="bar">
+	<SiteTitle />
+	<VersionSelect />
+	<div class="search print:hidden"><Search /></div>
+	<div class="end sl-hidden md:sl-flex print:hidden">
+		<SocialIcons />
+		<ThemeSelect />
+	</div>
+</div>
+
+<style>
+	.bar {
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		height: 100%;
+	}
+	.search {
+		display: flex;
+		flex: 1;
+		justify-content: flex-end;
+	}
+	.end {
+		align-items: center;
+		gap: 1rem;
+	}
+	@media (min-width: 50rem) {
+		.bar {
+			gap: 1rem;
+		}
+		.search {
+			justify-content: center;
+		}
+	}
+	.end :global(a) {
+		color: var(--cc-text);
+	}
+	:global(header.header:has(.sky)) {
+		border-color: transparent;
+	}
+</style>

@@ -1,5 +1,7 @@
 import { defineRouteMiddleware, type StarlightRouteData } from '@astrojs/starlight/route-data';
 import { getCollection } from 'astro:content';
+import { CHANNEL, STABLE } from '../site.mjs';
+import { markdownUrl } from './lib/markdown';
 import { STATUS } from './lib/status';
 
 type Entry = StarlightRouteData['sidebar'][number];
@@ -27,5 +29,9 @@ export const onRequest = defineRouteMiddleware((context) => {
 	// A Pages error document can be served at any missing URL.
 	if (route.entry.id === '404') {
 		route.head = route.head.filter(({ attrs }) => attrs?.rel !== 'canonical' && attrs?.property !== 'og:url');
+		return;
 	}
+	route.head.push({ tag: 'link', attrs: { rel: 'alternate', type: 'text/markdown', href: markdownUrl(route.entry.id) } });
+	// Whoever searches wants the version most people have.
+	if (CHANNEL === 'nightly' && STABLE) route.head.push({ tag: 'meta', attrs: { name: 'robots', content: 'noindex' } });
 });

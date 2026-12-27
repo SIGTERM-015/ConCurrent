@@ -9,16 +9,14 @@ const { size = 28, class: className } = Astro.props;
 
 <svg class:list={['cc-mark', className]} viewBox="0 0 36 36" width={size} height={size} aria-hidden="true">
 	<g fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-		<path class="ring" d="M5 25V15.5a13 13 0 0 1 26 0V28M9.6 32.5V15.5a8.4 8.4 0 0 1 16.8 0V33.5"></path>
-		<path class="pulse" d="M20.2 13L15.2 20.5H20.8L16.2 29"></path>
+		<path d="M5 25V15.5a13 13 0 0 1 26 0V28M9.6 32.5V15.5a8.4 8.4 0 0 1 16.8 0V33.5"></path>
+		<path d="M20.2 13L15.2 20.5H20.8L16.2 29"></path>
 	</g>
 </svg>
 
 <style>
-	.ring {
+	.cc-mark {
+		flex: none;
 		stroke: var(--cc-text-strong);
-	}
-	.pulse {
-		stroke: var(--cc-accent);
 	}
 </style>

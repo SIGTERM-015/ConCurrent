@@ -4,11 +4,19 @@ html {
 	accent-color: var(--cc-accent);
 	scrollbar-color: var(--cc-hairline) transparent;
 }
-body {
-	font-feature-settings: 'ss01', 'cv11';
+/* The grain of the paper. */
+body::before {
+	content: '';
+	position: fixed;
+	inset: 0;
+	z-index: 50;
+	pointer-events: none;
+	opacity: var(--cc-grain);
+	background: url(../assets/art/grain.png);
+	mix-blend-mode: var(--cc-grain-blend);
 }
 ::selection {
-	background: var(--cc-selection);
+	background: color-mix(in srgb, var(--cc-accent) 32%, transparent);
 	color: var(--cc-text-strong);
 }
 :focus-visible {
@@ -19,8 +27,7 @@ body {
 
 header.header {
 	border-bottom: 1px solid var(--cc-hairline);
-	backdrop-filter: saturate(140%) blur(10px);
-	background: color-mix(in srgb, var(--cc-bg) 86%, transparent);
+	background: var(--cc-bg);
 }
 
 /* Reading column. */
@@ -30,9 +37,8 @@ header.header {
 }
 .sl-markdown-content :is(h2, h3) {
 	font-family: var(--cc-font-display);
-	font-weight: 520;
-	letter-spacing: -0.015em;
-	font-variation-settings: 'opsz' 48;
+	font-weight: 400;
+	letter-spacing: -0.03em;
 	color: var(--cc-text-strong);
 	text-wrap: balance;
 }
@@ -91,13 +97,13 @@ header.header {
 .sl-markdown-content td code {
 	white-space: nowrap;
 }
-.sl-markdown-content img[src*='/images/'] {
+.sl-markdown-content img:not([src$='.svg']) {
 	max-width: min(100%, 20rem);
 	height: auto;
 	margin: 1.25rem auto;
 	display: block;
 }
-.sl-markdown-content img[src*='/images/widget-'] {
+.sl-markdown-content img[src*='/widget-'] {
 	max-width: min(100%, 26rem);
 }
 
@@ -114,22 +120,23 @@ header.header {
 }
 .starlight-aside--caution,
 .starlight-aside--danger {
-	--sl-color-asides-text-accent: var(--cc-stop);
-	border-color: color-mix(in srgb, var(--cc-stop) 45%, var(--cc-hairline));
+	--sl-color-asides-text-accent: var(--cc-bad);
+	border-color: color-mix(in srgb, var(--cc-bad) 45%, var(--cc-hairline));
 }
 
 /* Sidebar. */
 nav.sidebar .large {
 	font-family: var(--cc-font-sans);
-	font-size: 0.78rem;
-	font-weight: 600;
-	letter-spacing: 0.02em;
+	font-size: 0.7rem;
+	font-weight: 650;
+	letter-spacing: 0.11em;
+	text-transform: uppercase;
 	color: var(--cc-text-muted);
 }
 nav.sidebar a[aria-current='page'] {
-	background: var(--cc-accent-soft);
+	background: var(--cc-surface);
 	color: var(--cc-text-strong);
-	box-shadow: inset 2px 0 0 var(--cc-accent);
+	font-weight: 600;
 }
 
 /* Status badges: one look in the title, the sidebar and the feature lists. */

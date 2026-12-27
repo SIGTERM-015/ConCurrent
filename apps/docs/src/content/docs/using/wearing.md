@@ -11,7 +11,7 @@ While a device is **Not worn**, nobody can send anything to it, not even you. Co
 
 Tap the **Worn** light at the top of **Control** to open the sheet:
 
-![The worn device sheet with Pause 10 min and Take it off](/ConCurrent/images/worn-sheet.webp)
+![The worn device sheet with Pause 10 min and Take it off](../../../assets/worn-sheet.webp)
 
 - **Pause 10 min.** Holds back everyone else for ten minutes while you keep control. Once paused, the same sheet offers **10 more min** to extend it and **Resume** to end it early. A bar at the top of the app also shows the end time with **Resume**.
 - **Take it off.** Stops any running output at once, cancels any timed pause and marks the device **Not worn**.

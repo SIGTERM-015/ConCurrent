@@ -20,9 +20,14 @@ const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
 	}
 	span {
 		font-family: var(--cc-font-display);
-		font-size: 1.45rem;
-		font-weight: 560;
-		letter-spacing: -0.01em;
-		font-variation-settings: 'opsz' 36;
+		font-size: 1.5rem;
+		font-weight: 600;
+		letter-spacing: -0.066em;
+		padding-inline-end: 0.06em;
+	}
+	@media (max-width: 24rem) {
+		span {
+			display: none;
+		}
 	}
 </style>

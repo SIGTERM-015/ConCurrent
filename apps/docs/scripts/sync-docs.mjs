@@ -1,11 +1,12 @@
 // Copies the Markdown in /docs into the site, so /docs stays the one source of truth. Every build and typecheck
 // runs it. It turns the first `# heading` into the page title, rewrites links between the synced files into site
 // links and links to other repository files into GitHub links, and writes the grant table that the concepts page
-// imports. A missing heading or table fails the build rather than publishing a half page.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+// imports. It also copies the icon and the sky of the app. A missing heading or table fails the build rather than
+// publishing a half page.
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BASE, REPO } from '../site.mjs';
+import { BASE, CHANNEL, REF, REPO } from '../site.mjs';
 
 const app = fileURLToPath(new URL('..', import.meta.url));
 const repo = fileURLToPath(new URL('../../..', import.meta.url));
@@ -37,6 +38,7 @@ export const SOURCES = [
 ];
 
 const pageOf = new Map(SOURCES.map((s) => [s.source, s.page]));
+const PAGES = /^apps\/docs\/src\/content\/docs\/(.+)\.mdx?$/;
 
 export function rewriteLinks(markdown, source) {
 	return markdown.replace(/\]\(([^)\s]+)\)/g, (match, target) => {
@@ -44,9 +46,9 @@ export function rewriteLinks(markdown, source) {
 		const [path, hash = ''] = target.split('#');
 		const file = posix.normalize(posix.join(posix.dirname(source), path));
 		const anchor = hash ? `#${hash}` : '';
-		const page = pageOf.get(file);
+		const page = pageOf.get(file) ?? PAGES.exec(file)?.[1];
 		if (page) return `](${BASE}/${page}/${anchor})`;
-		return `](${REPO}/blob/main/${file}${anchor})`;
+		return `](${REPO}/blob/${REF}/${file}${anchor})`;
 	});
 }
 
@@ -83,4 +85,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		write(`src/content/docs/${entry.page}.md`, toPage(markdown, entry));
 	}
 	write('src/generated/grant-fields.md', grantTable(readFileSync(`${repo}docs/architecture.md`, 'utf8')));
+	const picture = (from, to) => {
+		mkdirSync(dirname(`${app}${to}`), { recursive: true });
+		copyFileSync(`${repo}apps/web/public/${from}`, `${app}${to}`);
+	};
+	picture(CHANNEL === 'nightly' ? 'nightly/icon.svg' : 'icon.svg', 'public/favicon.svg');
+	for (const name of ['sky-light', 'sky-dark', 'clouds-light', 'clouds-dark']) picture(`nightly/${name}.webp`, `src/generated/${name}.webp`);
 }

@@ -1,5 +1,5 @@
 ---
-import CapWave from './CapWave.astro';
+import Print from './Print.astro';
 
 const { data } = Astro.locals.starlightRoute.entry;
 const { title = data.title, tagline, actions = [] } = data.hero ?? {};
@@ -15,7 +15,7 @@ const { title = data.title, tagline, actions = [] } = data.hero ?? {};
 			))}
 		</div>
 	</div>
-	<CapWave />
+	<Print />
 </header>
 
 <style>
@@ -32,10 +32,9 @@ const { title = data.title, tagline, actions = [] } = data.hero ?? {};
 	h1 {
 		font-family: var(--cc-font-display);
 		font-size: clamp(3rem, 1.8rem + 6vw, 6rem);
-		font-weight: 440;
-		line-height: 0.95;
-		letter-spacing: -0.035em;
-		font-variation-settings: 'opsz' 72;
+		font-weight: 400;
+		line-height: 1;
+		letter-spacing: -0.06em;
 		color: var(--cc-text-strong);
 		text-wrap: balance;
 	}
@@ -60,20 +59,14 @@ const { title = data.title, tagline, actions = [] } = data.hero ?? {};
 		border-radius: 999px;
 		font-weight: 600;
 		text-decoration: none;
-		transition:
-			background-color 160ms ease-out,
-			box-shadow 160ms ease-out,
-			transform 160ms ease-out;
+		transition: background-color 160ms ease-out;
 	}
 	.action--primary {
-		background: var(--cc-accent);
-		color: var(--cc-on-accent);
-		box-shadow: 0 6px 24px -8px var(--cc-glow);
+		background: var(--cc-text-strong);
+		color: var(--cc-bg);
 	}
 	.action--primary:hover {
-		background: var(--cc-accent-strong);
-		box-shadow: 0 10px 32px -8px var(--cc-glow);
-		transform: translateY(-1px);
+		background: var(--cc-accent);
 	}
 	.action--secondary,
 	.action--minimal {
@@ -90,14 +83,6 @@ const { title = data.title, tagline, actions = [] } = data.hero ?? {};
 			align-items: center;
 			gap: 3.5rem;
 			padding-block: 4.5rem 5rem;
-		}
-	}
-	@media (prefers-reduced-motion: reduce) {
-		.action {
-			transition: none;
-		}
-		.action:hover {
-			transform: none;
 		}
 	}
 </style>

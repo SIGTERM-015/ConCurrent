@@ -1,11 +1,12 @@
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { ConsentInputSchema, GrantSchema, type ConsentAnswer, type ConsentView, type DriverMode, type Grant, type IntegrationView } from '@concurrent/core';
+import { ConsentInputSchema, docsOf, GrantSchema, type ConsentAnswer, type ConsentView, type DriverMode, type Grant, type IntegrationView } from '@concurrent/core';
 import { z } from 'zod';
 import { access, canView, refreshAll, type AppEnv, type Env } from './access';
 import type { Actor } from './auth';
 import { body } from './http';
 import { base64url, hashSecret, newSecret } from './keys';
+import { channelOf } from './version';
 import { underLimit } from './webhooks';
 
 // The OAuth 2.1 authorization server of this API. A person authorises a program on some devices, with a grant for each,
@@ -334,7 +335,7 @@ oauth.get('/.well-known/oauth-authorization-server', (c) => {
     code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
     client_id_metadata_document_supported: true,
-    service_documentation: 'https://sigterm-015.github.io/ConCurrent/oauth/',
+    service_documentation: docsOf(channelOf(c.env.VERSION)) + 'oauth/',
   });
 });
 for (const path of ['', '/mcp'])

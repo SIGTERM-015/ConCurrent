@@ -12,7 +12,7 @@
   <a href="https://concurrent.sigterm.vodka"><b>Open the app</b></a> ·
   <a href="https://concurrent.sigterm.vodka/?demo"><b>Try the demo</b></a> ·
   <a href="https://github.com/SIGTERM-015/ConCurrent/releases"><b>Get it for Android</b></a> ·
-  <a href="https://sigterm-015.github.io/ConCurrent/"><b>Documentation</b></a>
+  <a href="https://docs.concurrent.sigterm.vodka/"><b>Documentation</b></a>
 </p>
 
 ConCurrent is a remote for PiShock and OpenShock (experimental) devices. You hold a fingerprint and slide to change the intensity, and you decide who else can do it, how strong and for how long. It works in the browser and on Android, in English and Spanish, and you can host it yourself on a single Cloudflare Worker.
@@ -75,8 +75,9 @@ curl https://concurrent.sigterm.vodka/api/v1/devices/$DEVICE_ID/commands \
 | | |
 | --- | --- |
 | **REST API** | Described by [`/openapi.json`](https://concurrent.sigterm.vodka/openapi.json). [Guide](docs/api.md) |
-| **MCP server** | `POST /mcp`, for AI assistants. [Guide](https://sigterm-015.github.io/ConCurrent/mcp/) |
-| **Webhooks** | Signed events from a stream alert or a home automation. [Guide](https://sigterm-015.github.io/ConCurrent/webhooks/) |
+| **AI agents** | [Start here](https://docs.concurrent.sigterm.vodka/agents/), or give them [`llms.txt`](https://docs.concurrent.sigterm.vodka/llms.txt) |
+| **MCP server** | `POST /mcp`, for AI assistants. [Guide](https://docs.concurrent.sigterm.vodka/mcp/) |
+| **Webhooks** | Signed events from a stream alert or a home automation. [Guide](https://docs.concurrent.sigterm.vodka/webhooks/) |
 
 ## How it works
 
@@ -113,7 +114,7 @@ To put it on your own Cloudflare account, follow the [deploy guide](docs/deploy.
 
 ## Contributing
 
-Start with the [contributing guide](https://sigterm-015.github.io/ConCurrent/contributing/) and the [repository rules](AGENTS.md). `pnpm test` runs the tests, and `pnpm --filter @concurrent/web readme` takes the app screenshots on this page again.
+Start with the [contributing guide](https://docs.concurrent.sigterm.vodka/contributing/) and the [repository rules](AGENTS.md). `pnpm test` runs the tests, and `pnpm --filter @concurrent/web readme` takes the app screenshots on this page again.
 
 ## License
 

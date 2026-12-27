@@ -1,0 +1,61 @@
+---
+// Stable or nightly. It goes to the same page of the other version, or to its first page when it does not have it.
+import { BASES, CHANNEL, STABLE } from '../../site.mjs';
+import { Icon } from '@astrojs/starlight/components';
+---
+
+<label>
+	<span class="sr-only">Version of the docs</span>
+	<select autocomplete="off" data-version-select data-stable={BASES.stable} data-nightly={BASES.nightly}>
+		<option value="stable" selected={CHANNEL === 'stable'} disabled={!STABLE}>{STABLE ? `Stable ${STABLE}` : 'Stable (not out yet)'}</option>
+		<option value="nightly" selected={CHANNEL === 'nightly'}>Nightly</option>
+	</select>
+	<Icon name="down-caret" class="caret" />
+</label>
+
+<style>
+	label {
+		position: relative;
+		display: flex;
+		flex: none;
+	}
+	select {
+		appearance: none;
+		field-sizing: content;
+		max-width: 9rem;
+		min-height: 2rem;
+		padding: 0 1.6rem 0 0.8rem;
+		border: 1px solid color-mix(in srgb, var(--cc-text) 30%, transparent);
+		border-radius: 999px;
+		background: color-mix(in srgb, var(--cc-bg) 70%, transparent);
+		color: var(--cc-text-strong);
+		font-size: 0.8rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+	label :global(.caret) {
+		position: absolute;
+		inset: 0 0.6rem 0 auto;
+		margin-block: auto;
+		pointer-events: none;
+	}
+	option {
+		background: var(--cc-bg);
+		color: var(--cc-text);
+	}
+</style>
+
+<script>
+	for (const select of document.querySelectorAll<HTMLSelectElement>('[data-version-select]')) {
+		const { stable, nightly } = select.dataset as { stable: string; nightly: string };
+		const here = select.value;
+		select.addEventListener('change', async () => {
+			const [from, to] = here === 'stable' ? [stable, nightly] : [nightly, stable];
+			const page = to + location.pathname.slice(from.length);
+			const found = await fetch(page, { method: 'HEAD' }).then((r) => r.ok, () => false);
+			location.href = found ? page + location.hash : `${to}/`;
+		});
+		// Coming back with the browser's button finds the version of this page again.
+		addEventListener('pageshow', () => (select.value = here));
+	}
+</script>

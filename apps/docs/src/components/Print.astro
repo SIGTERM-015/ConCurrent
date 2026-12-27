@@ -1,0 +1,45 @@
+---
+// The fingerprint of the app on its plate. Ink spreads from wherever the pointer is, as it does under a finger.
+import print from '../assets/art/print.webp';
+---
+
+<div class="plate" aria-hidden="true">
+	<div class="print" style={`--print: url(${print.src})`}><i class="dry"></i><i class="wet"></i></div>
+</div>
+
+<style>
+	.plate {
+		display: grid;
+		place-items: center;
+		padding: 2.5rem 1.5rem 3rem;
+		border-radius: 48% 48% 12px 12px / 6% 6% 12px 12px;
+		background: var(--cc-surface);
+	}
+	.print {
+		position: relative;
+		width: min(100%, 19rem);
+		aspect-ratio: 510 / 620;
+	}
+	i {
+		position: absolute;
+		inset: 0;
+		background: var(--cc-text-strong);
+		mask: var(--print) center / contain no-repeat;
+	}
+	.dry {
+		opacity: 0.34;
+	}
+	.wet {
+		background: radial-gradient(circle at var(--x, 56%) var(--y, 38%), var(--cc-accent), transparent 62%);
+	}
+</style>
+
+<script>
+	const plate = document.querySelector<HTMLElement>('.plate');
+	const print = plate?.querySelector<HTMLElement>('.print');
+	plate?.addEventListener('pointermove', (event) => {
+		const box = print!.getBoundingClientRect();
+		print!.style.setProperty('--x', `${((event.clientX - box.x) / box.width) * 100}%`);
+		print!.style.setProperty('--y', `${((event.clientY - box.y) / box.height) * 100}%`);
+	});
+</script>

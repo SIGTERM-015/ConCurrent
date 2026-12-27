@@ -5,3 +5,8 @@ src/content/docs/architecture.md
 src/content/docs/deploy.md
 src/content/docs/releases.md
 src/generated
+# Copied from apps/web/public by the same script.
+public/favicon.svg
+# Built by scripts/check-site.mjs and the deploy-docs workflow.
+dist-stable
+site
