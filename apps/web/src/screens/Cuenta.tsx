@@ -34,8 +34,8 @@ export function Cuenta({ auth, name, onRename, onLeave, onClose }: Props) {
       {about && <p class="whose">{about}</p>}
       {onRename && <Name name={name ?? ''} onSave={onRename} />}
       <Looks />
-      <Languages />
       <div class="rows">
+        <Languages />
         {auth.kind === 'clerk' && onApplePhone() && (
           <a class="row" href="/?boton">
             <strong class="text">{t('Botón para el iPhone', 'iPhone button')}</strong>
@@ -89,9 +89,10 @@ function Name({ name, onSave }: { name: string; onSave: (name: string) => Promis
 
 function Languages() {
   return (
-    <div class="modes" role="group" aria-label={t('Idioma', 'Language')}>
+    <div class="row languages" role="group" aria-label={t('Idioma', 'Language')}>
+      <strong class="text">{t('Idioma', 'Language')}</strong>
       {(Object.keys(LANGUAGES) as Language[]).map((l) => (
-        <button key={l} lang={l} aria-pressed={l === language} class={'mode-pill' + (l === language ? ' active' : '')} onClick={() => l !== language && setLanguage(l)}>
+        <button key={l} lang={l} aria-pressed={l === language} onClick={() => l !== language && setLanguage(l)}>
           {LANGUAGES[l]}
         </button>
       ))}

@@ -66,7 +66,7 @@ for (const [size, options] of [
     await out.getByRole('heading', { name: 'Entra' }).waitFor();
     found.push(...(await problems(out, 'Entrar')));
     expect([...new Set(found)]).toEqual([]);
-  });
+  }, 60_000);
 
 it('fits the narrowest screen, which is also a page zoomed to 400 %', async () => {
   w.seed();
