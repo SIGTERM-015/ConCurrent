@@ -163,13 +163,15 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
           </div>
           <p class="sub">
             {t(`Usa ${device.name} desde tus programas o desde una IA.`, `Use ${device.name} from your own programs or from an AI.`)}{' '}
-            <a href="/openapi.json" target="_blank">
-              OpenAPI
-            </a>{' '}
-            ·{' '}
-            <a href="https://sigterm-015.github.io/ConCurrent/api/" target="_blank" rel="noreferrer">
-              {t('Documentación', 'Docs')}
-            </a>
+            <span class="unbroken">
+              <a href="/openapi.json" target="_blank">
+                OpenAPI
+              </a>{' '}
+              ·{' '}
+              <a href="https://sigterm-015.github.io/ConCurrent/api/" target="_blank" rel="noreferrer">
+                {t('Documentación', 'Docs')}
+              </a>
+            </span>
           </p>
           {keys.length > 0 && <LinkRows links={keys} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
         </>
