@@ -158,6 +158,52 @@ it('pauses everyone at once, keeps what they may do, and never the owner', async
   for (const x of [s, o]) x.close();
 });
 
+it('lets nobody send while it is not worn, not even the owner, and everybody stop', async () => {
+  const f = await w.linked();
+  const jwt = await w.join(f, 'near', grant);
+  const o = await w.live(f);
+  o.hold(20);
+  await until(() => outputs().length);
+  const asked = Date.now();
+  expect(await w.json(f.device, w.owner, 'PATCH', { worn: false })).toMatchObject({ worn: false, paused: false });
+  await until(() => o.errors().includes('not_worn'));
+  expect(stops()[0].at - asked).toBeLessThan(500);
+  const sent = outputs().length;
+  const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
+  for (const who of [w.owner, jwt]) {
+    expect(await w.json(f.device + '/commands', who, 'POST', shot, 409)).toEqual({ error: 'not_worn' });
+    await w.json(f.device + '/stop', who, 'POST');
+    expect((await w.json(f.device, who)).worn).toBe(false);
+  }
+  expect(outputs()).toHaveLength(sent);
+  expect((await w.call(f.device, jwt, 'PATCH', { worn: true })).status).toBe(404);
+  await w.json(f.device, w.owner, 'PATCH', { worn: true });
+  expect(await w.json(f.device + '/commands', w.owner, 'POST', shot)).toMatchObject({ requestedLevel: 10 });
+  o.close();
+});
+
+it('ends a pause by itself, and taking it off ends it too', async () => {
+  const f = await w.linked();
+  const jwt = await w.join(f, 'waits', grant);
+  const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
+  const pausedUntil = new Date(Date.now() + 1500).toISOString();
+  expect(await w.json(f.device, w.owner, 'PATCH', { pausedUntil })).toMatchObject({ worn: true, paused: true, pausedUntil });
+  expect(await w.json(f.device + '/commands', jwt, 'POST', shot, 403)).toEqual({ error: 'paused' });
+  await w.json(f.device + '/commands', w.owner, 'POST', shot);
+  await w.json(f.device + '/stop', w.owner, 'POST');
+  await until(() => Date.now() > Date.parse(pausedUntil), 3000);
+  expect(await w.json(f.device, jwt)).toMatchObject({ paused: false, pausedUntil: null, grant });
+  await w.json(f.device + '/commands', jwt, 'POST', shot);
+  const later = new Date(Date.now() + 600_000).toISOString();
+  await w.json(f.device, w.owner, 'PATCH', { pausedUntil: later });
+  expect(await w.json(f.device, w.owner, 'PATCH', { worn: false })).toMatchObject({ paused: false, pausedUntil: null });
+  // A late tap on a pause does not put it back on, and a pause without an end is for the owner to end.
+  expect(await w.json(f.device, w.owner, 'PATCH', { pausedUntil: later })).toMatchObject({ worn: false });
+  await w.json(f.device, w.owner, 'PATCH', { paused: true });
+  expect(await w.json(f.device, w.owner, 'PATCH', { worn: false })).toMatchObject({ paused: true, pausedUntil: null });
+  expect((await w.call(f.device, w.owner, 'PATCH', { paused: false, pausedUntil: later })).status).toBe(400);
+});
+
 it('pauses one person and leaves the others alone', async () => {
   const f = await w.linked();
   const [one, two] = [await w.join(f, 'one', grant), await w.join(f, 'other', grant)];

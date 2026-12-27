@@ -7,7 +7,7 @@ const policy = { view: true, vibrate: true, sound: false, shock: false, maxInten
 function two() {
   const { device } = w.seed();
   const space = { id: randomUUID(), name: 'Leo', ownerId: 'leo' };
-  const band = { id: randomUUID(), name: 'Banda', spaceId: space.id, kind: 'openshock', online: null, paused: false };
+  const band = { id: randomUUID(), name: 'Banda', spaceId: space.id, kind: 'openshock', online: null, worn: true, paused: false, pausedUntil: null };
   w.spaces.push(space);
   w.devices.push(band);
   w.members.push({ spaceId: space.id, userId: 'leo', name: 'Leo', grants: {} });
@@ -112,7 +112,7 @@ it('says that someone else is using it, and lets only the owner take over', asyn
   const { touch } = await holding(vera);
   for (const page of [ada, leo]) await page.locator('.link', { hasText: 'Ocupado' }).waitFor();
   await leo.locator('.caption', { hasText: 'Lo está usando otra persona.' }).waitFor();
-  expect(await vera.locator('.link').innerText()).toContain('Conectado');
+  expect(await vera.locator('.link').innerText()).toContain('Puesto');
   expect(await leo.locator('.touch').getAttribute('aria-disabled')).toBe('true');
   await shot(leo, 'ocupado-phone');
   // A touch of the other guest sends nothing.

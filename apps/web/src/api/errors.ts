@@ -15,6 +15,7 @@ const CODES: Record<string, string> = {
   cooldown: t('Espera un poco antes del siguiente.', 'Wait a little before the next one.'),
   mode_denied: t('No tienes permiso para este modo.', 'You are not allowed to use this mode.'),
   expired: t('Tu permiso ha caducado.', 'Your permission has expired.'),
+  not_worn: t('Nadie lo lleva puesto.', 'Nobody is wearing it.'),
   paused: t('Está en pausa.', 'It is paused.'),
   outside_schedule: t('Ahora estás fuera de tu horario.', 'You are outside your schedule right now.'),
   view_required: t('No tienes permiso para ver este aparato.', 'You are not allowed to see this device.'),

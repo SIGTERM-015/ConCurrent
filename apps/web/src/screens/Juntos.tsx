@@ -8,6 +8,7 @@ import { Sheet } from '../ui/sheet';
 export function troubleOf({ state, device, modes }: ControlSession, online: boolean | null, mode: Mode | null): string | null {
   if (state.link === 'ended') return t('ya no tienes acceso.', 'you no longer have access.');
   if (state.link === 'lost') return t('sin conexión.', 'no connection.');
+  if (!device.worn) return t('nadie lo lleva puesto.', 'nobody is wearing it.');
   if (device.grant.paused) return t('en pausa.', 'paused.');
   if (mode && !modes.includes(mode)) return t(`no puedes usar ${modeLabel[mode]}.`, `you can't use ${modeLabel[mode]}.`);
   if (online === false && !state.simulated) return t('está apagado.', 'is off.');

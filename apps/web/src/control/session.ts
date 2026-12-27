@@ -265,7 +265,7 @@ export class ControlSession {
 
   /** Whether a touch would do something now. */
   ready() {
-    return this._state.link === 'up' && this.grip === null && this._state.mode !== null && !this.device.grant.paused && (!this._state.busy || this.device.owner);
+    return this._state.link === 'up' && this.grip === null && this._state.mode !== null && this.device.worn && !this.device.grant.paused && (!this._state.busy || this.device.owner);
   }
 
   /** Begin a hold, at the level on screen unless told otherwise. False when it cannot be held or something already holds it. */

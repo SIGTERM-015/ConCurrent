@@ -58,6 +58,8 @@ object WidgetFormatting {
         "cooldown" -> context.getString(R.string.refused_cooldown)
         "outside_schedule" -> context.getString(R.string.refused_outside_schedule)
         "expired" -> context.getString(R.string.refused_expired)
+        "not_worn" -> context.getString(R.string.refused_not_worn)
+        "paused" -> context.getString(R.string.refused_paused)
         "busy" -> context.getString(R.string.refused_busy)
         "shot_mismatch" -> context.getString(R.string.refused_shot_mismatch)
         "device_not_found" -> context.getString(R.string.refused_device_not_found)

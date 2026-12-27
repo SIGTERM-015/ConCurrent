@@ -152,7 +152,7 @@ export class DeviceSession extends DurableObject<Env> {
     }
     // The token was good. When the database cannot say more, stopping is the safe answer.
     if (permission) {
-      const check = checkCommand(permission.grant, { mode: 'stop' }, Date.now(), null, permission.owner);
+      const check = checkCommand(permission, { mode: 'stop' }, Date.now(), null);
       if (!check.allowed) {
         this.refused.add(who(client));
         return { ok: false, error: check.reason };
@@ -177,7 +177,7 @@ export class DeviceSession extends DurableObject<Env> {
   }
 
   /**
-   * After a link, a grant or a pause changed: ends an output that is no longer allowed without waiting for its next
+   * After a link, a grant or a pause changed, or the device was put on or taken off: ends an output that is no longer allowed without waiting for its next
    * pulse, closes the sockets of people who lost access, and tells the rest to read the device again.
    */
   async refresh(device: string) {
@@ -185,7 +185,7 @@ export class DeviceSession extends DurableObject<Env> {
     if (out) {
       const permission = await this.permissionOf(out.client).catch(() => undefined);
       const { mode, intensity } = out;
-      const check = permission && checkCommand(permission.grant, { mode, intensity, durationMs: 1 }, Date.now(), null, permission.owner);
+      const check = permission && checkCommand(permission, { mode, intensity, durationMs: 1 }, Date.now(), null);
       const error = permission === null ? 'device_not_found' : check && !check.allowed ? check.reason : null;
       if (error && this.output === out) await this.finish(out, { error });
     }
@@ -217,7 +217,7 @@ export class DeviceSession extends DurableObject<Env> {
     const command = { mode, intensity, durationMs };
     const active = this.output;
     const mine = active !== null && who(active.client) === who(client);
-    const check = checkCommand(permission.grant, command, now, this.lastCommandAt, permission.owner);
+    const check = checkCommand(permission, command, now, this.lastCommandAt);
     const refusal = !check.allowed ? check.reason : active && !mine && !permission.owner ? 'busy' : null;
     if (refusal) {
       await this.log(client, permission.spaceId, command, refusal);
@@ -326,13 +326,7 @@ export class DeviceSession extends DurableObject<Env> {
     if (!permission) return this.finish(out, { error: 'device_not_found' });
     if (client.socket !== null && now - out.heartbeatAt >= HEARTBEAT_MS) return this.finish(out, { error: 'heartbeat_lost' });
     const { mode, intensity } = out;
-    const check = checkCommand(
-      permission.grant,
-      { mode, intensity, durationMs: driver.timing.pulseMs },
-      now,
-      null,
-      permission.owner,
-    );
+    const check = checkCommand(permission, { mode, intensity, durationMs: driver.timing.pulseMs }, now, null);
     if (!check.allowed) return this.finish(out, { error: check.reason });
     const command = check.clamped as DriverCommand;
     if (out.link !== link) return this.finish(out, { error: 'cancelled' });

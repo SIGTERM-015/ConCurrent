@@ -21,7 +21,7 @@ import {
 import { connectedDriver, linkDevice, shockersOf } from './connections';
 import { body } from './http';
 import { seal } from './credentials';
-import { access, canView, held, ownerGrant, guestInvitation, sessionOf, type AppEnv } from './access';
+import { access, canView, held, isPaused, ownerGrant, guestInvitation, sessionOf, type AppEnv, type Held } from './access';
 import {
   DeviceInvitationInput,
   DeviceInput,
@@ -108,7 +108,7 @@ resources.delete('/spaces/:spaceId', async (c) => {
   return c.body(null, 204);
 });
 
-type DeviceRow = Device & { paused: number };
+type DeviceRow = Device & Held;
 async function visibleDevices(c: Context<AppEnv>, space: Space) {
   const actor = c.get('actor');
   const db = c.env.DB;
@@ -119,7 +119,7 @@ async function visibleDevices(c: Context<AppEnv>, space: Space) {
       .prepare('SELECT * FROM devices WHERE spaceId=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id')
       .bind(space.id, JSON.stringify(invitation.devices))
       .all<DeviceRow>();
-    return rows.results.map((device) => ({ device, grant: held(invitation.grant, device.paused), owner: false }));
+    return rows.results.map((device) => ({ device, grant: held(invitation.grant, device), owner: false }));
   }
   if (space.ownerId === actor.id) {
     const rows = await db
@@ -136,7 +136,7 @@ async function visibleDevices(c: Context<AppEnv>, space: Space) {
     .bind(space.id, actor.id)
     .all<DeviceRow & { policy: string }>();
   return rows.results.flatMap(({ policy, ...device }) => {
-    const permission = { spaceId: space.id, owner: false, grant: held(GrantSchema.parse(JSON.parse(policy)), device.paused) };
+    const permission = { spaceId: space.id, owner: false, grant: held(GrantSchema.parse(JSON.parse(policy)), device) };
     return canView(permission) ? [{ device, grant: permission.grant, owner: false }] : [];
   });
 }
@@ -160,7 +160,8 @@ type Visible = { device: DeviceRow; grant: Grant; owner: boolean };
 async function deviceView(c: Context<AppEnv>, { device, grant, owner }: Visible): Promise<DeviceView> {
   const ownerName = await ownerNameOf(c.env.DB, device.spaceId);
   const { id, name, spaceId, kind } = device;
-  const view = { id, name, spaceId, kind, grant, owner, ownerName, paused: device.paused === 1 };
+  const paused = isPaused(device);
+  const view = { id, name, spaceId, kind, grant, owner, ownerName, worn: device.worn === 1, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
   try {
     const driver = await connectedDriver(c.env, id);
     return { ...view, linked: driver !== null, online: driver ? (await driver.status()).online : null };
@@ -182,19 +183,26 @@ resources.get('/devices', async (c) => {
 });
 resources.post('/spaces/:spaceId/devices', async (c) => {
   const space = await spaceFor(c, true);
-  const device: DeviceRow = { id: crypto.randomUUID(), spaceId: space.id, paused: 0, ...(await body(c, DeviceInput)) };
-  await c.env.DB.prepare('INSERT INTO devices(id,spaceId,name,kind) VALUES (?,?,?,?)')
-    .bind(device.id, device.spaceId, device.name, device.kind)
-    .run();
+  const { name, kind } = await body(c, DeviceInput);
+  const device = (await c.env.DB.prepare('INSERT INTO devices(id,spaceId,name,kind) VALUES (?,?,?,?) RETURNING *')
+    .bind(crypto.randomUUID(), space.id, name, kind)
+    .first<DeviceRow>())!;
   return c.json(await deviceView(c, { device, grant: ownerGrant, owner: true }), 201);
 });
 resources.get('/devices/:deviceId', async (c) => c.json(await deviceView(c, await oneDevice(c))));
 resources.patch('/devices/:deviceId', async (c) => {
   const row = await oneDevice(c, true);
   const { id } = row.device;
-  const { name = null, paused } = await body(c, DeviceUpdate);
-  const device = await c.env.DB.prepare('UPDATE devices SET name=COALESCE(?,name),paused=COALESCE(?,paused) WHERE id=? RETURNING *')
-    .bind(name, paused === undefined ? null : Number(paused), id)
+  const { name = null, worn, paused, pausedUntil } = await body(c, DeviceUpdate);
+  const flag = (value: boolean | undefined) => (value === undefined ? null : Number(value));
+  // One statement, so two changes at once both count. Taking it off also ends a pause that had an end.
+  const device = await c.env.DB.prepare(
+    `UPDATE devices SET name=COALESCE(?1,name), worn=COALESCE(?2,worn),
+      paused=CASE WHEN ?3 IS NOT NULL THEN ?3 WHEN ?2=0 AND pausedUntil IS NOT NULL THEN 0 ELSE paused END,
+      pausedUntil=CASE WHEN ?3 IS NOT NULL THEN ?4 WHEN ?2=0 THEN NULL ELSE pausedUntil END
+    WHERE id=?5 RETURNING *`,
+  )
+    .bind(name, flag(worn), pausedUntil ? 1 : flag(paused), pausedUntil ? Date.parse(pausedUntil) : null, id)
     .first<DeviceRow>();
   if (!device) throw new HTTPException(404, { message: 'device_not_found' });
   await sessionOf(c.env, id).refresh(id);

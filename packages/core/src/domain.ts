@@ -128,18 +128,20 @@ function inSchedule(schedule: NonNullable<Grant['schedule']>, now: number): bool
   );
 }
 
+/** Who is asking, and whether anyone is wearing the device. Not even its owner can send anything while nobody is. */
+export type Standing = { grant: Grant; owner: boolean; worn: boolean };
 export function checkCommand(
-  grant: Grant,
+  { grant, owner, worn }: Standing,
   command: Command,
   now: number,
   lastCommandAt: number | null,
-  isOwner = false,
 ): { allowed: true; clamped: Command } | { allowed: false; reason: string } {
   if (command.mode === 'stop')
-    return grant.view || grant.vibrate || grant.sound || grant.shock || isOwner
+    return grant.view || grant.vibrate || grant.sound || grant.shock || owner
       ? { allowed: true, clamped: command }
       : { allowed: false, reason: 'view_required' };
-  if (isOwner)
+  if (!worn) return { allowed: false, reason: 'not_worn' };
+  if (owner)
     return {
       allowed: true,
       clamped: { ...command, intensity: Math.min(100, command.intensity) },

@@ -73,7 +73,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     /** A person with a linked device, ready to use. */
     seed({ linked = true, kind = 'pishock', online = null } = {}) {
       const space = { id: randomUUID(), name: 'Mi espacio', ownerId: 'ada' };
-      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online, paused: false };
+      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online, worn: true, paused: false, pausedUntil: null };
       w.spaces.push(space);
       w.devices.push(device);
       w.members.push({ spaceId: space.id, userId: 'ada', name: 'Ada', grants: {} });
@@ -112,7 +112,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
   const changedOn = (id) => {
     for (const s of w.sockets) {
       if (s.device !== id) continue;
-      if (s.holding && accessTo(s.actor, id)?.grant.paused) s.mustLift = true, s.lift(), send(s, { type: 'error', error: 'paused' });
+      const now = accessTo(s.actor, id);
+      const error = now && !now.worn ? 'not_worn' : now?.grant.paused ? 'paused' : null;
+      if (s.holding && error) s.mustLift = true, s.lift(), send(s, { type: 'error', error });
       send(s, { type: 'access' });
     }
   };
@@ -148,13 +150,14 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     if (!device) return null;
     const owner = w.spaces.find((s) => s.id === device.spaceId)?.ownerId === actor.id;
     const grant = owner ? OWNER_GRANT : actor.invitation ? (actor.invitation.devices.includes(id) ? actor.invitation.grant : null) : w.members.find((m) => m.userId === actor.id)?.grants[id];
-    return grant ? { device, owner, grant: device.paused && !owner ? { ...grant, paused: true } : grant } : null;
+    if (device.pausedUntil && Date.parse(device.pausedUntil) <= Date.now()) Object.assign(device, { paused: false, pausedUntil: null });
+    return grant ? { device, owner, worn: device.worn, grant: device.paused && !owner ? { ...grant, paused: true } : grant } : null;
   }
   const viewOf = ({ device, owner, grant }) => {
     const space = w.spaces.find((s) => s.id === device.spaceId);
     const { id, name, spaceId, kind, online } = device;
     const ownerName = w.members.find((m) => m.spaceId === spaceId && m.userId === space.ownerId)?.name ?? null;
-    return { id, name, spaceId, kind, owner, grant, ownerName, paused: device.paused, linked: isLinked(id), online: isLinked(id) ? online : null };
+    return { id, name, spaceId, kind, owner, grant, ownerName, worn: device.worn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null };
   };
 
   const linkView = (id) => {
@@ -205,12 +208,13 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(DeviceViewSchema, viewOf(access));
       case 'POST spaces/:id/devices': {
         const input = read(DeviceSchema.pick({ name: true, kind: true }));
-        const device = { id: randomUUID(), spaceId: id, online: null, paused: false, ...input };
+        const device = { id: randomUUID(), spaceId: id, online: null, worn: true, paused: false, pausedUntil: null, ...input };
         w.devices.push(device);
         return ok(DeviceViewSchema, viewOf(accessTo(actor, device.id)), 201);
       }
       case 'PATCH devices/:id':
-        Object.assign(access.device, body);
+        if ('paused' in body || body.worn === false) access.device.pausedUntil && Object.assign(access.device, { paused: false, pausedUntil: null });
+        Object.assign(access.device, body.pausedUntil && { paused: true }, body);
         changedOn(id);
         return ok(DeviceViewSchema, viewOf(access));
       case 'DELETE devices/:id':
@@ -298,7 +302,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return w.providerError ? fail(502, 'provider_error', w.providerError) : ok(z.array(ShockerOptionSchema), w.shockers);
       case 'POST devices/:id/commands': {
         const command = read(CommandSchema);
-        const check = checkCommand(access.grant, command, Date.now(), null, access.owner);
+        const check = checkCommand(access, command, Date.now(), null);
         if (!check.allowed) return fail(403, check.reason);
         set(id, check.clamped.mode, check.clamped.intensity);
         ends.set(id, setTimeout(() => set(id, null, 0), check.clamped.durationMs));
@@ -385,7 +389,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         if (s.mustLift) return send(s, { type: 'error', error: 'release_required' });
         const access = accessTo(s.actor, device);
         const { mode, level } = message.data;
-        const check = access && checkCommand(access.grant, { mode, intensity: level, durationMs: 1000 }, Date.now(), null, access.owner);
+        const check = access && checkCommand(access, { mode, intensity: level, durationMs: 1000 }, Date.now(), null);
         if (!check?.allowed) return (s.mustLift = true), send(s, { type: 'error', error: check?.reason ?? 'device_not_found' });
         if (!access.owner && frameOf(device, s.actor).busy) return (s.mustLift = true), send(s, { type: 'error', error: 'busy' });
         for (const other of w.sockets) if (other !== s && other.device === device && other.holding) other.mustLift = true, other.holding = false, clearTimeout(other.silence);
