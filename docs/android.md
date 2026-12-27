@@ -52,6 +52,8 @@ While its owner says they wear a device, their phone can show a notification tha
 - Chrome only hands notifications to an app that opens the address of the site, so the app also declares `/`, and links to the home page open in it.
 - It needs the Digital Asset Links below. In a browser that does not delegate notifications it is not shown.
 
+A notification with a message, such as somebody else putting their device on, is shown by the app as it comes.
+
 ## Updates
 
 The web app is always the one on the server, but the APK is installed by hand. The app opens the page with its version and `revision`, the number of commits that changed `apps/android` when it was built. The page reads the latest releases from the GitHub API, where the APK carries the label `Android app, revision <n>`, and offers a download when there is a higher one: on a strip under the header, until **Later**, and in **Your account**. An app from a stable release is only told of stable ones, and an app you build yourself is told of none.

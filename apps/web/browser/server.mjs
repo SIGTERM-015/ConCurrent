@@ -11,6 +11,7 @@ import {
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
   PushKeyViewSchema,
+  PushSubscriptionSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceSchema,
@@ -66,7 +67,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       for (const s of w.sockets) s.ws.terminate();
       Object.assign(w, {
         dist, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
-        spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
+        pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
       });
     },
     token: (sub) => jwt(sub, w.tokenLife),
@@ -152,13 +153,13 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const owner = w.spaces.find((s) => s.id === device.spaceId)?.ownerId === actor.id;
     const grant = owner ? OWNER_GRANT : actor.invitation ? (actor.invitation.devices.includes(id) ? actor.invitation.grant : null) : w.members.find((m) => m.userId === actor.id)?.grants[id];
     if (device.pausedUntil && Date.parse(device.pausedUntil) <= Date.now()) Object.assign(device, { paused: false, pausedUntil: null });
-    return grant ? { device, owner, worn: device.worn, grant: device.paused && !owner ? { ...grant, paused: true } : grant } : null;
+    return grant ? { device, owner, actor, worn: device.worn, grant: device.paused && !owner ? { ...grant, paused: true } : grant } : null;
   }
-  const viewOf = ({ device, owner, grant }) => {
+  const viewOf = ({ device, owner, grant, actor }) => {
     const space = w.spaces.find((s) => s.id === device.spaceId);
     const { id, name, spaceId, kind, online } = device;
     const ownerName = w.members.find((m) => m.spaceId === spaceId && m.userId === space.ownerId)?.name ?? null;
-    return { id, name, spaceId, kind, owner, grant, ownerName, worn: device.worn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null };
+    return { id, name, spaceId, kind, owner, grant, ownerName, told: !owner && !!w.members.find((m) => m.userId === actor.id)?.told?.[id], worn: device.worn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null };
   };
 
   const linkView = (id) => {
@@ -188,7 +189,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     if (collection === 'devices' && id && !access) return fail(404, 'device_not_found');
     const space = collection === 'spaces' && id ? w.spaces.find((s) => s.id === id && s.ownerId === actor.id) : null;
     if (collection === 'spaces' && id && !space) return fail(404, 'space_not_found');
-    const owned = /members|grants|invitations|link/.test(sub ?? '') || (method === 'DELETE' && collection === 'devices');
+    const owned = /members|grants|told|invitations|link/.test(sub ?? '') || (method === 'DELETE' && collection === 'devices');
     if (access && owned && !access.owner) return fail(404, 'device_not_found');
     const unconfirmed = (ids) => ids.map(stop).includes(false) && query.get('force') !== 'true';
 
@@ -240,7 +241,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
           z.array(DeviceMemberViewSchema),
           w.members.filter((m) => m.spaceId === access.device.spaceId).map((m) => {
             const owner = w.spaces.find((s) => s.id === m.spaceId).ownerId === m.userId;
-            return { userId: m.userId, name: m.name, kind: owner ? 'owner' : 'member', grant: owner ? OWNER_GRANT : (m.grants[id] ?? null) };
+            return { userId: m.userId, name: m.name, kind: owner ? 'owner' : 'member', grant: owner ? OWNER_GRANT : (m.grants[id] ?? null), told: !!m.told?.[id], reachable: w.pushes.some((p) => p.userId === m.userId) };
           }),
         );
       case 'PUT devices/:id/grants/:id': {
@@ -316,6 +317,17 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         w.keys.push(key);
         return ok(DeviceKeyCreatedSchema, { ...key, secret }, 201);
       }
+      case 'PUT devices/:id/told/:id':
+      case 'DELETE devices/:id/told/:id':
+        w.members.find((m) => m.userId === subId).told = { [id]: method === 'PUT' };
+        changedOn(id);
+        return none;
+      case 'PUT push':
+        w.pushes = [...w.pushes.filter((p) => p.endpoint !== body.endpoint), { ...read(PushSubscriptionSchema), userId: actor.id }];
+        return none;
+      case 'DELETE push':
+        w.pushes = w.pushes.filter((p) => p.endpoint !== body.endpoint || p.userId !== actor.id);
+        return none;
       case 'GET push-key':
         return ok(PushKeyViewSchema, { publicKey: 'BPush---' });
       case 'GET devices/:id/keys':

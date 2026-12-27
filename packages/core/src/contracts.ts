@@ -31,6 +31,8 @@ export const DeviceViewSchema = DeviceSchema.extend({
   pausedUntil: z.iso.datetime().nullable(),
   /** The owner says they are wearing it. While they are not, nobody can send anything, not even them. */
   worn: z.boolean(),
+  /** The owner chose to tell you when they put it on. Never for the owner. */
+  told: z.boolean(),
   online: z.boolean().nullable(),
 });
 
@@ -40,6 +42,10 @@ export const DeviceMemberViewSchema = z.object({
   name: z.string().nullable(),
   kind: z.enum(['owner', 'member', 'webhook']),
   grant: GrantSchema.nullable(),
+  /** The owner chose to tell them when they put the device on. */
+  told: z.boolean(),
+  /** They take notifications somewhere. */
+  reachable: z.boolean(),
 });
 
 /** An invitation that can still be used. Its id is the code people share, the link is `/g/<id>`, and the bearer token of a guest or a program is `cg_<id>`. */
@@ -147,6 +153,17 @@ export const DeviceKeyInputSchema = z
     notice: z.strictObject({ push: PushEndpointSchema }).optional(),
   })
   .refine((key) => !(key.shot && key.notice), 'A notification sends nothing');
+/** PUT /api/v1/push. What a browser gives for a subscription, and the language of its messages. */
+export const PushSubscriptionSchema = z.strictObject({
+  endpoint: PushEndpointSchema,
+  keys: z.strictObject({
+    /** An uncompressed point of P-256: 65 bytes. */
+    p256dh: z.string().regex(/^B[\w-]{86}$/),
+    /** 16 bytes. */
+    auth: z.string().regex(/^[\w-]{22}$/),
+  }),
+  language: z.enum(['es', 'en']),
+});
 /** GET /api/v1/push-key */
 export const PushKeyViewSchema = z.object({ publicKey: z.string().min(1) });
 /** GET /api/v1/devices/:id/keys */
@@ -179,6 +196,7 @@ export type ShockerOption = z.infer<typeof ShockerOptionSchema>;
 export type LiveMessage = z.infer<typeof LiveMessageSchema>;
 export type StateFrame = z.infer<typeof StateFrameSchema>;
 export type LiveFrame = z.infer<typeof LiveFrameSchema>;
+export type PushSubscriptionInput = z.infer<typeof PushSubscriptionSchema>;
 export type DeviceKeyShot = z.infer<typeof DeviceKeyShotSchema>;
 export type DeviceKeyInput = z.infer<typeof DeviceKeyInputSchema>;
 export type DeviceKeyView = z.infer<typeof DeviceKeyViewSchema>;

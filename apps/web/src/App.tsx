@@ -6,6 +6,7 @@ import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { endNotice, noticeUndecided, renewNotice, startNotice } from './control/notice';
+import { canTake, forget, leaveOut, needsHomeScreen, renewTaking, take, takingOf, type Taking } from './control/told';
 import { findUpdate, postpone, postponed, type Update } from './control/update';
 import { ControlSession, type ControlState } from './control/session';
 import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
@@ -89,6 +90,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const [message, setMessage] = useState('');
   const [update, setUpdate] = useState<Update | null>(null);
   const [hidden, setHidden] = useState(false);
+  /** Whether this person takes notifications here. */
+  const [taking, setTaking] = useState<Taking>(null);
   useEffect(() => void findUpdate().then(setUpdate, console.error), []);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -204,6 +207,25 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     // The first time is when it makes sense to offer it. The phone asks.
     if (noticeUndecided(d)) await notice(d, true);
   };
+  useEffect(() => {
+    if (!userId) return;
+    setTaking(takingOf(userId));
+    void renewTaking(api, userId).catch(console.error);
+  }, [api, userId]);
+  const takeHere = async (on: boolean) => {
+    if (!userId) return;
+    try {
+      if (!on) await leaveOut(api, userId);
+      else if (await take(api, userId)) toast(t('Avisos activados', 'Notifications on'));
+      else toast(t('El navegador no deja a ConCurrent mostrar notificaciones.', 'This browser does not let ConCurrent show notifications.'));
+      setTaking(takingOf(userId));
+    } catch (error) {
+      toast(explain(error));
+    }
+  };
+  /** Somebody wants to tell this person something. */
+  const teller = (devices ?? []).find((d) => d.told);
+  const asks = teller && taking === null && (canTake() || needsHomeScreen());
   const owned = (devices ?? []).filter((d) => d.owner).map((d) => d.id).join();
   useEffect(() => {
     for (const d of devices ?? []) if (d.owner) void renewNotice(api, d).catch(console.error);
@@ -264,6 +286,17 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <span class="strip-actions">
             {device.pausedUntil && <button onClick={() => void change(device, later(device))}>+10 min</button>}
             <button onClick={() => void change(device, { paused: false })}>{t('Reanudar', 'Resume')}</button>
+          </span>
+        </aside>
+      ) : asks ? (
+        <aside class="strip" aria-label={t('Avisos', 'Notifications')}>
+          <span>
+            <b>{t(`${teller.ownerName ?? 'Quien te invitó'} quiere avisarte cuando se lo ponga.`, `${teller.ownerName ?? 'Whoever invited you'} wants to tell you when they put it on.`)}</b>
+            {!canTake() && ' ' + t('Añade ConCurrent a tu pantalla de inicio.', 'Add ConCurrent to your home screen.')}
+          </span>
+          <span class="strip-actions">
+            {canTake() && <button onClick={() => void takeHere(true)}>{t('Activar', 'Turn on')}</button>}
+            <button onClick={() => void takeHere(false)}>{t('No', 'No')}</button>
           </span>
         </aside>
       ) : update && !hidden && !postponed(update) ? (
@@ -342,6 +375,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           auth={auth}
           name={mine?.ownerName ?? undefined}
           update={update}
+          taking={userId && canTake() && (teller || taking === 'on') ? taking === 'on' : null}
+          onTake={takeHere}
           onRename={
             mine && userId
               ? async (name) => {
@@ -350,7 +385,11 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
                 }
               : null
           }
-          onLeave={() => session?.release()}
+          onLeave={async () => {
+            session?.release();
+            // Whoever signs in here next must not read what is for this person. Without a network, leaving goes first.
+            if (taking === 'on') await Promise.race([forget(api).catch(console.error), new Promise((done) => setTimeout(done, 3000))]);
+          }}
           onClose={() => setSheet(null)}
         />
       )}

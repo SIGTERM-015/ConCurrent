@@ -82,7 +82,7 @@ export async function startWorker(extraBindings = {}) {
     const url = new URL(request.url);
     if (url.host === 'broker.pishock.com') return openBroker(url);
     if (url.host === 'fcm.googleapis.com') {
-      provider.pushes.push({ path: url.pathname, authorization: request.headers.get('Authorization'), body: await request.text() });
+      provider.pushes.push({ path: url.pathname, authorization: request.headers.get('Authorization'), body: Buffer.from(await request.arrayBuffer()), encoding: request.headers.get('Content-Encoding') });
       return new Response(null, { status: provider.pushStatus });
     }
     if (request.url === issuer + '/.well-known/jwks.json') {

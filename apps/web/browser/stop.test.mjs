@@ -17,8 +17,9 @@ it('offers to stop again when the link and the stop both failed', async () => {
   w.seed();
   const page = await open();
   await linked(page);
-  await page.context().route('**/stop', (r) => r.abort());
   const { touch } = await holding(page);
+  // The link stays down: once it is back, the server says that nothing is running and the warning goes.
+  await page.context().setOffline(true);
   w.drop();
   await page.getByText('El aparato no ha confirmado la parada.').waitFor();
   await touch.up(1);

@@ -59,7 +59,7 @@ const linkSummary = ({ kind, grant }: InvitationView) =>
 
 const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'member' ? NO_NAME : KINDS[kind].label);
 
-type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView };
+type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView } | { sheet: 'tell' };
 
 export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; device: Device; onPause: () => void; onChange: () => void }) {
   const { toast } = useShell();
@@ -148,13 +148,24 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
                   <small>{summary(m)}</small>
                 </span>
               </button>
-              {m.grant && <Switch who={nameOf(m)} on={!m.grant.paused} onTurn={(on) => turn(m.grant!, on, (grant) => api.updateGrant(device.id, m.userId, grant))} />}
+              {m.grant && <Switch label={mayUse(nameOf(m))} on={!m.grant.paused} onTurn={(on) => turn(m.grant!, on, (grant) => api.updateGrant(device.id, m.userId, grant))} />}
             </div>
           ))
         )}
       </div>
       {people?.length === 0 && links.length === 0 && (
         <p class="sub pad">{t('Nadie todavía. Invita con un enlace.', 'Nobody yet. Invite someone with a link.')}</p>
+      )}
+      {people?.some(canTell) && (
+        <button class="row tell" onClick={() => setOpen({ sheet: 'tell' })}>
+          <span class="text">
+            <strong>{t('Avisar cuando me lo pongo', 'Tell people when I put it on')}</strong>
+            <small>{people.some((m) => m.told) ? `${t('A', 'To')} ${listText(people.filter((m) => m.told).map(nameOf))}` : t('A nadie', 'Nobody')}</small>
+          </span>
+          <span class="arrow" aria-hidden="true">
+            ↗
+          </span>
+        </button>
       )}
       {shared.length > 0 && (
         <>
@@ -202,6 +213,29 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
       {open?.sheet === 'link' && (
         <LinkSheet key={open.link.id} api={api} device={device} link={open.link} fresh={open.fresh} onClose={() => setOpen(null)} onSaved={saved} />
       )}
+      {open?.sheet === 'tell' && people && (
+        <Sheet title={t('Avisar cuando me lo pongo', 'Tell people when I put it on')} onClose={() => setOpen(null)}>
+          <p>{t('Les llega una notificación. Cada persona tiene que aceptarlas en su móvil o navegador.', 'They get a notification. Each person has to accept them on their phone or browser.')}</p>
+          <div class="rows">
+            {people.filter(canTell).map((m) => (
+              <div class="row" key={m.userId}>
+                <span class="text">
+                  <strong>{nameOf(m)}</strong>
+                  {m.told && !m.reachable && <small>{t('Aún no las ha aceptado. Se lo pide ConCurrent al abrirlo.', 'Not accepted yet. ConCurrent asks them when they open it.')}</small>}
+                </span>
+                <Switch
+                  label={t(`Avisar a ${nameOf(m)}`, `Tell ${nameOf(m)}`)}
+                  on={m.told}
+                  onTurn={async (on) => {
+                    await api.setTold(device.id, m.userId, on).catch((e) => toast(explain(e)));
+                    await load();
+                  }}
+                />
+              </div>
+            ))}
+          </div>
+        </Sheet>
+      )}
       {open?.sheet === 'person' && (
         <MemberSheet
           member={open.person}
@@ -218,8 +252,11 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
   );
 }
 
-/** Whether someone may use the device now. */
-function Switch({ who, on, onTurn }: { who: string; on: boolean; onTurn: (on: boolean) => Promise<void> }) {
+/** Only people with an account and a permission here. */
+const canTell = (m: DeviceMemberView) => m.kind === 'member' && m.grant !== null;
+
+const mayUse = (who: string) => t(`${who} puede usarlo`, `${who} can use it`);
+function Switch({ label, on, onTurn }: { label: string; on: boolean; onTurn: (on: boolean) => Promise<void> }) {
   /** Where it was just moved to, until the server has answered. */
   const [moved, setMoved] = useState<boolean | null>(null);
   const now = moved ?? on;
@@ -228,7 +265,7 @@ function Switch({ who, on, onTurn }: { who: string; on: boolean; onTurn: (on: bo
       role="switch"
       class="switch"
       aria-checked={now}
-      aria-label={t(`${who} puede usarlo`, `${who} can use it`)}
+      aria-label={label}
       disabled={moved !== null}
       onClick={() => (setMoved(!on), void onTurn(!on).finally(() => setMoved(null)))}
     />
@@ -250,7 +287,7 @@ function LinkRows({ links, onOpen, onTurn }: { links: InvitationView[]; onOpen: 
             </span>
           </button>
           {/* Nobody has used the link of one person yet, so there is nobody to turn off. */}
-          {link.kind !== 'member' && <Switch who={nameOfLink(link)} on={!link.grant.paused} onTurn={(on) => onTurn(link, on)} />}
+          {link.kind !== 'member' && <Switch label={mayUse(nameOfLink(link))} on={!link.grant.paused} onTurn={(on) => onTurn(link, on)} />}
         </div>
       ))}
     </div>

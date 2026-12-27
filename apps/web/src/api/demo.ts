@@ -73,6 +73,7 @@ export class DemoClient implements ApiClient {
       ownerName: 'Inés',
       linked: false,
       worn: true,
+    told: false,
       paused: false,
       pausedUntil: null,
       online: null,
@@ -87,6 +88,7 @@ export class DemoClient implements ApiClient {
       ownerName: t('Tú', 'You'),
       linked: false,
       worn: true,
+    told: false,
       paused: false,
       pausedUntil: null,
       online: null,
@@ -97,9 +99,9 @@ export class DemoClient implements ApiClient {
     [
       'collar-tuyo',
       [
-        { userId: ME, name: t('Tú', 'You'), kind: 'owner', grant: OWNER_GRANT },
-        { userId: 'vera', name: 'Vera', kind: 'member', grant: grant({ sound: true, maxIntensity: 55, games: true }) },
-        { userId: 'leo', name: 'Leo', kind: 'member', grant: null },
+        { userId: ME, name: t('Tú', 'You'), kind: 'owner', told: false, reachable: false, grant: OWNER_GRANT },
+        { userId: 'vera', name: 'Vera', kind: 'member', told: false, reachable: false, grant: grant({ sound: true, maxIntensity: 55, games: true }) },
+        { userId: 'leo', name: 'Leo', kind: 'member', told: false, reachable: false, grant: null },
       ],
     ],
   ]);
@@ -134,9 +136,9 @@ export class DemoClient implements ApiClient {
     return toDevice(this.view(deviceId));
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
-    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, paused: false, pausedUntil: null, online: null, grant: OWNER_GRANT };
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, told: false, paused: false, pausedUntil: null, online: null, grant: OWNER_GRANT };
     this.views.push(view);
-    this.people.set(view.id, [{ userId: ME, name: t('Tú', 'You'), kind: 'owner', grant: OWNER_GRANT }]);
+    this.people.set(view.id, [{ userId: ME, name: t('Tú', 'You'), kind: 'owner', told: false, reachable: false, grant: OWNER_GRANT }]);
     return toDevice(view);
   }
   async updateDevice(deviceId: string, change: DeviceChange) {
@@ -234,6 +236,11 @@ export class DemoClient implements ApiClient {
   async revokeKey() {}
   async pushKey() {
     return '';
+  }
+  async takePushes() {}
+  async dropPushes() {}
+  async setTold(deviceId: string, userId: string, told: boolean) {
+    for (const person of this.people.get(deviceId) ?? []) if (person.userId === userId) person.told = told;
   }
   /** A key for the demo would open nothing. */
   async createKey(): Promise<DeviceKeyCreated> {

@@ -25,11 +25,14 @@ type Props = {
   name: string | undefined;
   /** A newer Android app than the one this is open in. */
   update: Update | null;
-  onLeave: () => void;
+  onLeave: () => Promise<void>;
+  /** Whether they are told here when somebody puts a device on. Null when nobody tells them. */
+  taking: boolean | null;
+  onTake: (on: boolean) => Promise<void>;
   onClose: () => void;
 };
 
-export function Cuenta({ auth, name, update, onRename, onLeave, onClose }: Props) {
+export function Cuenta({ auth, name, update, taking, onTake, onRename, onLeave, onClose }: Props) {
   const { toast } = useShell();
   const about = auth.kind === 'clerk' ? auth.name : ABOUT[auth.kind];
   return (
@@ -39,6 +42,14 @@ export function Cuenta({ auth, name, update, onRename, onLeave, onClose }: Props
       <Looks />
       <div class="rows">
         <Languages />
+        {taking !== null && (
+          <button class="row" onClick={() => void onTake(!taking)}>
+            <span class="text">
+              <strong>{taking ? t('Quitar los avisos', 'Turn notifications off') : t('Activar los avisos', 'Turn notifications on')}</strong>
+              <small>{t('En este navegador, cuando alguien se lo ponga.', 'On this browser, when someone puts theirs on.')}</small>
+            </span>
+          </button>
+        )}
         {update && (
           <a class="row" href={update.url}>
             <span class="text">
@@ -61,8 +72,7 @@ export function Cuenta({ auth, name, update, onRename, onLeave, onClose }: Props
         <button
           class="row"
           onClick={() => {
-            onLeave();
-            auth.signOut().catch((error) => toast(explain(error)));
+            void onLeave().then(() => auth.signOut()).catch((error) => toast(explain(error)));
           }}
         >
           <strong class="text">{auth.kind === 'clerk' ? t('Cerrar sesión', 'Sign out') : t('Salir', 'Leave')}</strong>
