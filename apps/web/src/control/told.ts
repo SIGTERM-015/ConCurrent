@@ -2,16 +2,24 @@
 // browser they use.
 import type { ApiClient } from '../api/client';
 import { language } from '../ui/language';
-import { subscribe } from './notice';
+import { permission, subscribe } from './notice';
 
 const TOLD_KEY = 'concurrent-told';
 /** What this person said on this browser. Null is nothing yet. Another account here is asked again. */
 export type Taking = 'on' | 'off' | null;
 
-export function takingOf(userId: string): Taking {
+function saidBy(userId: string): Taking {
   const [who, what] = (localStorage.getItem(TOLD_KEY) ?? '').split(' ');
   return who === userId && (what === 'on' || what === 'off') ? what : null;
 }
+/** A yes lasts as long as the permission. When that has to be given again, so has the yes. */
+export function takingOf(userId: string): Taking {
+  const said = saidBy(userId);
+  if (said !== 'on' || permission() === 'granted') return said;
+  return permission() === 'default' ? null : 'off';
+}
+/** Whether the server may still have this browser for this person. */
+export const given = (userId: string) => saidBy(userId) === 'on';
 const say = (userId: string, what: 'on' | 'off') => localStorage.setItem(TOLD_KEY, `${userId} ${what}`);
 
 export const canTake = () => 'PushManager' in window && 'serviceWorker' in navigator;
@@ -36,7 +44,7 @@ export async function take(api: ApiClient, userId: string): Promise<boolean> {
 }
 
 export async function leaveOut(api: ApiClient, userId: string) {
-  if (takingOf(userId) === 'on') await forget(api);
+  if (given(userId)) await forget(api);
   say(userId, 'off');
 }
 
@@ -48,5 +56,5 @@ export async function forget(api: ApiClient) {
 
 /** Browsers change their address now and then, and the server forgets the ones that ended. */
 export async function renewTaking(api: ApiClient, userId: string) {
-  if (canTake() && takingOf(userId) === 'on' && Notification.permission === 'granted') await give(api);
+  if (canTake() && takingOf(userId) === 'on') await give(api);
 }

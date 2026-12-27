@@ -77,6 +77,23 @@ it('does not ask twice who said no', async () => {
   expect(await asked(page).count()).toBe(0);
   const refused = await vera('denied');
   await refused.getByRole('button', { name: 'Activar' }).tap();
-  await refused.getByText('El navegador no deja a ConCurrent mostrar notificaciones.').waitFor();
+  await refused.getByRole('dialog', { name: 'Notificaciones bloqueadas' }).waitFor();
+  await refused.getByText(/^En los ajustes del navegador/).waitFor();
   expect(w.pushes).toEqual([]);
+});
+
+it('asks again who had said yes when the permission is gone', async () => {
+  const device = world();
+  w.members.find((m) => m.userId === 'vera').told = { [device.id]: true };
+  const page = await vera('default');
+  await page.evaluate(() => localStorage.setItem('concurrent-told', 'vera on'));
+  await page.reload();
+  await asked(page).waitFor();
+  const blocked = await vera('denied');
+  await blocked.evaluate(() => localStorage.setItem('concurrent-told', 'vera on'));
+  await blocked.reload();
+  await linked(blocked);
+  expect(await asked(blocked).count()).toBe(0);
+  await blocked.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await blocked.getByRole('button', { name: /^Activar los avisos/ }).waitFor();
 });

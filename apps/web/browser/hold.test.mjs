@@ -161,3 +161,25 @@ it('says how to raise the level, before and during the hold, and marks where it 
     expect(await page.locator('.guide').count()).toBe(0);
   }
 });
+
+it('dragging beside the time neither moves the page nor loads it again, and its knob takes the finger', async () => {
+  w.seed();
+  const page = await open();
+  await linked(page);
+  await page.getByRole('button', { name: 'Toque' }).tap();
+  // Headless Chromium has no pull to refresh. This is what turns it off.
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)).toBe('none');
+  expect(await page.locator('.dial.right').evaluate((e) => getComputedStyle(e).touchAction)).toBe('none');
+  const range = page.locator('.dial.right input');
+  const before = Number(await range.inputValue());
+  const { x, y, width, height } = await range.boundingBox();
+  const { min, max } = await range.evaluate((e) => ({ min: Number(e.min), max: Number(e.max) }));
+  const at = { x: x + width / 2 - 18, y: y + height - 13 - ((before - min) / (max - min)) * (height - 26) };
+  const touch = await fingers(page);
+  await touch.down(1, at);
+  await touch.move(1, { x: at.x, y: at.y - 80 });
+  await touch.up(1);
+  expect(Number(await range.inputValue())).toBeGreaterThan(before);
+  await page.waitForTimeout(150);
+  await shot(page, 'toque-bola');
+});

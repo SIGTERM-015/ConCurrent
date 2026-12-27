@@ -49,7 +49,12 @@ function saved(): Notices {
 }
 const save = (id: string, notice: Notices[string]) => localStorage.setItem(NOTICES_KEY, JSON.stringify({ ...saved(), [id]: notice }));
 
-export const noticeOn = (device: Device) => !!saved()[device.id]?.push;
+/**
+ * What the browser lets this page do. It changes by itself: once Chrome hands the notifications to the Android app, the
+ * permission that counts is the one of the app, which may have none yet.
+ */
+export const permission = () => ('Notification' in window ? Notification.permission : 'denied');
+export const noticeOn = (device: Device) => !!saved()[device.id]?.push && permission() === 'granted';
 export const noticeUndecided = (device: Device) => inApp() && saved()[device.id] !== null && !noticeOn(device);
 
 const base64url = (key: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(key))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -81,6 +86,9 @@ export async function startNotice(api: ApiClient, device: Device): Promise<boole
   return true;
 }
 
+/** They do not want it. */
+export const refuseNotice = (device: Device) => save(device.id, null);
+
 /** Its key goes, and with it the notification. */
 export async function endNotice(api: ApiClient, device: Device) {
   const notice = saved()[device.id];
@@ -88,10 +96,10 @@ export async function endNotice(api: ApiClient, device: Device) {
   save(device.id, null);
 }
 
-/** Browsers change the address of a subscription now and then. */
+/** For who already took it. Browsers change the address of a subscription now and then, and an app installed again has no key. */
 export async function renewNotice(api: ApiClient, device: Device) {
   const notice = saved()[device.id];
-  if (!notice?.push || !inApp() || Notification.permission !== 'granted') return;
+  if (!notice || !inApp() || permission() !== 'granted') return;
   const now = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
   if (now?.endpoint !== notice.push) await startNotice(api, device);
 }
