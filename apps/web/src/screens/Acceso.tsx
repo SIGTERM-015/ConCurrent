@@ -59,8 +59,6 @@ const linkSummary = ({ kind, grant }: InvitationView) =>
 
 const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'member' ? NO_NAME : KINDS[kind].label);
 
-const pausedLabel = (grant: Grant) => (grant.paused ? PAUSED : t('Reanudado', 'Resumed'));
-
 type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView };
 
 export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; device: Device; onPause: () => void; onChange: () => void }) {
@@ -95,6 +93,17 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
     setOpen(null);
     void load();
   };
+
+  /** Turns one person, link or key off for a while, or on again. What they may do stays as it was. */
+  const turn = async (grant: Grant, on: boolean, save: (next: Grant) => Promise<unknown>) => {
+    try {
+      await save({ ...grant, paused: on ? undefined : true });
+    } catch (e) {
+      toast(explain(e));
+    }
+    await load();
+  };
+  const turnLink = (link: InvitationView, on: boolean) => turn(link.grant, on, (grant) => api.updateInvitation(device.spaceId, link.id, grant));
 
   const keys = links.filter((link) => link.kind === 'key');
   const shared = links.filter((link) => link.kind !== 'key');
@@ -131,16 +140,16 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
           <p class="sub pad">{t('Cargando…', 'Loading…')}</p>
         ) : (
           people.map((m, i) => (
-            <button class="row" key={m.userId} onClick={() => setOpen({ sheet: 'person', person: m })}>
-              <img class={'mini' + (i % 2 ? ' alt' : '')} src={printURL()} alt="" />
-              <span class="text">
-                <strong>{nameOf(m)}</strong>
-                <small>{summary(m)}</small>
-              </span>
-              <span class="arrow" aria-hidden="true">
-                ↗
-              </span>
-            </button>
+            <div class={'row' + (m.grant?.paused ? ' off' : '')} key={m.userId}>
+              <button class="opens" onClick={() => setOpen({ sheet: 'person', person: m })}>
+                <img class={'mini' + (i % 2 ? ' alt' : '')} src={printURL()} alt="" />
+                <span class="text">
+                  <strong>{nameOf(m)}</strong>
+                  <small>{summary(m)}</small>
+                </span>
+              </button>
+              {m.grant && <Switch who={nameOf(m)} on={!m.grant.paused} onTurn={(on) => turn(m.grant!, on, (grant) => api.updateGrant(device.id, m.userId, grant))} />}
+            </div>
           ))
         )}
       </div>
@@ -150,7 +159,7 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
       {shared.length > 0 && (
         <>
           <h2 class="section-title">{t('Enlaces', 'Links')}</h2>
-          <LinkRows links={shared} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
+          <LinkRows links={shared} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
         </>
       )}
       {people && (
@@ -173,7 +182,7 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
               </a>
             </span>
           </p>
-          {keys.length > 0 && <LinkRows links={keys} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
+          {keys.length > 0 && <LinkRows links={keys} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />}
         </>
       )}
       {open?.sheet === 'invite' && (
@@ -199,7 +208,7 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
           onClose={() => setOpen(null)}
           onSave={async (grant) => {
             await api.updateGrant(device.id, open.person.userId, grant);
-            saved(grant.paused === open.person.grant?.paused ? SAVED : pausedLabel(grant));
+            saved(SAVED);
           }}
           onRemove={() => api.removeMember(device.spaceId, open.person.userId)}
           onRemoved={() => saved(t('Acceso quitado', 'Access removed'))}
@@ -209,22 +218,40 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
   );
 }
 
-function LinkRows({ links, onOpen }: { links: InvitationView[]; onOpen: (link: InvitationView) => void }) {
+/** Whether someone may use the device now. */
+function Switch({ who, on, onTurn }: { who: string; on: boolean; onTurn: (on: boolean) => Promise<void> }) {
+  /** Where it was just moved to, until the server has answered. */
+  const [moved, setMoved] = useState<boolean | null>(null);
+  const now = moved ?? on;
+  return (
+    <button
+      role="switch"
+      class="switch"
+      aria-checked={now}
+      aria-label={t(`${who} puede usarlo`, `${who} can use it`)}
+      disabled={moved !== null}
+      onClick={() => (setMoved(!on), void onTurn(!on).finally(() => setMoved(null)))}
+    />
+  );
+}
+
+function LinkRows({ links, onOpen, onTurn }: { links: InvitationView[]; onOpen: (link: InvitationView) => void; onTurn: (link: InvitationView, on: boolean) => Promise<void> }) {
   return (
     <div class="rows">
       {links.map((link) => (
-        <button class="row" key={link.id} onClick={() => onOpen(link)}>
-          <span class="token">
-            <Icon name={link.kind === 'key' ? 'clave' : 'enlace'} />
-          </span>
-          <span class="text">
-            <strong>{nameOfLink(link)}</strong>
-            <small>{linkSummary(link)}</small>
-          </span>
-          <span class="arrow" aria-hidden="true">
-            ↗
-          </span>
-        </button>
+        <div class={'row' + (link.grant.paused ? ' off' : '')} key={link.id}>
+          <button class="opens" onClick={() => onOpen(link)}>
+            <span class="token">
+              <Icon name={link.kind === 'key' ? 'clave' : 'enlace'} />
+            </span>
+            <span class="text">
+              <strong>{nameOfLink(link)}</strong>
+              <small>{linkSummary(link)}</small>
+            </span>
+          </button>
+          {/* Nobody has used the link of one person yet, so there is nobody to turn off. */}
+          {link.kind !== 'member' && <Switch who={nameOfLink(link)} on={!link.grant.paused} onTurn={(on) => onTurn(link, on)} />}
+        </div>
       ))}
     </div>
   );
@@ -297,7 +324,6 @@ function MemberSheet({
         <button class="action" onClick={submit} disabled={busy || !changed}>
           {busy ? t('Guardando…', 'Saving…') : t('Guardar', 'Save')}
         </button>
-        {member.grant && <PauseButton grant={member.grant} busy={busy} onSave={(grant) => run(() => onSave(grant))} />}
         {member.kind === 'member' && (
           <button class="plain" onClick={() => setRemoving(true)}>
             {t('Quitar acceso', 'Remove access')}
@@ -305,15 +331,6 @@ function MemberSheet({
         )}
       </div>
     </Sheet>
-  );
-}
-
-/** Holds one person back, or lets them on, at once and without touching what they may do. */
-function PauseButton({ grant, busy, onSave }: { grant: Grant; busy: boolean; onSave: (g: Grant) => void }) {
-  return (
-    <button class="plain" disabled={busy} onClick={() => onSave({ ...grant, paused: grant.paused ? undefined : true })}>
-      {grant.paused ? t('Reanudar', 'Resume') : t('Pausar', 'Pause')}
-    </button>
   );
 }
 
@@ -673,7 +690,6 @@ function LinkSheet({
             {copied ? COPIED : t('Copiar enlace', 'Copy link')}
           </button>
         )}
-        {link.kind !== 'member' && !fresh && <PauseButton grant={link.grant} busy={busy} onSave={(next) => save(next, pausedLabel(next))} />}
         <button class="plain" onClick={() => setRevoking(true)}>
           {t('Anular', 'Revoke')}
         </button>

@@ -203,12 +203,40 @@ it('pauses everyone in one tap, and they see it at once', async () => {
   await page.getByRole('button', { name: 'Reanudar' }).tap();
   await vera.getByText('Mantén pulsado y desliza').waitFor();
   expect(w.members.find((m) => m.userId === 'vera').grants[device.id]).toEqual(VERA);
-  await page.getByRole('button', { name: /^Vera/ }).tap();
-  await shot(page, 'pausa-vera-phone');
-  await page.getByRole('button', { name: 'Pausar', exact: true }).tap();
-  await vera.getByText('Ada lo ha pausado.').waitFor();
-  expect(w.members.find((m) => m.userId === 'vera').grants[device.id]).toEqual({ ...VERA, paused: true });
 });
+
+for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }]])
+  it(`turns one person off and on, and nobody else (${size})`, async () => {
+    const { space, device } = w.seed();
+    const grantOf = (id) => w.members.find((m) => m.userId === id).grants[device.id];
+    for (const [userId, name] of [['vera', 'Vera'], ['leo', 'Leo']]) w.members.push({ spaceId: space.id, userId, name, grants: { [device.id]: { ...VERA } } });
+    w.invitations.set('AAAA-BBBB-CCCC', { kind: 'guest', name: 'Fiesta', grant: { ...VERA }, devices: [device.id] });
+    const page = await open(options, { path: '/#/acceso' });
+    const vera = await open(PHONE, { user: 'vera' });
+    const leo = await open(PHONE, { user: 'leo' });
+    await Promise.all([linked(vera), linked(leo)]);
+    const { touch } = await holding(vera);
+    const flip = page.getByRole('switch', { name: 'Vera puede usarlo' });
+    expect(await flip.getAttribute('aria-checked')).toBe('true');
+    await flip.tap();
+    await vera.getByText('Ada lo ha pausado.').waitFor();
+    await touch.up(1);
+    await until(async () => (await flip.getAttribute('aria-checked')) === 'false' && (await flip.isEnabled()));
+    expect(grantOf('vera')).toEqual({ ...VERA, paused: true });
+    expect(grantOf('leo')).toEqual(VERA);
+    await page.getByRole('switch', { name: 'Fiesta puede usarlo' }).tap();
+    await until(() => w.invitations.get('AAAA-BBBB-CCCC').grant.paused === true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await page.waitForTimeout(200);
+    await shot(page, `interruptor-${size}`);
+    const before = holds().length;
+    const other = await holding(leo);
+    await other.touch.up(1);
+    expect(holds().length).toBeGreaterThan(before);
+    await flip.tap();
+    await vera.getByText('Mantén pulsado y desliza').waitFor();
+    expect(grantOf('vera')).toEqual(VERA);
+  });
 
 it('makes a key for an assistant, with its address', async () => {
   w.seed();

@@ -226,6 +226,13 @@ p.device { margin: 0; }
 .rows { border-top: 1px solid var(--hair); margin-top: 14px; }
 .row { display: flex; width: 100%; gap: 14px; align-items: center; padding: 15px 0; text-align: left; border-bottom: 1px solid var(--hair); }
 .row .text { flex: 1; min-width: 0; }
+.row .opens { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; text-align: left; }
+.row.off .opens > :not(.text), .row.off strong { opacity: 0.45; }
+.switch { flex: none; position: relative; width: 58px; height: 44px; }
+.switch::before { content: ''; position: absolute; inset: 7px 3px; border-radius: 15px; border: 1.5px solid var(--muted); transition: background 0.15s; }
+.switch::after { content: ''; position: absolute; top: 12px; left: 8px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform 0.15s; }
+.switch[aria-checked='true']::before { background: var(--ink); border-color: var(--ink); }
+.switch[aria-checked='true']::after { background: var(--paper); transform: translateX(22px); }
 .row strong { display: block; font: normal 25px/1.2 var(--serif); letter-spacing: -0.035em; }
 .row small { color: var(--muted); font-size: 13px; display: block; margin-top: 3px; }
 .mini { width: 36px; height: 47px; object-fit: contain; flex: none; }
