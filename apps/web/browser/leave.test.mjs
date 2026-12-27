@@ -26,8 +26,7 @@ for (const [how, leave] of Object.entries(leaving))
     expect(w.messages.length).toBe(count);
     if (how === 'the finger lifts' || how === 'the window loses focus') {
       await touch.up(1).catch(() => {});
-      const button = await centre(page.locator('.hold'));
-      await touch.down(2, button);
+      await touch.down(2, await centre(page.locator('.touch')));
       await until(() => last() === 'hold');
       await touch.up(2);
       await until(() => last() === 'release');

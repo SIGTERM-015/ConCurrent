@@ -266,7 +266,6 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <Entry title="Nada que tocar" text="Esta invitación ya no tiene ningún aparato." retry={() => void load()} />
         ) : page === 'Control' ? (
           <Control
-            api={api}
             session={session}
             state={live}
             online={device.online}

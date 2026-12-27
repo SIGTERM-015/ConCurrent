@@ -82,7 +82,7 @@ it('looks right in the dark', async () => {
     await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
     await page.getByRole('button', { name: 'Juegos' }).click();
     await shot(page, `oscuro-juegos-${size}`);
-    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByRole('button', { name: 'Deslizar' }).click();
     for (const name of ['Acceso', 'Aparatos']) {
       await page.getByRole('button', { name, exact: true }).click();
       await page.waitForTimeout(150);

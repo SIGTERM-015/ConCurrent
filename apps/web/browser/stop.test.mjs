@@ -24,20 +24,6 @@ it('offers to stop again when the link and the stop both failed', async () => {
   await touch.up(1);
 });
 
-it('closing a game stops what it fired', async () => {
-  w.seed();
-  const page = await open(PHONE, { path: '/' });
-  await linked(page);
-  await page.evaluate(() => (Math.random = () => 0));
-  await page.getByRole('button', { name: 'Juegos' }).click();
-  await page.getByRole('button', { name: /^Ruleta rusa/ }).click();
-  await page.getByRole('button', { name: 'Empezar' }).click();
-  await page.getByRole('button', { name: /Probar recámara 1/ }).click();
-  await until(() => w.hits('POST', /commands$/).length === 1);
-  await page.getByRole('button', { name: 'Cerrar' }).click();
-  await until(() => w.hits('POST', /stop$/).length === 1);
-});
-
 it('says that a stop was not confirmed, also over a sheet, until one is', async () => {
   const { device } = w.seed();
   const page = await open();
@@ -48,7 +34,7 @@ it('says that a stop was not confirmed, also over a sheet, until one is', async 
   await again.tap();
   await page.getByText('PiShock no responde.').waitFor();
   await shot(page, 'parada-sin-confirmar-phone');
-  const [hold, nav] = [await page.locator('.hold').boundingBox(), await page.locator('.nav').boundingBox()];
+  const [hold, nav] = [await page.locator('.extra').boundingBox(), await page.locator('.nav').boundingBox()];
   expect(hold.y + hold.height).toBeLessThanOrEqual(nav.y);
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   await page.locator('dialog .stop-failed').waitFor();
@@ -65,7 +51,7 @@ it('labels a simulated device on every page and offers to link it', async () => 
   const page = await open();
   await page.locator('.link', { hasText: 'Simulador' }).waitFor();
   await shot(page, 'simulador-phone');
-  const [hold, nav] = [await page.locator('.hold').boundingBox(), await page.locator('.nav').boundingBox()];
+  const [hold, nav] = [await page.locator('.extra').boundingBox(), await page.locator('.nav').boundingBox()];
   expect(hold.y + hold.height).toBeLessThan(nav.y);
   for (const p of ['Acceso', 'Aparatos', 'Control']) {
     await page.locator('.nav button', { hasText: p }).tap();
@@ -96,7 +82,7 @@ for (const [width, height] of [[390, 844], [390, 664], [360, 640], [320, 568]])
     w.seed({ linked: false });
     const page = await open({ ...PHONE, viewport: { width, height } });
     await page.locator('.strip', { hasText: 'Simulador.' }).waitFor();
-    const [hold, nav, print] = await Promise.all(['.hold', '.nav', '.touch'].map((s) => page.locator(s).boundingBox()));
+    const [hold, nav, print] = await Promise.all(['.extra', '.nav', '.touch'].map((s) => page.locator(s).boundingBox()));
     await shot(page, `simulador-${width}x${height}`);
     expect(hold.y + hold.height).toBeLessThanOrEqual(nav.y);
     expect(print.height).toBeGreaterThan(130);

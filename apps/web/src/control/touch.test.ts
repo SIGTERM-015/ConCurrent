@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { draw, levelForRing, player, ringLevels } from './touch';
+import { maxTapMs, tapMs, draw, levelForRing, player, ringLevels } from './touch';
 
 it('gives the outer ring the cap, and a finger past the edge no more than that', () => {
   expect(ringLevels(100)).toEqual([20, 30, 50, 65, 100]);
@@ -28,4 +28,10 @@ it('keeps its place when the speed changes', () => {
 it('draws inside the range and the time', () => {
   expect(draw([10, 30], 2000, () => 0)).toEqual({ level: 10, ms: 300 });
   expect(draw([10, 30], 2000, () => 1)).toEqual({ level: 30, ms: 2000 });
+});
+
+it('a tap never asks for more time than the grant gives, and ends just before the limit', () => {
+  const lent = (maxDuration: number | null) => ({ grant: { maxDuration } });
+  expect([null, 60, 5, 0.1].map((s) => maxTapMs(lent(s)))).toEqual([10_000, 10_000, 5000, 300]);
+  expect([tapMs(lent(null), 8000), tapMs(lent(5), 5000), tapMs(lent(5), 1000)]).toEqual([8000, 4850, 1000]);
 });

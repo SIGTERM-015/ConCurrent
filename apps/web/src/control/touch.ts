@@ -1,7 +1,8 @@
 // The ways of touching the print, besides the plain drag. Pure: no DOM and no timers.
-import { clampLevel } from './gesture';
+import { longestMs, type Grant } from '@concurrent/core';
+import { clamp, clampLevel } from './gesture';
 
-export const TOUCHES = ['arrastre', 'anillos', 'toque', 'azar', 'ritmo', 'corazon'] as const;
+export const TOUCHES = ['arrastre', 'anillos', 'toque', 'azar', 'ritmo', 'corazon', 'juegos'] as const;
 export type Touch = (typeof TOUCHES)[number];
 
 /** Share of the cap in each ring, from the centre out. */
@@ -40,6 +41,10 @@ export function player(settings: () => { rhythm: Rhythm; speed: number; range: R
 
 export const MIN_TAP_MS = 300;
 export const MAX_TAP_MS = 10_000;
+/** The longest tap this person can choose. */
+export const maxTapMs = ({ grant }: { grant: Pick<Grant, 'maxDuration'> }) => clamp(longestMs(grant), MIN_TAP_MS, MAX_TAP_MS);
+/** How long to send for. It lets go just before the limit would cut it. */
+export const tapMs = ({ grant }: { grant: Pick<Grant, 'maxDuration'> }, ms: number) => Math.max(MIN_TAP_MS, Math.min(ms, longestMs(grant) - 150));
 /** One draw of Azar: a level in the range, for a time up to `maxMs`. */
 export const draw = (range: Range, maxMs: number, random = Math.random) => ({
   level: Math.round(range[0] + (range[1] - range[0]) * random()),

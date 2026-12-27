@@ -255,10 +255,15 @@ export class ControlSession {
     return this.grip === grip;
   }
 
+  /** Whether a touch would do something now. */
+  ready() {
+    return this._state.link === 'up' && this.grip === null && this._state.mode !== null && !this.device.grant.paused;
+  }
+
   /** Begin a hold, at the level on screen unless told otherwise. False when it cannot be held or something already holds it. */
   press(grip: Grip, from = this.target): boolean {
-    const { link, mode } = this._state;
-    if (link !== 'up' || this.grip !== null || mode === null || this.device.grant.paused) return false;
+    const { mode } = this._state;
+    if (!this.ready() || mode === null) return false;
     this.grip = grip;
     const level = clampLevel(from, this.device.cap);
     this.set({ holding: true, level, atCap: this.walled(level), notice: null });
