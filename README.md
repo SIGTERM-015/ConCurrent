@@ -15,7 +15,7 @@
   <a href="https://sigterm-015.github.io/ConCurrent/"><b>Documentation</b></a>
 </p>
 
-ConCurrent is a remote for PiShock and OpenShock devices. You hold a fingerprint and slide to change the intensity, and you decide who else can do it, how strong and for how long. It works in the browser and on Android, in English and Spanish, and you can host it yourself on a single Cloudflare Worker.
+ConCurrent is a remote for PiShock and OpenShock (experimental) devices. You hold a fingerprint and slide to change the intensity, and you decide who else can do it, how strong and for how long. It works in the browser and on Android, in English and Spanish, and you can host it yourself on a single Cloudflare Worker.
 
 The demo needs no account and no device.
 
@@ -94,7 +94,7 @@ flowchart LR
 
 Every command passes the same permission check, whatever sent it, and one Durable Object per device decides what goes out. Provider credentials are encrypted and never returned. More in [Architecture](docs/architecture.md).
 
-The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
+The PiShock driver is used with real hardware. OpenShock support is experimental and has only been tested against a stand-in of its API, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
 
 ## Run your own
 
@@ -105,6 +105,7 @@ git clone https://github.com/SIGTERM-015/ConCurrent.git
 cd ConCurrent
 pnpm install
 pnpm setup:local   # local secrets and database
+pnpm --filter @concurrent/web build
 pnpm dev
 ```
 

@@ -18,7 +18,7 @@ The nightly has two icons, and the page chooses with `intent://icon/<dusk|aurora
    ```
 
 3. Open the APK on your Android device (Android 8.0 / API 26 or newer) and allow installation from your browser or file manager.
-4. Launch **ConCurrent** and sign in (Google, Discord, email/password, or passkeys work natively inside the Trusted Web Activity). Verified guest links (`https://<host>/g/...`) open straight in the app.
+4. Launch **ConCurrent** and sign in inside the Trusted Web Activity. Our servers offer **Discord** and **email**; self-hosted servers offer whatever sign-in methods the deployer enables in Clerk. Verified guest links (`https://<host>/g/...`) open straight in the app.
 
 ## Home-screen widget
 
@@ -104,9 +104,9 @@ Set `ANDROID_CERT_SHA256` on the Worker (comma-separated if you rotate keys) so 
 
 The `release` workflow builds and attaches `concurrent-<version>.apk` when `apps/android` changed since the last release of the channel (included in `SHA256SUMS` and the provenance attestation) when all four repository secrets are set:
 
-- `ANDROID_KEYSTORE_BASE64` — `base64 -w0 concurrent-release.jks`
-- `ANDROID_KEYSTORE_PASSWORD` — keystore password
-- `ANDROID_KEY_ALIAS` — key alias
-- `ANDROID_KEY_PASSWORD` — key password
+- `ANDROID_KEYSTORE_BASE64`: `base64 -w0 concurrent-release.jks`
+- `ANDROID_KEYSTORE_PASSWORD`: keystore password
+- `ANDROID_KEY_ALIAS`: key alias
+- `ANDROID_KEY_PASSWORD`: key password
 
 When any of the four secrets is missing, the workflow skips the APK with a notice and still publishes the Worker tarball.
