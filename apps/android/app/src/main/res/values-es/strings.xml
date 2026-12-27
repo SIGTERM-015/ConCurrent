@@ -41,6 +41,7 @@
     <string name="icon_fingerprint_desc">Logo de ConCurrent</string>
 
     <string name="worn_channel">Mientras lo llevas puesto</string>
+    <string name="messages_channel">Personas</string>
     <string name="worn_on">Puesto</string>
     <string name="worn_paused">En pausa</string>
     <string name="worn_paused_until">En pausa hasta las %1$s</string>

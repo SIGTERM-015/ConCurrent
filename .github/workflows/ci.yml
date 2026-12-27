@@ -43,7 +43,7 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @concurrent/e2e exec playwright install --with-deps --only-shell chromium
+      - run: pnpm --filter @concurrent/e2e exec playwright install --with-deps chromium
       - run: pnpm build
       - run: pnpm test:browser
 

@@ -1,3 +1,4 @@
+import { chromium } from 'playwright';
 import { expect, it } from 'vitest';
 import { linked, open, PHONE, shot, until, w } from './harness.mjs';
 
@@ -96,4 +97,26 @@ it('asks again who had said yes when the permission is gone', async () => {
   expect(await asked(blocked).count()).toBe(0);
   await blocked.getByRole('button', { name: 'Tu cuenta' }).tap();
   await blocked.getByRole('button', { name: /^Activar los avisos/ }).waitFor();
+});
+
+it('shows the message with the icons of the app', async () => {
+  // The headless shell of the other tests never allows notifications.
+  const chrome = await chromium.launch({ channel: 'chromium' });
+  try {
+    const context = await chrome.newContext();
+    await context.grantPermissions(['notifications'], { origin: w.origin });
+    const page = await context.newPage();
+    await page.goto(`${w.origin}/?demo`);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    const cdp = await context.newCDPSession(page);
+    const registration = new Promise((resolve) => cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => e.registrations[0] && resolve(e.registrations[0].registrationId)));
+    await cdp.send('ServiceWorker.enable');
+    await cdp.send('ServiceWorker.deliverPushMessage', { origin: w.origin, registrationId: await registration, data: JSON.stringify({ title: 'Ada se lo ha puesto', body: 'Collar', tag: 'told' }) });
+    const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, new URL(n.icon).pathname, new URL(n.badge).pathname]));
+    await until(async () => (await shown()).length === 1);
+    expect(await shown()).toEqual([['Ada se lo ha puesto', 'Collar', '/icon-192.png', '/badge-96.png']]);
+    expect((await context.request.get(`${w.origin}/badge-96.png`)).headers()['content-type']).toBe('image/png');
+  } finally {
+    await chrome.close();
+  }
 });

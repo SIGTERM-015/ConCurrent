@@ -43,6 +43,7 @@
     <string name="icon_fingerprint_desc">ConCurrent logo</string>
 
     <string name="worn_channel">While you wear it</string>
+    <string name="messages_channel">People</string>
     <string name="worn_on">Wearing</string>
     <string name="worn_paused">Paused</string>
     <string name="worn_paused_until">Paused until %1$s</string>

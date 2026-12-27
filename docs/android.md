@@ -55,7 +55,7 @@ While its owner says they wear a device, their phone can show a notification tha
 
 Before the app could show notifications, Chrome asked for the permission itself. Chrome looks at an app once per run, so after an update it may go on like that until it is closed. From then on the permission is the one of the app, and the page asks again whoever had said yes.
 
-A notification with a message, such as somebody else putting their device on, is shown by the app as it comes.
+A notification with a message, such as somebody else putting their device on, is drawn again by the app with its own icon. The browser cannot read a vector icon from the app and would use its own. Where the browser shows it, `badge` in `sw.js` gives it the icon.
 
 ## Updates
 

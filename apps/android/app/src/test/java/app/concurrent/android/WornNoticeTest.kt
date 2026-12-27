@@ -1,7 +1,9 @@
 package app.concurrent.android
 
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
@@ -206,5 +208,30 @@ class WornNoticeTest {
         assertEquals(WornKey("dev-2", secret), WornDelegationService.keyIn(tag))
         assertEquals("https://${BuildConfig.CONCURRENT_HOST}", WornDelegationService.keyIn(tag)!!.server)
         for (other in listOf("p#https://concurrent.sigterm.vodka/#1worn-changed", "worn-key~dev-2~nope", "worn-key~../x~$secret")) assertNull(WornDelegationService.keyIn(other))
+    }
+
+    @Test
+    fun `a message of the site looks like one of the app and still opens the page`() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel("site", "General", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(context, 1, Intent("open"), PendingIntent.FLAG_IMMUTABLE)
+        val close = PendingIntent.getBroadcast(context, 2, Intent("close"), PendingIntent.FLAG_IMMUTABLE)
+        val from = Notification.Builder(context, "site")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSubText("concurrent.example")
+            .setContentTitle("Ada put it on")
+            .setContentText("Collar")
+            .setContentIntent(open)
+            .setDeleteIntent(close)
+            .build()
+        assertTrue(WornDelegationService.showMessage(context, "p#told", 7, from))
+        val shown = shadowOf(manager).getNotification("p#told", 7)
+        assertEquals(R.drawable.ic_fingerprint, shown.smallIcon.resId)
+        assertEquals("Ada put it on", shown.extras.getCharSequence(Notification.EXTRA_TITLE))
+        assertEquals("Collar", shown.extras.getCharSequence(Notification.EXTRA_TEXT))
+        assertNull(shown.extras.getCharSequence(Notification.EXTRA_SUB_TEXT))
+        assertEquals(open, shown.contentIntent)
+        assertEquals(close, shown.deleteIntent)
+        assertEquals("People", manager.getNotificationChannel(shown.channelId).name)
     }
 }
