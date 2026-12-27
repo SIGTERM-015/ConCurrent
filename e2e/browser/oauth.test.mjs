@@ -60,7 +60,7 @@ test('the example of the guide connects someone who has to sign in first', async
 	await owner.goto(world.origin + '/#/acceso');
 	await owner.reload();
 	await owner.getByText(/^(Avanzado|Advanced)$/).click();
-	await owner.getByText('My lights').waitFor();
+	await owner.getByText('My lights', { exact: true }).waitFor();
 	// An address that is not there is not the page of the app.
 	assert.equal((await fetch(world.origin + '/.well-known/openid-configuration')).status, 404);
 	assert.deepEqual(world.unexpected, []);

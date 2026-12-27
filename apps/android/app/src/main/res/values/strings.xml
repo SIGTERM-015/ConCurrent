@@ -52,4 +52,10 @@
     <string name="worn_resume">Resume</string>
     <string name="worn_take_off">Take it off</string>
     <string name="worn_failed">That did not get through. Tap again.</string>
+
+    <string name="who_owner">You</string>
+    <string name="who_unnamed">No name</string>
+    <string name="who_guest">Public link</string>
+    <string name="who_key">API key</string>
+    <string name="who_with_app">%1$s with %2$s</string>
 </resources>

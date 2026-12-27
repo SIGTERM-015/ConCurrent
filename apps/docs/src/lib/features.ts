@@ -31,7 +31,7 @@ export const FEATURES: Feature[] = [
 	{
 		name: 'Sharing with grants',
 		summary:
-			'Personal invitations and public links with per-device limits or no limits, individual switches, pause everyone, and wearing notifications.',
+			'Personal invitations and public links with per-device limits or no limits, individual switches, pause everyone, a history of who used the device, and wearing notifications.',
 		status: 'built',
 		page: 'using/sharing',
 	},

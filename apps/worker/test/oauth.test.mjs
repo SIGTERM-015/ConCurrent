@@ -91,6 +91,9 @@ it('goes from the address of the server to a command, as an assistant does', asy
   await w.json(f.device + '/stop', jwt, 'POST');
   const rows = await w.db.prepare("SELECT actor FROM audit_log WHERE deviceId=? AND actor LIKE 'integration:%'").bind(f.id).all();
   expect(rows.results.map((r) => r.actor)).toEqual(Array(2).fill(expect.stringMatching(/^integration:[\w-]{36}:Lights:owner$/)));
+  // The person who authorised it, and through what.
+  expect((await w.json(f.device + '/history')).uses).toMatchObject([{ who: 'owner', app: 'Lights', mode: 'vibrate', intensity: 30 }]);
+  expect((await w.call(f.device + '/history', jwt)).status).toBe(403);
 });
 
 it('keeps only hashes of codes, tokens and secrets', async () => {

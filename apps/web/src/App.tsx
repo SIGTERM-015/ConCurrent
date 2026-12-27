@@ -39,7 +39,7 @@ function pageInHash(): Page | undefined {
 const buzz = (p: Haptic) => navigator.vibrate?.(p);
 
 /** Everything about a device that changes what its control may do. */
-const accessKey = ({ online: _, paused: __, pausedUntil: ___, ...rest }: Device) => JSON.stringify(rest);
+const accessKey = ({ online: _, paused: __, pausedUntil: ___, lastUse: ____, ...rest }: Device) => JSON.stringify(rest);
 
 const CHOSEN_KEY = 'concurrent-aparatos';
 function savedChoice(): string[] {

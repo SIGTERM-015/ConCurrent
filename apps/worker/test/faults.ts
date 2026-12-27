@@ -11,6 +11,7 @@ const gate = async (sql: string) => {
 const wrap = (db: any) => ({
   prepare(sql: string) {
     const st = (s: any): any => ({
+      raw: s,
       bind: (...a: any[]) => st(s.bind(...a)),
       first: async (...a: any[]) => (await gate(sql), s.first(...a)),
       all: async () => (await gate(sql), s.all()),
@@ -18,6 +19,7 @@ const wrap = (db: any) => ({
     });
     return st(db.prepare(sql));
   },
+  batch: (statements: any[]) => db.batch(statements.map((s) => s.raw)),
 });
 export class DeviceSession extends Base {
   constructor(ctx: any, env: any) {

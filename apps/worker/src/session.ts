@@ -26,6 +26,16 @@ export type Client = { device: string; actor: Actor; socket: string | null };
  */
 type Attachment = Client & { socket: string; pressing: boolean; mustLift: boolean };
 
+/** One row of the history: an output, for as long as its mode stays the same. */
+type Use = {
+  /** Null until it is written. */
+  row: number | null;
+  mode: DriverCommand['mode'];
+  /** The level it began at, and the highest it went. */
+  from: number;
+  peak: number;
+  since: number;
+};
 /** One continuous output, delivered as a chain of short pulses. */
 type Output = {
   client: Client;
@@ -47,8 +57,12 @@ type Output = {
   playing: Pick<DriverCommand, 'mode' | 'intensity'> | null;
   /** When the last pulse left. */
   sentAt: number;
+  /** What the history says of it now. Null until something reached the device. */
+  use: Use | null;
   /** The driver that sent the last pulse. Lost in a restart. */
   driver?: DeviceDriver;
+  /** Done when the rows of its uses are written. Lost in a restart. */
+  logged?: Promise<void>;
 };
 /** A start waiting for its permission check. Removing it from `starting` cancels it. */
 type Start = { client: Client; mode: DriverCommand['mode']; intensity: number; durationMs: number };
@@ -63,6 +77,8 @@ const FALLBACK_ALARM_MS = 5000;
 const NUDGE_EVERY_MS = 20_000;
 /** Staying awake is billed, and people forget to say that they took it off. This long after the last use it ends. */
 const AWAKE_MS = 12 * 3_600_000;
+/** Many uses in a row wake the phones only this often. Each of them reads the device, which also asks its provider. */
+const TELL_EVERY_MS = 10_000;
 /** Requests that may go out faster than the provider's pace before new ones wait. */
 const BURST = 10;
 export const TOKEN_EXPIRED = 4401;
@@ -119,6 +135,9 @@ export class DeviceSession extends DurableObject<Env> {
   /** Set while the device is worn and its driver has something to keep awake. */
   private awake: { device: string; since: number } | null = null;
   private nudgeAt = 0;
+  /** When the phones were last told of a use, and the timer that tells them of the ones since. */
+  private toldAt = 0;
+  private telling: ReturnType<typeof setTimeout> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -307,6 +326,7 @@ export class DeviceSession extends DurableObject<Env> {
       sent: false,
       playing: null,
       sentAt: 0,
+      use: null,
     };
     this.output = out;
     this.lastCommandAt = now;
@@ -316,7 +336,8 @@ export class DeviceSession extends DurableObject<Env> {
       this.nudgeAt = Date.now() + NUDGE_EVERY_MS;
       await this.keepAwake(client.device).catch((error) => console.error('awake', error));
     }
-    await this.log(client, permission.spaceId, check.allowed ? check.clamped : command, failure ? failure.error : this.simulated ? 'simulated' : 'sent');
+    if (failure && !out.use) await this.log(client, permission.spaceId, check.allowed ? check.clamped : command, failure.error);
+    await out.logged;
     return failure;
   }
 
@@ -421,6 +442,8 @@ export class DeviceSession extends DurableObject<Env> {
     this.sending = sending;
     const sent = await sending;
     if (this.sending === sending) this.sending = null;
+    // Also when the output ended meanwhile: it was felt.
+    if (sent.ok) this.note(out, permission.spaceId, command, left);
     if (this.output !== out) return null;
     if (!sent.ok && out.playing) return this.finish(out, { error: 'send_failed', detail: sent.error });
     this.plan(out, now + Math.min(driver.timing.renewMs, left));
@@ -458,7 +481,10 @@ export class DeviceSession extends DurableObject<Env> {
     const out = this.output;
     this.output = null;
     clearTimeout(this.timer);
-    if (out?.sent) this.lastCommandAt = Date.now();
+    if (out?.sent) {
+      this.lastCommandAt = Date.now();
+      this.ctx.waitUntil(this.settle(out, this.sending));
+    }
     return out;
   }
 
@@ -713,7 +739,7 @@ export class DeviceSession extends DurableObject<Env> {
     if (this.stopping)
       saved.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, stopUnconfirmed: true };
     if (out) {
-      const { driver: _, ...plain } = out;
+      const { driver: _, logged: __, ...plain } = out;
       saved.output = plain;
     }
     await this.ctx.storage.put('state', saved);
@@ -731,16 +757,77 @@ export class DeviceSession extends DurableObject<Env> {
       console.error('save', error);
     }
   }
-  /** Losing an audit row must never break an output or a stop. */
-  private async log(client: Client, spaceId: string, command: Command, outcome: string) {
+
+  // History
+
+  /** A pulse reached the device. A new mode is a new use, so nobody can hide a shock behind a vibration. */
+  private note(out: Output, spaceId: string, { mode, intensity }: DriverCommand, left: number) {
+    const { client, use: before, logged } = out;
+    if (before?.mode === mode) return void (before.peak = Math.max(before.peak, intensity));
+    const use: Use = (out.use = { row: null, mode, from: intensity, peak: intensity, since: out.sentAt });
+    // How long a hold takes is known when it ends.
+    const command = { mode, intensity, ...(client.socket === null && { durationMs: left }) };
+    const outcome = this.simulated ? 'simulated' : 'sent';
+    out.logged = (async () => {
+      await logged;
+      if (before) await this.endUse(before, use.since);
+      use.row = await this.log(client, spaceId, command, outcome);
+      this.tellPhones(client.device);
+    })();
+  }
+
+  /** Ends the use of an output that was just taken off. */
+  private async settle(out: Output, sending: Promise<DriverResult> | null) {
+    const ended = Math.min(Date.now(), out.endsAt);
+    // The answer to a pulse still on its way may begin the use, or raise it.
+    await sending;
+    await out.logged;
+    if (!out.use) return;
+    await this.endUse(out.use, ended);
+    if (out.use.peak > out.use.from) this.tellPhones(out.client.device);
+  }
+
+  /** Writes how high it went and how long it took. */
+  private async endUse({ row, mode, peak, since }: Use, ended: number) {
+    if (row === null) return;
+    const command = { mode, intensity: peak, durationMs: Math.max(0, ended - since) };
     try {
-      await this.env.DB.prepare(
-        'INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome) VALUES (?,?,?,?,?,?)',
-      )
-        .bind(Date.now(), spaceId, client.device, auditActor(client), JSON.stringify(command), outcome)
-        .run();
+      await this.env.DB.prepare('UPDATE audit_log SET command=? WHERE id=?').bind(JSON.stringify(command), row).run();
     } catch (error) {
       console.error('audit_log', error);
+    }
+  }
+
+  /** The notification says who used the device last. The first use shows at once, and the last of many soon after. */
+  private tellPhones(device: string) {
+    if (this.telling !== undefined) return;
+    const tell = () => {
+      this.telling = undefined;
+      this.toldAt = Date.now();
+      this.ctx.waitUntil(phonesOf(this.env, device).then((phones) => wake(this.env, phones)).catch((error) => console.error('push', error)));
+    };
+    const early = this.toldAt + TELL_EVERY_MS - Date.now();
+    if (early > 0) this.telling = setTimeout(tell, early);
+    else tell();
+  }
+
+  /** Answers with the row. Losing one must never break an output or a stop. */
+  private async log(client: Client, spaceId: string, command: object, outcome: string): Promise<number | null> {
+    const { actor } = client;
+    const person = actor.kind === 'member' ? actor.id : actor.kind === 'guest' ? null : actor.userId;
+    try {
+      const { meta } = await this.env.DB.prepare(
+        `INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome,app,who,name) SELECT ?1,?2,?3,?4,?5,?6,?7,
+        CASE WHEN ?8 IS NULL THEN json_extract(i.payload,'$.kind') WHEN ?8=s.ownerId THEN 'owner' ELSE 'member' END,
+        CASE WHEN ?8 IS NULL THEN json_extract(i.payload,'$.name') ELSE m.name END
+        FROM (SELECT 1) LEFT JOIN spaces s ON s.id=?2 LEFT JOIN members m ON m.spaceId=?2 AND m.userId=?8 LEFT JOIN invitations i ON i.id=?9`,
+      )
+        .bind(Date.now(), spaceId, client.device, auditActor(client), JSON.stringify(command), outcome, actor.kind === 'integration' ? actor.name : null, person, actor.id)
+        .run();
+      return meta.last_row_id;
+    } catch (error) {
+      console.error('audit_log', error);
+      return null;
     }
   }
 }

@@ -18,6 +18,7 @@ import {
   type ShockerOption,
   type Space,
   type StateFrame,
+  type UseView,
 } from '@concurrent/core';
 import { t } from '../ui/language';
 import { ApiError, toDevice, type ApiClient, type DeviceChange, type InvitationInput, type LiveHandlers, type LiveLink } from './client';
@@ -54,6 +55,13 @@ const quiet = (): StateFrame => ({
   busy: false,
 });
 const id = () => crypto.randomUUID();
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** What Vera did before the demo began. */
+const before = (): UseView[] => [
+  { id: 3, at: ago(12), who: 'member', name: 'Vera', app: null, mode: 'vibrate', intensity: 45, durationMs: 6200 },
+  { id: 2, at: ago(14), who: 'member', name: 'Vera', app: null, mode: 'sound', intensity: 30, durationMs: 1000 },
+  { id: 1, at: ago(26 * 60), who: 'owner', name: null, app: null, mode: 'vibrate', intensity: 20, durationMs: 3400 },
+];
 
 export class DemoClient implements ApiClient {
   readonly kind = 'demo';
@@ -78,6 +86,7 @@ export class DemoClient implements ApiClient {
       paused: false,
       pausedUntil: null,
       online: null,
+      lastUse: null,
       grant: grant({ sound: true, maxIntensity: 60, games: true }),
     },
     {
@@ -94,6 +103,7 @@ export class DemoClient implements ApiClient {
       paused: false,
       pausedUntil: null,
       online: null,
+      lastUse: null,
       grant: OWNER_GRANT,
     },
   ];
@@ -109,7 +119,7 @@ export class DemoClient implements ApiClient {
   ]);
   private links: InvitationView[] = [];
   private accounts: Array<ConnectionView & { spaceId: string }> = [];
-  private readonly outputs = new Map<string, DemoOutput>();
+  private readonly outputs = new Map<string, DemoOutput>([['collar-tuyo', new DemoOutput(before())]]);
 
   private view(deviceId: string) {
     const view = this.views.find((d) => d.id === deviceId);
@@ -138,7 +148,7 @@ export class DemoClient implements ApiClient {
     return toDevice(this.view(deviceId));
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
-    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, told: false, takes: null, paused: false, pausedUntil: null, online: null, grant: OWNER_GRANT };
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null, grant: OWNER_GRANT };
     this.views.push(view);
     this.people.set(view.id, [{ userId: ME, name: t('Tú', 'You'), kind: 'owner', told: false, takes: null, reachable: false, grant: OWNER_GRANT }]);
     return toDevice(view);
@@ -167,6 +177,9 @@ export class DemoClient implements ApiClient {
     return this.device(deviceId);
   }
 
+  async history(deviceId: string) {
+    return { uses: structuredClone(this.output(deviceId).uses), next: null };
+  }
   async members(deviceId: string) {
     return structuredClone(this.people.get(deviceId) ?? []);
   }
@@ -278,19 +291,32 @@ class DemoOutput {
   private frame = quiet();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private watchers = new Set<LiveHandlers>();
+  /** Only the person in front of the demo sends anything. */
+  constructor(readonly uses: UseView[] = []) {}
 
   private publish(change: Partial<StateFrame>) {
     this.frame = { ...this.frame, ...change, lastAckAt: Date.now() };
     for (const w of [...this.watchers]) w.onFrame(this.frame);
     return this.frame;
   }
-  run(mode: StateFrame['mode'], level: number, ms: number) {
+  run(mode: UseView['mode'], level: number, ms: number) {
     clearTimeout(this.timer);
+    const [last] = this.uses;
+    if (level > 0 && this.frame.mode === mode && last) last.intensity = Math.max(last.intensity, level);
+    else if (level > 0) {
+      this.close();
+      this.uses.unshift({ id: (last?.id ?? 0) + 1, at: ago(0), who: 'owner', name: null, app: null, mode, intensity: level, durationMs: null });
+    }
     this.timer = setTimeout(() => this.end(), ms);
     return this.publish({ mode, requestedLevel: level, acknowledgedLevel: level });
   }
+  private close() {
+    const [last] = this.uses;
+    if (last?.durationMs === null) last.durationMs = Date.now() - Date.parse(last.at);
+  }
   end() {
     clearTimeout(this.timer);
+    this.close();
     return this.publish({ mode: null, requestedLevel: 0, acknowledgedLevel: 0 });
   }
   join(view: DeviceView, handlers: LiveHandlers): LiveLink {

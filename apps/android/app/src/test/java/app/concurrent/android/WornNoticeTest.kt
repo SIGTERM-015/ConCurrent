@@ -64,9 +64,14 @@ class WornNoticeTest {
         server.shutdown()
     }
 
-    private fun answer(worn: Boolean = true, paused: Boolean = false, until: Long? = null) {
+    private fun use(who: String, name: String?, mode: String, intensity: Int, app: String? = null, at: Instant = Instant.now()) =
+        JSONObject().put("id", 1).put("at", at.toString()).put("who", who).put("name", name ?: JSONObject.NULL).put("app", app ?: JSONObject.NULL)
+            .put("mode", mode).put("intensity", intensity).put("durationMs", JSONObject.NULL)
+
+    private fun answer(worn: Boolean = true, paused: Boolean = false, until: Long? = null, lastUse: JSONObject? = null) {
         val json = JSONObject().put("name", "Collar").put("worn", worn).put("paused", paused)
             .put("pausedUntil", until?.let { Instant.ofEpochMilli(it).toString() } ?: JSONObject.NULL)
+            .put("lastUse", lastUse ?: JSONObject.NULL)
         server.enqueue(MockResponse().setBody(json.toString()))
     }
 
@@ -104,6 +109,44 @@ class WornNoticeTest {
         refresh()
         assertNull(shown())
         assertEquals(key, store.get("dev-1"))
+    }
+
+    @Test
+    fun saysWhoSentTheLastThingAndHowStrong() {
+        fun textOf(use: JSONObject): String? {
+            answer(lastUse = use)
+            refresh()
+            return text()
+        }
+        val vera = textOf(use("member", "Vera", "shock", 30))!!
+        assertTrue(vera, vera.startsWith("Vera · Shock 30% · "))
+        assertEquals("Wearing", title())
+        assertTrue(textOf(use("owner", "Ada", "vibrate", 20))!!.startsWith("You · Vibration 20% · "))
+        assertTrue(textOf(use("guest", null, "sound", 5))!!.startsWith("Public link · Sound 5% · "))
+        assertTrue(textOf(use("key", null, "sound", 5))!!.startsWith("API key · Sound 5% · "))
+        assertTrue(textOf(use("member", null, "sound", 5))!!.startsWith("No name · Sound 5% · "))
+        assertTrue(textOf(use("member", "Vera", "shock", 30, app = "Games"))!!.startsWith("Vera with Games · Shock 30% · "))
+        val old = Instant.parse("2026-01-31T12:00:00Z")
+        assertEquals("Vera · Shock 30% · 1/31/26", textOf(use("member", "Vera", "shock", 30, at = old)))
+
+        // Also during a pause, and in the language of the app.
+        AppLanguage.choose(context, "es")
+        answer(paused = true, lastUse = use("owner", null, "shock", 30))
+        refresh()
+        assertEquals("En pausa", title())
+        assertTrue(text()!!.startsWith("Tú · Electro 30 % · "))
+    }
+
+    @Test
+    fun swipedAwayItDoesNotComeBackWithEveryUse() {
+        answer()
+        refresh()
+        val swipe = shadowOf(shown()!!.deleteIntent).savedIntent
+        context.getSystemService(NotificationManager::class.java).cancel("dev-1", WornNotice.ID)
+        press(WornTap.DISMISS, swipe)
+        answer(lastUse = use("member", "Vera", "shock", 30))
+        refresh()
+        assertNull(shown())
     }
 
     @Test

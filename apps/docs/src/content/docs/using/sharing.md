@@ -1,6 +1,6 @@
 ---
 title: Sharing access
-description: Invite people or share public links, set per-device limits, pause one person or everyone, and manage devices shared with you.
+description: Invite people or share public links, set per-device limits, pause one person or everyone, see who used your device, and manage devices shared with you.
 ---
 
 Open **Access** to choose who can use your device and what limits apply to each person.
@@ -34,6 +34,15 @@ Tap **Save** to apply changes. Reducing a permission stops any output that perso
 - **Remove someone.** Tap a person, then tap **Remove access** (and **Remove** to confirm). They lose access to all your devices and any running output stops at once.
 
 For a short timed pause while wearing the device, see [Wearing a device](../wearing/).
+
+## See who used it
+
+Tap **History** on **Access** to see everything that reached your device in the last 30 days: who sent it, the mode, the highest intensity, how long it lasted and when. The row itself already shows the last one.
+
+- Only the owner of a device sees its history.
+- People keep the name you had given them at that moment, also after you remove them. If someone deletes their account, what they sent goes too. A public link or an API key shows its own name, and an integration shows who authorised it and its name.
+- If someone changes the mode without lifting their finger, each mode is a separate entry.
+- What was refused, for example for being over someone's limits, is not in the list.
 
 ## Shared with you
 

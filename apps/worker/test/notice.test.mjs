@@ -91,8 +91,10 @@ it('tells the phone when a pause is over, also after an output and a restart', a
   await json(f.device, owner, 'PATCH', { pausedUntil: new Date(Date.now() + 1500).toISOString() });
   await until(() => provider.pushes.length === 1);
   await json(f.device + '/commands', owner, 'POST', { mode: 'vibrate', intensity: 10, durationMs: 300 });
-  await w.faults({ crash: f.id });
+  // One of them is for the output.
   await until(() => provider.pushes.length === 2);
+  await w.faults({ crash: f.id });
+  await until(() => provider.pushes.length === 3);
   expect(await json(f.device)).toMatchObject({ paused: false, pausedUntil: null });
 });
 

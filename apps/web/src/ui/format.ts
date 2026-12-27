@@ -6,6 +6,15 @@ const day = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long' });
 const list = new Intl.ListFormat(locale);
 
 export const clockTime = (at: number) => time.format(at);
+export const shortTime = (iso: string) => short.format(new Date(iso));
+/** Today, yesterday or the date. */
+export function dayText(iso: string) {
+  const at = new Date(iso).toDateString();
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (at === new Date().toDateString()) return t('Hoy', 'Today');
+  return at === yesterday.toDateString() ? t('Ayer', 'Yesterday') : day.format(new Date(iso));
+}
 /** Goes after "until". */
 export function untilTime(iso: string) {
   const at = new Date(iso);
@@ -17,6 +26,13 @@ export const pad = (n: number) => String(n).padStart(2, '0');
 export const number = (n: number) => n.toLocaleString(locale);
 export const percent = (n: number | string) => t(`${n} %`, `${n}%`);
 export const secondsText = (ms: number) => `${number(ms / 1000)} s`;
+/** How long something took, to the tenth of a second while that means anything. */
+export function lengthText(ms: number) {
+  if (ms < 9950) return `${number(Math.max(1, Math.round(ms / 100)) / 10)} s`;
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes ? [`${minutes} min`, ...(seconds % 60 ? [`${seconds % 60} s`] : [])].join(' ') : `${seconds} s`;
+}
 export const listText = (items: readonly string[]) => list.format(items);
 /** A device of another person. */
 export const theirs = (device: string, owner: string) => t(`${device} de ${owner}`, `${owner}'s ${device}`);

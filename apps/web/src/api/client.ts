@@ -18,6 +18,7 @@ import {
   DeviceViewSchema,
   ErrorBodySchema,
   GrantSchema,
+  HistoryViewSchema,
   InvitationAcceptedSchema,
   InvitationPreviewSchema,
   InvitationSchema,
@@ -45,6 +46,7 @@ import {
   type DriverKind,
   type DriverMode,
   type Grant,
+  type HistoryView,
   type Invitation,
   type InvitationPreview,
   type InvitationView,
@@ -112,6 +114,8 @@ export interface ApiClient {
   deleteDevice(deviceId: string, force?: boolean): Promise<void>;
   linkDevice(deviceId: string, link: DeviceLink, force?: boolean): Promise<Device>;
   unlinkDevice(deviceId: string, force?: boolean): Promise<Device>;
+  /** What reached a device, newest first, for its owner. `before` is the `next` of the page above. */
+  history(deviceId: string, before?: number): Promise<HistoryView>;
   members(deviceId: string): Promise<DeviceMemberView[]>;
   renameMember(spaceId: string, userId: string, name: string): Promise<Member>;
   updateGrant(deviceId: string, userId: string, grant: Grant): Promise<Grant>;
@@ -262,6 +266,9 @@ export class HttpClient implements ApiClient {
     return toDevice(await this.read(DeviceViewSchema, 'DELETE', `/devices/${enc(id)}/link${forced(force)}`));
   }
 
+  history(deviceId: string, before?: number) {
+    return this.read(HistoryViewSchema, 'GET', `/devices/${enc(deviceId)}/history${before === undefined ? '' : `?before=${before}`}`);
+  }
   members(deviceId: string) {
     return this.read(z.array(DeviceMemberViewSchema), 'GET', `/devices/${enc(deviceId)}/members`);
   }

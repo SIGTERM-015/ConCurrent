@@ -12,6 +12,7 @@ import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { isNightly } from '../ui/sky';
 import { Avanzado } from './Avanzado';
+import { Historial } from './Historial';
 import { toLocal, toUtc, type Window } from '../ui/zone';
 
 /** Where a new permission starts: they can look, and nothing else. */
@@ -179,6 +180,7 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
             </span>
           </button>
         )}
+        {people && <Historial key={`history/${device.id}`} api={api} device={device} />}
         {shared.length > 0 && (
           <>
             <h2 class="section-title">{t('Enlaces', 'Links')}</h2>

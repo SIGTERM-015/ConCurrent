@@ -50,4 +50,10 @@
     <string name="worn_resume">Reanudar</string>
     <string name="worn_take_off">Quitármelo</string>
     <string name="worn_failed">No ha llegado. Vuelve a tocar.</string>
+
+    <string name="who_owner">Tú</string>
+    <string name="who_unnamed">Sin nombre</string>
+    <string name="who_guest">Enlace público</string>
+    <string name="who_key">Clave de API</string>
+    <string name="who_with_app">%1$s con %2$s</string>
 </resources>
