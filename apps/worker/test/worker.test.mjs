@@ -360,6 +360,7 @@ it('documents all public operations and their successful responses', async () =>
     '/devices/{deviceId}/state': 'get:200',
     '/devices/{deviceId}/commands': 'post:200',
     '/devices/{deviceId}/stop': 'post:200',
+    '/push-key': 'get:200',
     '/devices/{deviceId}/keys': 'get:200 post:201',
     '/devices/{deviceId}/keys/{keyId}': 'delete:204',
     '/devices/{deviceId}/live': 'get:101',

@@ -56,25 +56,28 @@ class WidgetConfigAndRoutingTest {
 
     @Test
     fun launcherResolvesRootAndGuestLinksForBuiltInHostOnly() {
-        val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka")
-        assertEquals("https://concurrent.sigterm.vodka/", root.toString())
+        val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka", 0)
+        assertEquals("https://concurrent.sigterm.vodka/?android=0", root.toString())
 
         val guestIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/g/abc123"))
         assertEquals(
             "https://concurrent.sigterm.vodka/g/abc123",
-            LauncherActivity.resolveLaunchUri(guestIntent, "concurrent.sigterm.vodka").toString(),
+            LauncherActivity.resolveLaunchUri(guestIntent, "concurrent.sigterm.vodka", 0).toString(),
         )
 
         val otherHost = Intent(Intent.ACTION_VIEW, Uri.parse("https://evil.example/g/abc123"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/",
-            LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka").toString(),
+            "https://concurrent.sigterm.vodka/?android=0",
+            LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka", 0).toString(),
         )
+
+        val demo = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/?demo"))
+        assertEquals("https://concurrent.sigterm.vodka/?demo&android=2", LauncherActivity.resolveLaunchUri(demo, "concurrent.sigterm.vodka", 2).toString())
 
         val nonGuestPath = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/other"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/",
-            LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka").toString(),
+            "https://concurrent.sigterm.vodka/?android=0",
+            LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka", 0).toString(),
         )
     }
 

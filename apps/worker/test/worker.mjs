@@ -43,13 +43,16 @@ export async function startWorker(extraBindings = {}) {
     /** Return a status code to refuse a call. */
     refuse: () => undefined,
     jwksReads: 0,
+    /** Pushes that reached a browser's service, and what it answers. */
+    pushes: [],
+    pushStatus: 201,
     /** PiShock's real-time broker. `down` refuses connections, `silent` never answers, `error` answers with one. */
     broker: 'down',
     /** Open broker connections, as { close() }. */
     brokers: new Set(),
     reset() {
       for (const socket of provider.brokers) socket.close();
-      Object.assign(provider, { broker: 'down', calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
+      Object.assign(provider, { pushes: [], pushStatus: 201, broker: 'down', calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
     },
     modes: () => provider.calls.map((c) => c.mode),
   };
@@ -78,6 +81,10 @@ export async function startWorker(extraBindings = {}) {
   async function outbound(request) {
     const url = new URL(request.url);
     if (url.host === 'broker.pishock.com') return openBroker(url);
+    if (url.host === 'fcm.googleapis.com') {
+      provider.pushes.push({ path: url.pathname, authorization: request.headers.get('Authorization'), body: await request.text() });
+      return new Response(null, { status: provider.pushStatus });
+    }
     if (request.url === issuer + '/.well-known/jwks.json') {
       provider.jwksReads++;
       if (provider.jwksDown) return new Response(null, { status: 503 });

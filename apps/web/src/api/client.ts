@@ -8,6 +8,7 @@ import {
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
+  PushKeyViewSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceViewSchema,
@@ -122,6 +123,8 @@ export interface ApiClient {
   keys(deviceId: string): Promise<DeviceKeyView[]>;
   createKey(deviceId: string, input: DeviceKeyInput): Promise<DeviceKeyCreated>;
   revokeKey(deviceId: string, keyId: string): Promise<void>;
+  /** What a browser needs to take pushes from this server. */
+  pushKey(): Promise<string>;
   /** Goes over plain HTTP so it works when the live socket does not. */
   stop(deviceId: string): Promise<StateFrame>;
   live(deviceId: string, handlers: LiveHandlers): LiveLink;
@@ -286,6 +289,9 @@ export class HttpClient implements ApiClient {
   }
   async revokeKey(deviceId: string, keyId: string) {
     await this.request('DELETE', `/devices/${enc(deviceId)}/keys/${enc(keyId)}`);
+  }
+  async pushKey() {
+    return (await this.read(PushKeyViewSchema, 'GET', '/push-key')).publicKey;
   }
   createKey(deviceId: string, input: DeviceKeyInput) {
     const body = DeviceKeyInputSchema.parse(input);

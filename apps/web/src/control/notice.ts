@@ -1,0 +1,78 @@
+// The notification of the Android app while a device is worn. The app draws it and sends what its buttons say. The
+// page only gives it a key, over the channel that Chrome keeps between a site and its own verified app.
+import type { ApiClient, Device } from '../api/client';
+import { t } from '../ui/language';
+
+const APP_KEY = 'concurrent-app';
+const NOTICES_KEY = 'concurrent-notices';
+
+/** An app that can show it opens the page with `?android` and how many it has. Older ones do not, and neither does a browser. */
+export function noteApp() {
+  const url = new URL(location.href);
+  const shown = url.searchParams.get('android');
+  if (shown === null) return;
+  url.searchParams.delete('android');
+  history.replaceState(null, '', url);
+  sessionStorage.setItem(APP_KEY, '1');
+  // Installed again: what the last one had is gone.
+  if (shown === '0') for (const [id, notice] of Object.entries(saved())) if (notice) save(id, { ...notice, push: '' });
+}
+export const inApp = () => sessionStorage.getItem(APP_KEY) !== null && 'PushManager' in window;
+
+/** For each device, the key this phone has and where it takes pushes, empty when the app lost it. Null when the person said no. */
+type Notices = Record<string, { key: string; push: string } | null>;
+function saved(): Notices {
+  try {
+    return (JSON.parse(localStorage.getItem(NOTICES_KEY) ?? '{}') as Notices | null) ?? {};
+  } catch {
+    return {};
+  }
+}
+const save = (id: string, notice: Notices[string]) => localStorage.setItem(NOTICES_KEY, JSON.stringify({ ...saved(), [id]: notice }));
+
+export const noticeOn = (device: Device) => !!saved()[device.id]?.push;
+export const noticeUndecided = (device: Device) => inApp() && saved()[device.id] !== null && !noticeOn(device);
+
+const base64url = (key: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(key))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+async function subscribe(api: ApiClient, page: ServiceWorkerRegistration) {
+  const applicationServerKey = await api.pushKey();
+  const old = await page.pushManager.getSubscription();
+  const theirs = old?.options.applicationServerKey;
+  if (old && theirs && base64url(theirs) === applicationServerKey) return old.endpoint;
+  await old?.unsubscribe();
+  return (await page.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey })).endpoint;
+}
+
+/** False when the phone does not let the app show notifications. */
+export async function startNotice(api: ApiClient, device: Device): Promise<boolean> {
+  if ((await Notification.requestPermission()) !== 'granted') {
+    save(device.id, null);
+    return false;
+  }
+  const page = await navigator.serviceWorker.ready;
+  const push = await subscribe(api, page);
+  const before = saved()[device.id];
+  const { id, secret } = await api.createKey(device.id, { name: t('Notificación de Android', 'Android notification'), notice: { push } });
+  // The app takes this one for itself, and shows its own.
+  const tag = `worn-key~${device.id}~${secret}`;
+  await page.showNotification('ConCurrent', { tag, silent: true });
+  for (const shown of await page.getNotifications({ tag })) shown.close();
+  save(device.id, { key: id, push });
+  if (before) await api.revokeKey(device.id, before.key).catch(() => {});
+  return true;
+}
+
+/** Its key goes, and with it the notification. */
+export async function endNotice(api: ApiClient, device: Device) {
+  const notice = saved()[device.id];
+  if (notice) await api.revokeKey(device.id, notice.key).catch((error) => { if (error?.status !== 404) throw error; });
+  save(device.id, null);
+}
+
+/** Browsers change the address of a subscription now and then. */
+export async function renewNotice(api: ApiClient, device: Device) {
+  const notice = saved()[device.id];
+  if (!notice?.push || !inApp() || Notification.permission !== 'granted') return;
+  const now = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (now?.endpoint !== notice.push) await startNotice(api, device);
+}

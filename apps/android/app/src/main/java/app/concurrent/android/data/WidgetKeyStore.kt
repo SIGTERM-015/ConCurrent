@@ -375,6 +375,8 @@ class WidgetKeyStore(
         }
 
         fun create(context: Context): WidgetKeyStore =
-            WidgetKeyStore(context, testCipherOverride ?: AndroidKeystoreCipher())
+            WidgetKeyStore(context, cipher())
+
+        fun cipher(): KeyCipher = testCipherOverride ?: AndroidKeystoreCipher()
     }
 }

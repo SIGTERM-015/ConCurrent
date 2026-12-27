@@ -232,6 +232,9 @@ export class DemoClient implements ApiClient {
     return [];
   }
   async revokeKey() {}
+  async pushKey() {
+    return '';
+  }
   /** A key for the demo would open nothing. */
   async createKey(): Promise<DeviceKeyCreated> {
     throw new ApiError(403, 'mode_denied');

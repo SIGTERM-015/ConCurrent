@@ -10,6 +10,7 @@ import {
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
+  PushKeyViewSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceSchema,
@@ -309,12 +310,14 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(StateFrameSchema, frameOf(id, actor));
       }
       case 'POST devices/:id/keys': {
-        const { name, shot = null } = read(DeviceKeyInputSchema);
+        const { name, shot = null, notice } = read(DeviceKeyInputSchema);
         const secret = 'ck_' + randomUUID().replaceAll('-', '').padEnd(43, 'x');
-        const key = { id: randomUUID(), deviceId: id, userId: actor.id, name, shot, createdAt: new Date().toISOString() };
+        const key = { id: randomUUID(), deviceId: id, userId: actor.id, name, shot, notice: !!notice, createdAt: new Date().toISOString() };
         w.keys.push(key);
         return ok(DeviceKeyCreatedSchema, { ...key, secret }, 201);
       }
+      case 'GET push-key':
+        return ok(PushKeyViewSchema, { publicKey: 'BPush---' });
       case 'GET devices/:id/keys':
         return ok(z.array(DeviceKeyViewSchema), w.keys.filter((k) => k.deviceId === id));
       case 'DELETE devices/:id/keys/:id':
