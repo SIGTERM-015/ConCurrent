@@ -20,6 +20,6 @@ import Channels from '../../components/Channels.astro';
 
 An owner creates a space, links a PiShock or OpenShock shocker (or tests on the built-in simulator), and invites people with per-device limits. Members accept a link and sign in through Clerk, with no device of their own; guests use a public link with no account. Every surface—the web app, REST API, MCP server and inbound webhooks—runs through the same grant check and Durable Object session. See [how grants work](../concepts/).
 
-Note: neither provider driver has been tested on physical hardware yet.
+The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.
 
 <Channels />

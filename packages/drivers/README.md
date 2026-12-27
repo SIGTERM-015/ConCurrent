@@ -58,4 +58,4 @@ OpenShock has a [live control gateway](https://github.com/OpenShock/API/blob/dev
 - An HTTP `Stop` does not clear the last frame, so the gateway can go on for up to about 500 ms after it. Every stop would need both ways.
 - The gateway pings every 5 s and expects a pong, and shares need a separate live permission.
 
-Neither driver has been tried on real hardware.
+The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.

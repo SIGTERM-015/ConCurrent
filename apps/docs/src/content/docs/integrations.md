@@ -4,7 +4,7 @@ description: The REST API, the MCP server and inbound webhooks that connect othe
 status: partial
 ---
 
-Every integration reaches a device through the same grant check and `DeviceSession` Durable Object as the web app. A command from the REST API, the MCP server or a webhook is clamped or refused by the same rules and written to the same audit log. When a device is linked to a PiShock or OpenShock connection, commands are sent to the real provider API (as short renewed pulses); unlinked devices use the built-in simulator. Neither provider driver has been tested on physical hardware yet.
+Every integration reaches a device through the same grant check and `DeviceSession` Durable Object as the web app. A command from the REST API, the MCP server or a webhook is clamped or refused by the same rules and written to the same audit log. When a device is linked to a PiShock or OpenShock connection, commands are sent to the real provider API (as short renewed pulses); unlinked devices use the built-in simulator. The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.
 
 ## REST API and OpenAPI
 

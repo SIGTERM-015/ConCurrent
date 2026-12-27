@@ -51,6 +51,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@fontsource-variable/gelasio':
+        specifier: 6.0.0
+        version: 6.0.0
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -765,6 +768,9 @@ packages:
 
   '@fontsource-variable/geist-mono@5.3.1':
     resolution: {integrity: sha512-v56FPkAweNYp/9XlfU2pTs+8nDAKDuP8VGyXty/95BDJjEuGftAY7sWQ58C7iQF2MXM4rL2zGlpzPDIEGJWebw==}
+
+  '@fontsource-variable/gelasio@6.0.0':
+    resolution: {integrity: sha512-s9+aWEnkJGKtqWp25b3+yPyAC4BU701naDt2q5r31vgh5kFi4rInvvZqPcnQUuwTV3tzctzvzLFvd4PBGLbJJw==}
 
   '@fontsource-variable/instrument-sans@5.3.1':
     resolution: {integrity: sha512-wzGCv+XcXpLmEGHols6perKNHgP9yzf4Qvrr2Q7z10wb2SxAHmYJDsVzXSGhBrabKMalfFHBC0zOIL6MiGkK9A==}
@@ -3394,6 +3400,8 @@ snapshots:
       '@expressive-code/core': 0.44.4
 
   '@fontsource-variable/geist-mono@5.3.1': {}
+
+  '@fontsource-variable/gelasio@6.0.0': {}
 
   '@fontsource-variable/instrument-sans@5.3.1': {}
 

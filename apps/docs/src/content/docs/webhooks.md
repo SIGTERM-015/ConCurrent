@@ -5,7 +5,7 @@ description: Let another service send signed events that become device commands,
 
 A webhook lets another service, such as a stream alert or a home automation, drive one device. The service sends a signed JSON event. The Worker matches it against the webhook's rules and turns it into a command. The command goes through the same grant check and `DeviceSession` Durable Object as a command from the app.
 
-When the device is linked to a PiShock or OpenShock connection, webhook commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. Neither provider driver has been tested on physical hardware yet.
+When the device is linked to a PiShock or OpenShock connection, webhook commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.
 
 ## A webhook is a member
 

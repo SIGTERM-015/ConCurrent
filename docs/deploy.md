@@ -44,7 +44,7 @@ cf d1 create --name concurrent
 
 Note the **database UUID** printed by `cf d1 create` (you can always find it again with `cf d1 list`).
 
-Apply every migration in `apps/worker/migrations/` (`0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, `0004_keys.sql`, `0005_invitation_links.sql`, `0006_invitation_codes.sql`):
+Apply every migration in `apps/worker/migrations/`:
 
 ```sh
 cd apps/worker

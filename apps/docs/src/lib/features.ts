@@ -56,7 +56,7 @@ export const FEATURES: Feature[] = [
 	},
 	{
 		name: 'Web app and widgets',
-		summary: 'Installable Spanish web app, an Android app with a home-screen widget, and a one-tap button for iPhone through Shortcuts.',
+		summary: 'Installable web app in Spanish and English, an Android app with a home-screen widget, and a one-tap button for iPhone through Shortcuts.',
 		status: 'built',
 		page: 'android-widgets',
 	},

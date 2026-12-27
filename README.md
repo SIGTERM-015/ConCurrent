@@ -1,47 +1,119 @@
-<h1 align="center">ConCurrent</h1>
-<p align="center"><b>Wrapped around your finger.</b><br>A better control UI for PiShock and OpenShock, on a single Cloudflare Worker.</p>
-
 <p align="center">
-  <a href="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml"><img alt="ci" src="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/SIGTERM-015/ConCurrent/releases"><img alt="release" src="https://img.shields.io/github/v/release/SIGTERM-015/ConCurrent?include_prereleases&label=release"></a>
-  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-AGPL--3.0-blue"></a>
+  <a href="https://concurrent.sigterm.vodka"><img alt="ConCurrent. Wrapped around your finger. A better control UI for PiShock and OpenShock." src="docs/images/cover.webp" width="100%"></a>
 </p>
 
-## What works today
+<p align="center">
+  <a href="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/SIGTERM-015/ConCurrent/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/SIGTERM-015/ConCurrent/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/SIGTERM-015/ConCurrent?include_prereleases&label=release&color=421d37"></a>
+  <a href="LICENSE"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-a84423"></a>
+</p>
 
-- **Remote control.** A Preact PWA in Spanish and English, served from the Worker with one-thumb control in six ways (drag, rings, tap, random, rhythms, and the pulse of a Bluetooth heart-rate band), live WebSocket state, and several devices at once under one finger. A stop overtakes queued work and ends output for every actor on the device.
-- **Sharing with grants.** Spaces, Clerk sign-in (Discord, Google, email with password, and passkeys), public guest links without an account, and per-device grants (modes, intensity and duration caps, cooldown, weekly UTC schedule, and expiry).
-- **PiShock and OpenShock drivers.** Encrypted write-only provider connections in D1, shocker listing, and device linking. Unlinked devices run on a built-in simulator; linked devices send short renewed pulses to the provider API. Neither driver has been tested on physical hardware yet.
-- **Integrations.** OpenAPI REST API (`/openapi.json`, `/api/v1/*`), Streamable HTTP MCP server (`/mcp`), and signed inbound webhooks (`/hooks/*`), all behind the same grant check and device session.
-- **Android app.** A signed APK whenever the app changes, with a home-screen widget that shows a device, stops it, and sends one shot you chose, without opening the app. See [Android](docs/android.md).
-- **Mini-games.** Roulette and guess the level, played on the print with the mode and limits you already have.
-- **iPhone button.** An address for Apple's Shortcuts app that sends one shot you chose, or stops, from the home screen, the Action button or Siri.
+<p align="center">
+  <a href="https://concurrent.sigterm.vodka"><b>Open the app</b></a> ·
+  <a href="https://concurrent.sigterm.vodka/?demo"><b>Try the demo</b></a> ·
+  <a href="https://github.com/SIGTERM-015/ConCurrent/releases"><b>Get it for Android</b></a> ·
+  <a href="https://sigterm-015.github.io/ConCurrent/"><b>Documentation</b></a>
+</p>
 
-## Quick start
+ConCurrent is a remote for PiShock and OpenShock devices. You hold a fingerprint and slide to change the intensity, and you decide who else can do it, how strong and for how long. It works in the browser and on Android, in English and Spanish, and you can host it yourself on a single Cloudflare Worker.
 
-Needs Node 22+ and pnpm 11.
+The demo needs no account and no device.
+
+## One finger
+
+<p align="center">
+  <img alt="Holding the print sends vibration at 52%" src="docs/images/control.webp" width="32%">
+  <img alt="A wave rhythm between 10 and 40%" src="docs/images/rhythm.webp" width="32%">
+  <img alt="Roulette, one of six sends 40% for one second" src="docs/images/games.webp" width="32%">
+</p>
+
+- **Several ways to touch.** Slide, rings, tap, random and rhythms, with vibration, sound or shock.
+- **Your pulse.** A Bluetooth heart-rate band can drive the print, in browsers with Web Bluetooth.
+- **Games.** Roulette, and guess the level.
+- **Several devices at once** under the same finger, each up to its own limit.
+
+## Shared on your terms
+
+<p align="center">
+  <img alt="The list of people with access, each with a switch" src="docs/images/access.webp" width="36%">
+  &nbsp;&nbsp;
+  <img alt="The limits of one person: modes, intensity and time" src="docs/images/limits.webp" width="36%">
+</p>
+
+- **Invite people** with an account, or send a public link that needs none.
+- **Limits for each person.** Modes, intensity, continuous time, wait between uses, weekly schedule and expiry. Or no limits at all.
+- **A switch for each person**, and a pause for everyone.
+- **Worn or not.** Nothing is sent while you are not wearing it, and you choose who gets a notification when you put it on.
+
+## On every screen
+
+<p align="center">
+  <img alt="ConCurrent on a desktop browser" src="docs/images/desktop.webp" width="88%">
+</p>
+
+<p align="center">
+  <img alt="The Android widget in the light theme" src="docs/images/widget-day.webp" width="43%">
+  &nbsp;
+  <img alt="The Android widget in the dark theme" src="docs/images/widget-night.webp" width="43%">
+</p>
+
+- **Android app** with a home-screen widget that sends without opening the app, and a notification to pause or take it off. [Download the APK](https://github.com/SIGTERM-015/ConCurrent/releases) or read [how it works](docs/android.md).
+- **iPhone button** through Apple's Shortcuts, for the home screen, the Action button or Siri.
+- **Installable web app**, light and dark.
+
+## Build on it
+
+Create a key in **Access → API** and send your first command:
 
 ```sh
+curl https://concurrent.sigterm.vodka/api/v1/devices/$DEVICE_ID/commands \
+  -H "Authorization: Bearer $CONCURRENT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"mode":"vibrate","intensity":20,"durationMs":1000}'
+```
+
+| | |
+| --- | --- |
+| **REST API** | Described by [`/openapi.json`](https://concurrent.sigterm.vodka/openapi.json). [Guide](docs/api.md) |
+| **MCP server** | `POST /mcp`, for AI assistants. [Guide](https://sigterm-015.github.io/ConCurrent/mcp/) |
+| **Webhooks** | Signed events from a stream alert or a home automation. [Guide](https://sigterm-015.github.io/ConCurrent/webhooks/) |
+
+## How it works
+
+```mermaid
+flowchart LR
+  app[Web and Android] --> check
+  api[REST API] --> check
+  mcp[MCP] --> check
+  hooks[Webhooks] --> check
+  check{Grant check} --> session[Device session]
+  session --> pishock[PiShock]
+  session --> openshock[OpenShock]
+  session --> sim[Simulator]
+```
+
+Every command passes the same permission check, whatever sent it, and one Durable Object per device decides what goes out. Provider credentials are encrypted and never returned. More in [Architecture](docs/architecture.md).
+
+The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
+
+## Run your own
+
+You need Node 22+ and pnpm 11. Without a linked device, everything runs on a built-in simulator.
+
+```sh
+git clone https://github.com/SIGTERM-015/ConCurrent.git
+cd ConCurrent
 pnpm install
-pnpm setup:local   # generates local secrets in apps/worker/.dev.vars and applies D1 migrations
-pnpm dev           # starts the Worker locally with cf dev
+pnpm setup:local   # local secrets and database
+pnpm dev
 ```
 
-For a full build (web app + Worker bundle + asset check) and tests:
+To put it on your own Cloudflare account, follow the [deploy guide](docs/deploy.md). Releases come in two channels, **nightly** and **stable**, explained in [Releases](docs/releases.md).
 
-```sh
-pnpm build
-pnpm test
-```
+## Contributing
 
-## Deploy
-
-Choose **nightly** or **stable** by picking which [GitHub Release](https://github.com/SIGTERM-015/ConCurrent/releases) you deploy. See [docs/deploy.md](docs/deploy.md) for Cloudflare login, D1 migrations, secrets, Clerk setup, and updating.
-
-## Docs
-
-[Documentation site](https://sigterm-015.github.io/ConCurrent/) · [Deploy](docs/deploy.md) · [Architecture](docs/architecture.md) · [Worker API](docs/api.md) · [Releases](docs/releases.md) · [Contributor rules](AGENTS.md)
+Start with the [contributing guide](https://sigterm-015.github.io/ConCurrent/contributing/) and the [repository rules](AGENTS.md). `pnpm test` runs the tests, and `pnpm --filter @concurrent/web readme` takes the app screenshots on this page again.
 
 ## License
 
-[AGPL-3.0](LICENSE)
+[AGPL-3.0](LICENSE). ConCurrent is an independent project, not affiliated with PiShock or OpenShock.
