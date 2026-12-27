@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, keyOf, linkOf, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
+import { useKept } from '../api/kept';
 import { dayNames, listText, modeLabel, number, percent, untilTime } from '../ui/format';
 import { printURL } from '../ui/ink';
 import { Icon } from '../ui/icons';
@@ -63,29 +64,25 @@ type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link:
 
 export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api: ApiClient; device: Device; shared: ComponentChildren; onPause: () => void; onChange: () => void }) {
   const { toast } = useShell();
+  const [read, setRead] = useKept<{ members: DeviceMemberView[]; links: InvitationView[] }>(api, `access/${device.id}`);
   /** Everyone but the owner, who needs no permission. */
-  const [people, setPeople] = useState<DeviceMemberView[] | null>(null);
-  const [owner, setOwner] = useState<DeviceMemberView>();
-  const [links, setLinks] = useState<InvitationView[]>([]);
+  const people = read && read.members.filter((m) => m.kind !== 'owner');
+  const owner = read?.members.find((m) => m.kind === 'owner');
+  const links = read?.links ?? [];
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Open | null>(null);
 
   const load = async () => {
     setError('');
     try {
-      const [members, invitations] = await Promise.all([api.members(device.id), api.invitations(device.id)]);
-      setPeople(members.filter((m) => m.kind !== 'owner'));
-      setOwner(members.find((m) => m.kind === 'owner'));
-      setLinks(invitations);
+      const [members, links] = await Promise.all([api.members(device.id), api.invitations(device.id)]);
+      setRead({ members, links });
     } catch (e) {
-      setPeople(null);
+      setRead(null);
       setError(explain(e));
     }
   };
-  useEffect(() => {
-    setPeople(null);
-    setOpen(null);
-  }, [device.id]);
+  useEffect(() => setOpen(null), [device.id]);
   // Also when someone else changed something here, such as their answer to being told.
   useEffect(() => void load(), [device]);
 

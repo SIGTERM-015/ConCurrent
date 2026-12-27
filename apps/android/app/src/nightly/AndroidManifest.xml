@@ -11,13 +11,21 @@
             </intent-filter>
         </activity>
 
+        <!-- An empty affinity keeps it out of the task of the app, which must not depend on an entry. -->
+        <activity
+            android:name=".EntryActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ConCurrent.Invisible" />
+
         <activity-alias
             android:name=".DuskIcon"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
-            android:targetActivity=".LauncherActivity">
+            android:targetActivity=".EntryActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -30,7 +38,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_launcher_aurora"
             android:roundIcon="@mipmap/ic_launcher_aurora"
-            android:targetActivity=".LauncherActivity">
+            android:targetActivity=".EntryActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

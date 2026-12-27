@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -35,5 +36,14 @@ class IconTest {
         ask("dusk")
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, state("DuskIcon"))
         assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, state("AuroraIcon"))
+    }
+
+    @Test
+    fun opensTheAppInATaskOfItsOwnSoThatTurningAnEntryOffDoesNotCloseIt() {
+        val entry = Robolectric.buildActivity(EntryActivity::class.java, Intent(Intent.ACTION_MAIN)).create().get()
+        val opened = shadowOf(entry).nextStartedActivity
+        assertEquals(ComponentName(context, LauncherActivity::class.java), opened.component)
+        assertTrue(opened.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertTrue(entry.isFinishing)
     }
 }
