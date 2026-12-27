@@ -117,6 +117,7 @@ function document() {
     undefined,
     true,
   );
+  route('delete', '/me', 'Delete everything about you: your spaces and devices, and your place in those of others', 204);
   route(
     'get',
     '/devices',

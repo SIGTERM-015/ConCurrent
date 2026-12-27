@@ -11,14 +11,14 @@ export async function page(c: Context<AppEnv>) {
   const code = invitationCode(/^\/g\/([^/]+)\/?$/.exec(pathname)?.[1] ?? '');
   // The page must open even when the database does not answer.
   const invitation = code ? await previewOf(c.env.DB, code).catch(() => null) : null;
-  // Every invitation is the same file, so the version a browser has says nothing about its title.
-  const found = await c.env.ASSETS.fetch(code ? new Request(origin + '/') : c.req.raw);
+  const found = await c.env.ASSETS.fetch(new Request(origin + '/'));
   const set = (property: string, content: string) =>
     [`meta[property="og:${property}"]`, { element: (el: Element) => void el.setAttribute('content', content) }] as const;
   const page = new HTMLRewriter().on(...set('image', origin + '/og.jpg'));
+  const { CONTACT } = c.env;
+  if (CONTACT) page.on('html', { element: (el) => void el.setAttribute('data-contact', CONTACT) });
   // The same build is a nightly today and stable tomorrow, so what tells them apart is not in it.
-  const stable = channelOf(c.env.VERSION) === 'stable';
-  if (!stable) {
+  if (channelOf(c.env.VERSION) !== 'stable') {
     page.on('html', { element: (el) => void el.setAttribute('data-channel', 'nightly') });
     page.on('link[rel="manifest"], link[rel="icon"], link[rel="apple-touch-icon"]', {
       element: (el) => void el.setAttribute('href', '/nightly' + el.getAttribute('href')),
@@ -33,7 +33,6 @@ export async function page(c: Context<AppEnv>) {
     page.on(...set('description', spanish ? `Abre el enlace para controlar ${names}.` : `Open the link to control ${names}.`));
   }
   const response = page.transform(found);
-  if (!code && stable) return response;
   const headers = new Headers(response.headers);
   // The tag is of the file, which says nothing about what was filled in.
   headers.delete('ETag');

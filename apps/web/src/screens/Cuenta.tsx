@@ -5,6 +5,7 @@ import type { Update } from '../control/update';
 import { printURL } from '../ui/ink';
 import { language, LANGUAGES, setLanguage, t, type Language } from '../ui/language';
 import { Sheet } from '../ui/sheet';
+import { LegalLinks } from './Legal';
 import { useShell } from '../ui/shell';
 import { iconOf, isNightly, setSky, SKIES, sky, type Sky } from '../ui/sky';
 import { setTheme, theme, THEMES, type Theme } from '../ui/theme';
@@ -29,10 +30,11 @@ type Props = {
   /** A newer Android app than the one this is open in. */
   update: Update | null;
   onLeave: () => Promise<void>;
+  onDelete: () => void;
   onClose: () => void;
 };
 
-export function Cuenta({ auth, name, update, onRename, onLeave, onClose }: Props) {
+export function Cuenta({ auth, name, update, onRename, onLeave, onDelete, onClose }: Props) {
   const { toast } = useShell();
   const about = auth.kind === 'clerk' ? auth.name : ABOUT[auth.kind];
   return (
@@ -70,7 +72,13 @@ export function Cuenta({ auth, name, update, onRename, onLeave, onClose }: Props
         >
           <strong class="text">{auth.kind === 'clerk' ? t('Cerrar sesión', 'Sign out') : t('Salir', 'Leave')}</strong>
         </button>
+        {auth.deleteAccount && (
+          <button class="row" onClick={onDelete}>
+            <strong class="text">{t('Eliminar la cuenta', 'Delete account')}</strong>
+          </button>
+        )}
       </div>
+      <LegalLinks />
     </Sheet>
   );
 }

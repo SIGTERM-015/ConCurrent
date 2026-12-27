@@ -11,6 +11,9 @@ export interface Auth {
   /** Show the sign-in UI inside `el`. Only Clerk has one. */
   mountSignIn?(el: HTMLDivElement): void;
   signOut(): Promise<void>;
+  /** Asks for a code by email before the account can be deleted. False when they leave it. Only Clerk has these two. */
+  confirm?(): Promise<boolean>;
+  deleteAccount?(): Promise<void>;
 }
 
 /** The code of the invitation in a path like /g/<code>, or null. */

@@ -14,7 +14,7 @@ const built = {
 };
 
 test('a deployment gets its own name, domains and database, and keeps the rest of the build', () => {
-	assert.deepEqual(configFor(built, { name: 'other', domains: 'a.example,b.example', databaseId: 'uuid', certificates: 'AA:BB' }), {
+	assert.deepEqual(configFor(built, { name: 'other', domains: 'a.example,b.example', databaseId: 'uuid', certificates: 'AA:BB', contact: 'us@a.example' }), {
 		name: 'other',
 		workersDev: true,
 		domains: ['a.example', 'b.example'],
@@ -23,6 +23,7 @@ test('a deployment gets its own name, domains and database, and keeps the rest o
 			DB: { type: 'd1', name: 'concurrent', id: 'uuid' },
 			SESSIONS: { type: 'durable-object', worker: 'other', exportName: 'DeviceSession' },
 			ANDROID_CERT_SHA256: { type: 'text', value: 'AA:BB' },
+			CONTACT: { type: 'text', value: 'us@a.example' },
 		},
 	});
 });

@@ -149,7 +149,7 @@ function BrandStep({ draft, onDraft }: Omit<StepProps, 'api'>) {
       </Title>
       <div class="rows">
         {row('pishock', t('El hub necesita el firmware V3.', 'The hub needs V3 firmware.'))}
-        {row('openshock', t('Tuyo o compartido contigo.', 'Yours or shared with you.'))}
+        {row('openshock', t('Experimental. Tuyo o compartido contigo.', 'Experimental. Yours or shared with you.'))}
       </div>
     </>
   );

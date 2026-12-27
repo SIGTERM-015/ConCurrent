@@ -121,6 +121,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
   app.get('/', page);
   app.get('/g/*', page);
+  for (const path of ['/privacy', '/terms']) app.get(path, (c) => (c.env.CONTACT ? page(c) : c.json({ error: 'not_found' }, 404)));
   app.get('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()));
   return app;
 }

@@ -12,6 +12,7 @@ Runtime settings:
 - `GUEST_TOKEN_SECRET` — secret of at least 32 random bytes used to derive webhook secrets.
 - `CREDENTIALS_KEY` — standard base64 encoding of exactly 32 random bytes used for AES-256-GCM encryption of stored connections and device links. Keep it stable across deployments sharing a database; rows encrypted with another key cannot be read.
 - `PISHOCK_BASE_URL`, `OPENSHOCK_BASE_URL` — optional test overrides for provider API base URLs (empty in production, where defaults `https://api.pishock.com` and `https://api.openshock.app` are used).
+- `CONTACT` — optional email address of whoever runs the server. With it, `/privacy` and `/terms` exist and the app links to them. Without it they answer `404`.
 - `ANDROID_CERT_SHA256` — optional comma-separated SHA-256 signing certificate fingerprints for `app.concurrent.android`, served at `GET /.well-known/assetlinks.json` (returns `404` when unset).
 
 See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local development.
@@ -20,6 +21,7 @@ See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local de
 
 REST paths below use the prefix `/api/v1`. Authenticate with `Authorization: Bearer <token>` containing a Clerk session JWT or the guest token of a public link: `cg_<code>`, or `cg_<code>_<visitor>` with any id of up to 64 letters, digits, `_` or `-`. The visitor id tells apart people who share the link. To make a key for a program, open **Access**, **API**, **+ Create key** in the app: the key is `cg_<code>`, with its own permissions, and it can be paused or revoked. Shared wire schemas live in `packages/core/src/contracts.ts`.
 
+- `DELETE /me` deletes everything about the signed-in person: their spaces with every device, connection, invitation and key, their place in the spaces of others, their notifications and their rows in the use log. It stops their devices first, and answers `409 stop_unconfirmed` when one does not confirm it, unless `?force=true`. The account in Clerk is not touched: the web app deletes it next, after Clerk asks for a code.
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
 - `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `grant`, `owner`, `online`, `linked`, and `connectionId`. Simulators report `online: true`; linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true`/`false`), and shared OpenShock shockers report `null`.
 - `PATCH /devices/{deviceId}` changes any of `name`, `worn`, `paused` and `pausedUntil`. `paused` holds back everyone but the owner until it is set to `false`, and `pausedUntil` (ISO 8601) does it until then. With `worn: false` every command gets `409 not_worn`.

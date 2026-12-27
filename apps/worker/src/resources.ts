@@ -83,6 +83,32 @@ async function visibleSpaces(c: Context<AppEnv>) {
 }
 resources.get('/spaces', async (c) => c.json(await visibleSpaces(c)));
 resources.get('/me', async (c) => c.json({ actor: c.get('actor'), spaces: await visibleSpaces(c) }));
+/**
+ * Deletes everything about this person: their spaces with what is in them, and their place in the spaces of others. The
+ * account itself is Clerk's, and the page deletes it next.
+ */
+resources.delete('/me', async (c) => {
+  const userId = memberId(c);
+  const db = c.env.DB;
+  const devicesOf = async (where: string) =>
+    (await db.prepare(`SELECT id FROM devices WHERE spaceId IN (${where})`).bind(userId).all<{ id: string }>()).results.map(({ id }) => id);
+  const mine = 'SELECT id FROM spaces WHERE ownerId=?1';
+  const [own, all] = await Promise.all([devicesOf(mine), devicesOf('SELECT spaceId FROM members WHERE userId=?1')]);
+  await stopFirst(c, own);
+  const phones = (await Promise.all(own.map((id) => phonesOf(c.env, id)))).flat();
+  await db.batch(
+    [
+      `DELETE FROM audit_log WHERE spaceId IN (${mine}) OR actor='member:' || ?1 OR (actor LIKE 'device_key:%' AND substr(actor, -length(?1) - 1)=':' || ?1)`,
+      'DELETE FROM spaces WHERE ownerId=?1',
+      'DELETE FROM invitations WHERE acceptedBy=?1',
+      'DELETE FROM members WHERE userId=?1',
+      'DELETE FROM users WHERE id=?1',
+    ].map((sql) => db.prepare(sql).bind(userId)),
+  );
+  c.executionCtx.waitUntil(wake(c.env, phones));
+  await refreshAll(c, all);
+  return c.body(null, 204);
+});
 resources.get('/push-key', async (c) => (memberId(c), c.json({ publicKey: await pushKey(c.env) })));
 /** A person takes notifications in up to this many places. The oldest go first. */
 const MAX_PUSHES = 10;

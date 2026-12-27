@@ -52,6 +52,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     dist,
     /** What the Worker says of a nightly in the page. */
     nightly: false,
+    /** Who runs the server, which gives it a privacy page and terms. */
+    contact: null,
     /** Seconds a sign-in token lasts. */
     tokenLife: 60,
     /** What the provider says about an account, and about each stop. */
@@ -69,7 +71,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     reset() {
       for (const s of w.sockets) s.ws.terminate();
       Object.assign(w, {
-        dist, nightly: false, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
+        dist, nightly: false, contact: null, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
         pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
       });
     },
@@ -201,6 +203,14 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       case 'GET me': {
         const mine = w.spaces.filter((s) => s.ownerId === actor.id || w.members.some((m) => m.spaceId === s.id && m.userId === actor.id));
         return ok(MeViewSchema, { actor: { kind: actor.kind, id: actor.id, expires: actor.expires }, spaces: mine });
+      }
+      case 'DELETE me': {
+        const mine = w.spaces.filter((s) => s.ownerId === actor.id).map((s) => s.id);
+        if (unconfirmed(w.devices.filter((d) => mine.includes(d.spaceId)).map((d) => d.id))) return fail(409, 'stop_unconfirmed');
+        w.spaces = w.spaces.filter((s) => !mine.includes(s.id));
+        w.devices = w.devices.filter((d) => !mine.includes(d.spaceId));
+        w.members = w.members.filter((m) => m.userId !== actor.id && !mine.includes(m.spaceId));
+        return none;
       }
       case 'POST spaces': {
         const created = { id: randomUUID(), name: body.name, ownerId: actor.id };
@@ -377,8 +387,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const asset = new URL('.' + url.pathname, w.dist);
     const file = url.pathname !== '/' && existsSync(asset) ? asset : new URL('index.html', w.dist);
     res.writeHead(200, { 'content-type': TYPES[extname(file.pathname)] });
-    if (!w.nightly || extname(file.pathname) !== '.html') return res.end(readFileSync(file));
-    res.end(readFileSync(file, 'utf8').replace('<html', '<html data-channel="nightly"').replace(/(<link rel="(?:manifest|icon|apple-touch-icon)" href=")/g, '$1/nightly'));
+    if (extname(file.pathname) !== '.html') return res.end(readFileSync(file));
+    const html = readFileSync(file, 'utf8').replace('<html', w.contact ? `<html data-contact="${w.contact}"` : '<html');
+    res.end(!w.nightly ? html : html.replace('<html', '<html data-channel="nightly"').replace(/(<link rel="(?:manifest|icon|apple-touch-icon)" href=")/g, '$1/nightly'));
   });
 
   const sockets = new WebSocketServer({ noServer: true, handleProtocols: (offered) => (offered.has('concurrent.v1') ? 'concurrent.v1' : false) });
