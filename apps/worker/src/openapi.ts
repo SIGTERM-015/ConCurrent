@@ -9,6 +9,7 @@ import {
   DeviceKeyViewSchema,
   PushKeyViewSchema,
   PushSubscriptionSchema,
+  ToldAnswerSchema,
   DeviceLinkSchema,
   DeviceMemberViewSchema,
   DeviceViewSchema,
@@ -184,6 +185,7 @@ function document() {
   route('post', devices + '/keys', 'Create a per-device key, returns its secret once', 201, DeviceKeyCreatedSchema, DeviceKeyInputSchema);
   route('put', devices + '/told/{userId}', 'Tell this person when you put the device on', 204);
   route('delete', devices + '/told/{userId}', 'Stop telling this person', 204);
+  route('put', devices + '/told', 'Say whether you want to be told when the owner puts the device on', 204, undefined, ToldAnswerSchema);
   route('put', '/push', 'Take notifications in this browser', 204, undefined, PushSubscriptionSchema);
   route('delete', '/push', 'Stop taking notifications in this browser', 204, undefined, PushSubscriptionSchema.pick({ endpoint: true }));
   route('get', '/push-key', 'Read the public key a browser needs to take pushes from this server', 200, PushKeyViewSchema);

@@ -109,10 +109,10 @@ export async function phonesOf(env: Env, device: string, except = '') {
   return rows.results.map((row) => row.push);
 }
 
-/** Tells the people the owner chose that they have put the device on. Not whoever could not use it now anyway. */
+/** Tells the people the owner chose, and who said yes, that they have put the device on. Not whoever could not use it now anyway. */
 export async function tell(env: Env, device: { id: string; name: string }, ownerName: string | null) {
   const rows = await env.DB.prepare(
-    `SELECT p.* FROM grants g JOIN pushes p ON p.userId=g.userId WHERE g.deviceId=? AND g.told=1
+    `SELECT p.* FROM grants g JOIN pushes p ON p.userId=g.userId WHERE g.deviceId=? AND g.told=1 AND g.takes=1
     AND json_extract(g.policy,'$.paused') IS NOT 1
     AND (json_extract(g.policy,'$.expiresAt') IS NULL OR julianday(json_extract(g.policy,'$.expiresAt')) > julianday('now'))`,
   )

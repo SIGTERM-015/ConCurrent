@@ -100,6 +100,11 @@ export interface DeviceDriver {
   stop(): Promise<DriverResult>;
   /** Gets ready for a command that may come soon. Sends nothing to the device. */
   warm(): void;
+  /**
+   * Called every few seconds while the device is worn and quiet, so that the first command finds everything awake.
+   * It must not be felt. Absent when there is nothing to keep, or when the hub does it by itself.
+   */
+  keepAwake?(): void;
   status(): Promise<DriverStatus>;
 }
 

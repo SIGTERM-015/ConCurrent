@@ -31,7 +31,7 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
     expect(await asked(guest).count()).toBe(0);
     await ada.getByRole('button', { name: /^Avisar cuando me lo pongo A nadie/ }).tap();
     await ada.getByRole('switch', { name: 'Avisar a Vera' }).tap();
-    await ada.getByText('No los tiene activados.').waitFor();
+    await ada.getByText('Aún no ha respondido.').waitFor();
     await ada.waitForTimeout(200);
     await shot(ada, `avisar-${size}`);
     // At once, without opening it again.
@@ -46,46 +46,77 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
     await shot(ada, `avisar-lista-${size}`);
   });
 
-it('can be turned off in the account, and signing out takes the browser away', async () => {
+const access = (page) => page.getByRole('button', { name: 'Acceso' }).tap();
+const mine = (page) => page.getByRole('switch', { name: 'Avisos de Ada' });
+const wants = (device, takes) => Object.assign(w.members.find((m) => m.userId === 'vera'), { told: { [device.id]: true }, takes: takes === undefined ? {} : { [device.id]: takes } });
+
+for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }]])
+  it(`shows who shared with you, and turns their notifications on and off there (${size})`, async () => {
+    const device = world();
+    const page = await vera('granted', options);
+    await linked(page);
+    await access(page);
+    await page.getByText('Collar · No te avisa cuando se lo pone').waitFor();
+    expect(await mine(page).count()).toBe(0);
+    wants(device);
+    await page.reload();
+    await mine(page).tap();
+    await until(() => w.pushes.length === 1);
+    await page.getByText('Collar · Te avisa cuando se lo pone').waitFor();
+    expect(w.members.find((m) => m.userId === 'vera').takes).toEqual({ [device.id]: true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    await shot(page, `compartido-${size}`);
+    await mine(page).tap();
+    await page.getByText('Collar · Avisos apagados').waitFor();
+    expect(w.members.find((m) => m.userId === 'vera').takes).toEqual({ [device.id]: false });
+    expect(await asked(page).count()).toBe(0);
+  });
+
+it('gives this browser again on every visit, and signing out takes it away', async () => {
   const device = world();
-  w.members.find((m) => m.userId === 'vera').told = { [device.id]: true };
+  wants(device);
   const page = await vera();
   await page.getByRole('button', { name: 'Activar' }).tap();
-  await until(() => w.pushes.length === 1);
-  const account = () => page.getByRole('button', { name: 'Tu cuenta' }).tap();
-  await account();
-  await page.getByRole('button', { name: /^Quitar los avisos/ }).tap();
-  await until(() => w.pushes.length === 0);
-  await page.getByRole('button', { name: /^Activar los avisos/ }).tap();
   await until(() => w.pushes.length === 1);
   // The server forgot it. The next visit gives it again.
   w.pushes = [];
   await page.reload();
   await until(() => w.pushes.length === 1);
-  await account();
+  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   await page.getByRole('button', { name: 'Cerrar sesión' }).tap();
   await until(() => w.pushes.length === 0);
 });
 
-it('does not ask twice who said no', async () => {
-  const device = world();
-  w.members.find((m) => m.userId === 'vera').told = { [device.id]: true };
-  const page = await vera();
-  await page.getByRole('button', { name: 'No', exact: true }).tap();
-  await asked(page).waitFor({ state: 'detached' });
-  await page.reload();
-  await linked(page);
-  expect(await asked(page).count()).toBe(0);
-  const refused = await vera('denied');
-  await refused.getByRole('button', { name: 'Activar' }).tap();
-  await refused.getByRole('dialog', { name: 'Notificaciones bloqueadas' }).waitFor();
-  await refused.getByText(/^En los ajustes del navegador/).waitFor();
-  expect(w.pushes).toEqual([]);
-});
+for (const [how, permission, button] of [['No', 'granted', 'No'], ['the browser says no', 'denied', 'Activar']])
+  it(`turns the switch of the owner off when they refuse, and asks again when it is turned on (${how})`, async () => {
+    const device = world();
+    wants(device);
+    const ada = await open(PHONE, { path: '/#/acceso' });
+    const guest = await vera(permission);
+    await ada.getByRole('button', { name: /^Avisar cuando me lo pongo A Vera/ }).tap();
+    const choice = ada.getByRole('switch', { name: 'Avisar a Vera' });
+    expect(await choice.getAttribute('aria-checked')).toBe('true');
+    await guest.getByRole('button', { name: button, exact: true }).tap();
+    await asked(guest).waitFor({ state: 'detached' });
+    if (permission === 'denied') {
+      await guest.getByRole('dialog', { name: 'Notificaciones bloqueadas' }).getByText(/^En los ajustes del navegador/).waitFor();
+      await guest.getByRole('button', { name: 'Cerrar' }).tap();
+    }
+    await ada.getByText('Lo ha rechazado. Si lo enciendes, se le pregunta otra vez.').waitFor();
+    expect(await choice.getAttribute('aria-checked')).toBe('false');
+    await shot(ada, `rechazado-${permission}`);
+    await guest.reload();
+    await linked(guest);
+    expect(await asked(guest).count()).toBe(0);
+    await choice.tap();
+    await asked(guest).waitFor();
+    await ada.getByText('Aún no ha respondido.').waitFor();
+    expect(w.pushes).toEqual([]);
+  });
 
 it('asks again who had said yes when the permission is gone', async () => {
   const device = world();
-  w.members.find((m) => m.userId === 'vera').told = { [device.id]: true };
+  wants(device, true);
   const page = await vera('default');
   await page.evaluate(() => localStorage.setItem('concurrent-told', 'vera on'));
   await page.reload();
@@ -95,8 +126,8 @@ it('asks again who had said yes when the permission is gone', async () => {
   await blocked.reload();
   await linked(blocked);
   expect(await asked(blocked).count()).toBe(0);
-  await blocked.getByRole('button', { name: 'Tu cuenta' }).tap();
-  await blocked.getByRole('button', { name: /^Activar los avisos/ }).waitFor();
+  await access(blocked);
+  expect(await mine(blocked).getAttribute('aria-checked')).toBe('false');
 });
 
 it('shows the message with the icons of the app', async () => {

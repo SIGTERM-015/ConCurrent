@@ -12,6 +12,7 @@ import { ControlSession, type ControlState } from './control/session';
 import { Bloqueadas } from './screens/Bloqueadas';
 import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
 import { Aparatos } from './screens/Aparatos';
+import { Compartido } from './screens/Compartido';
 import { Control } from './screens/Control';
 import { later, Puesto } from './screens/Puesto';
 import { Cuenta } from './screens/Cuenta';
@@ -56,7 +57,8 @@ function attach(session: ControlSession, onState: (state: ControlState) => void)
   const release = () => session.release();
   const visibility = () => (document.hidden ? session.release() : (session.warm(), session.wake()));
   const wake = () => session.wake();
-  const warm = setInterval(() => document.hidden || session.warm(), WARM_MS);
+  // While it is worn, out of view too: a phone or a router drops a connection that says nothing.
+  const warm = setInterval(() => (document.hidden && !session.device.worn) || session.warm(), WARM_MS);
   const lose = () => session.lose();
   // Every way of leaving, hiding or turning the screen lifts the finger.
   const leaving = ['blur', 'pagehide', 'hashchange', 'resize', 'orientationchange'] as const;
@@ -223,20 +225,30 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     setTaking(takingOf(userId));
     void renewTaking(api, userId).catch(console.error);
   }, [api, userId, allowed]);
-  const takeHere = async (on: boolean) => {
+  /** The answer is for one device and everywhere. The permission is of this browser. */
+  const answer = async (d: Device, on: boolean) => {
     if (!userId) return;
     try {
-      if (!on) await leaveOut(api, userId);
-      else if (await take(api, userId)) toast(t('Avisos activados', 'Notifications on'));
-      else setSheet('blocked');
-      setTaking(takingOf(userId));
+      const takes = on && (await take(api, userId));
+      if (on && !takes) setSheet('blocked');
+      // Who said yes on another browser keeps it there.
+      if (takes || !on || d.takes === null) await api.answerTold(d.id, takes);
+      if (takes) toast(t('Avisos activados', 'Notifications on'));
     } catch (error) {
       toast(explain(error));
     }
+    setTaking(takingOf(userId));
+    await load();
   };
-  /** Somebody wants to tell this person something. */
-  const teller = (devices ?? []).find((d) => d.told);
-  const asks = teller && taking === null && (canTake() || needsHomeScreen());
+  /** Somebody wants to tell this person something, or they said yes and this browser has not. */
+  const teller = (devices ?? []).find((d) => d.told && (d.takes === null || (d.takes && taking === null)));
+  const asks = teller && (canTake() || needsHomeScreen());
+  const refuse = async (d: Device) => {
+    if (d.takes === null) return answer(d, false);
+    if (userId) await leaveOut(api, userId).catch((error) => toast(explain(error)));
+    setTaking('off');
+  };
+  const theirs = (devices ?? []).filter((d) => !d.owner);
   const owned = (devices ?? []).filter((d) => d.owner).map((d) => d.id).join();
   useEffect(() => {
     for (const d of devices ?? []) if (d.owner) void renewNotice(api, d).then(() => noticeChanged({}), console.error);
@@ -244,10 +256,11 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
   const mine = device?.owner ? device : devices?.find((d) => d.owner);
-  // Only the owner manages people, and a guest has no account to connect anything with.
-  const pages = PAGES.filter((p) => (p === 'Acceso' ? device?.owner : p === 'Aparatos' ? auth.kind !== 'guest' : true));
+  // Only the owner manages people, others see who shared with them, and a guest has no account to connect anything with.
+  const pages = PAGES.filter((p) => (p === 'Acceso' ? device?.owner || (auth.kind !== 'guest' && theirs.length > 0) : p === 'Aparatos' ? auth.kind !== 'guest' : true));
   const page = pages.includes(asked) ? asked : 'Control';
   useEffect(() => void (document.title = `${pageLabel[page]} · ConCurrent`), [page]);
+  const sharedWithMe = <Compartido devices={theirs} here={taking === 'on'} onTake={answer} />;
   const firstTime = auth.kind !== 'guest' && devices?.length === 0;
   const setup = !loadError && draft;
   const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
@@ -306,8 +319,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             {!canTake() && ' ' + t('Añade ConCurrent a tu pantalla de inicio.', 'Add ConCurrent to your home screen.')}
           </span>
           <span class="strip-actions">
-            {canTake() && <button onClick={() => void takeHere(true)}>{t('Activar', 'Turn on')}</button>}
-            <button onClick={() => void takeHere(false)}>{t('No', 'No')}</button>
+            {canTake() && <button onClick={() => void answer(teller, true)}>{t('Activar', 'Turn on')}</button>}
+            <button onClick={() => void refuse(teller)}>{t('No', 'No')}</button>
           </span>
         </aside>
       ) : update && !hidden && !postponed(update) ? (
@@ -374,8 +387,13 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             onWorn={() => setSheet('worn')}
             onPutOn={() => putOn(device)}
           />
+        ) : page === 'Acceso' && !device.owner ? (
+          <section class="side" aria-labelledby="acceso-title">
+            <h1 id="acceso-title">{t('Acceso', 'Access')}</h1>
+            {sharedWithMe}
+          </section>
         ) : page === 'Acceso' ? (
-          <Acceso api={api} device={device} onPause={() => void change(device, { paused: true })} onChange={() => void load()} />
+          <Acceso api={api} device={device} shared={theirs.length > 0 && sharedWithMe} onPause={() => void change(device, { paused: true })} onChange={() => void load()} />
         ) : (
           <Aparatos
             api={api}
@@ -395,8 +413,6 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           auth={auth}
           name={mine?.ownerName ?? undefined}
           update={update}
-          taking={userId && canTake() && (teller || taking === 'on') ? taking === 'on' : null}
-          onTake={takeHere}
           onRename={
             mine && userId
               ? async (name) => {

@@ -59,7 +59,7 @@ test('applyLocalMigrations applies all SQL migrations once and skips them on a s
 	const dir = mkdtempSync(join(tmpdir(), 'concurrent-migrate-test-'));
 	try {
 		const persistRoot = join(dir, 'state', 'v3');
-		const expected = ['0001_spaces.sql', '0002_connections.sql', '0003_webhooks.sql', '0004_keys.sql', '0005_invitation_links.sql', '0006_invitation_codes.sql', '0007_paused_devices.sql', '0008_worn_devices.sql', '0009_worn_notices.sql', '0010_tell_people.sql'];
+		const expected = ['0001_spaces.sql', '0002_connections.sql', '0003_webhooks.sql', '0004_keys.sql', '0005_invitation_links.sql', '0006_invitation_codes.sql', '0007_paused_devices.sql', '0008_worn_devices.sql', '0009_worn_notices.sql', '0010_tell_people.sql', '0011_answers.sql'];
 		const first = await applyLocalMigrations({ workerDir: WORKER_DIR, persistRoot });
 		assert.deepEqual(first.applied, expected);
 		assert.deepEqual(first.skipped, []);

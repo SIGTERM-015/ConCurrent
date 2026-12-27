@@ -67,6 +67,7 @@ function setup({ owner = false } = {}) {
     linked: true,
     worn: true,
     told: false,
+    takes: null,
     paused: false,
     pausedUntil: null,
     online: null,

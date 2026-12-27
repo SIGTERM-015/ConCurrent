@@ -1,5 +1,5 @@
-// Being told when somebody puts their device on. They choose whom to tell, and each person takes it or not, for each
-// browser they use.
+// Being told when somebody puts their device on. They choose whom to tell and each person answers, which the server
+// keeps. Here is whether this browser takes the notifications.
 import type { ApiClient } from '../api/client';
 import { language } from '../ui/language';
 import { permission, subscribe } from './notice';

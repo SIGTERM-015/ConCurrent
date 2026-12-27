@@ -171,12 +171,13 @@ it('someone new types the code they were sent, or pastes its link', async () => 
   await linked(page);
 });
 
-it('a member sees no owner pages', async () => {
+it('a member sees who shared with them, and nothing of the owner', async () => {
   const { space, device } = w.seed();
   w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: VERA } });
   const page = await open(PHONE, { user: 'vera', path: '/#/acceso' });
-  await page.getByText('De Ada', { exact: true }).waitFor();
-  expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Aparatos']);
+  await page.getByRole('heading', { name: 'Compartido contigo' }).waitFor();
+  expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control', 'Acceso', 'Aparatos']);
+  expect(await page.getByRole('button', { name: /Invitar|Pausar|Crear clave|Avisar/ }).count()).toBe(0);
   await page.locator('.nav button', { hasText: 'Aparatos' }).tap();
   await page.getByText('No tienes ninguno propio.').waitFor();
   expect(await page.getByRole('button', { name: /Quitar|Collar/ }).count()).toBe(0);

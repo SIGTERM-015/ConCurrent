@@ -61,7 +61,7 @@ const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'member
 
 type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView } | { sheet: 'tell' };
 
-export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; device: Device; onPause: () => void; onChange: () => void }) {
+export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api: ApiClient; device: Device; shared: ComponentChildren; onPause: () => void; onChange: () => void }) {
   const { toast } = useShell();
   /** Everyone but the owner, who needs no permission. */
   const [people, setPeople] = useState<DeviceMemberView[] | null>(null);
@@ -85,8 +85,9 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
   useEffect(() => {
     setPeople(null);
     setOpen(null);
-    void load();
   }, [device.id]);
+  // Also when someone else changed something here, such as their answer to being told.
+  useEffect(() => void load(), [device]);
 
   const saved = (text: string) => {
     toast(text);
@@ -160,7 +161,7 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
         <button class="row tell" onClick={() => setOpen({ sheet: 'tell' })}>
           <span class="text">
             <strong>{t('Avisar cuando me lo pongo', 'Tell people when I put it on')}</strong>
-            <small>{people.some((m) => m.told) ? `${t('A', 'To')} ${listText(people.filter((m) => m.told).map(nameOf))}` : t('A nadie', 'Nobody')}</small>
+            <small>{toldText(people)}</small>
           </span>
           <span class="arrow" aria-hidden="true">
             ↗
@@ -215,17 +216,17 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
       )}
       {open?.sheet === 'tell' && people && (
         <Sheet title={t('Avisar cuando me lo pongo', 'Tell people when I put it on')} onClose={() => setOpen(null)}>
-          <p>{t('Les llega una notificación. Cada persona tiene que aceptarlas en su móvil o navegador.', 'They get a notification. Each person has to accept them on their phone or browser.')}</p>
+          <p>{t('Les llega una notificación, si la aceptan.', 'They get a notification, if they accept.')}</p>
           <div class="rows">
             {people.filter(canTell).map((m) => (
               <div class="row" key={m.userId}>
                 <span class="text">
                   <strong>{nameOf(m)}</strong>
-                  {m.told && !m.reachable && <small>{t('No los tiene activados. Puede hacerlo en su cuenta.', 'Not turned on. They can do it in their account.')}</small>}
+                  {m.told && answerText(m) && <small>{answerText(m)}</small>}
                 </span>
                 <Switch
                   label={t(`Avisar a ${nameOf(m)}`, `Tell ${nameOf(m)}`)}
-                  on={m.told}
+                  on={tells(m)}
                   onTurn={async (on) => {
                     await api.setTold(device.id, m.userId, on).catch((e) => toast(explain(e)));
                     await load();
@@ -248,6 +249,7 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
           onRemoved={() => saved(t('Acceso quitado', 'Access removed'))}
         />
       )}
+      {theirs}
     </section>
   );
 }
@@ -255,8 +257,21 @@ export function Acceso({ api, device, onPause, onChange }: { api: ApiClient; dev
 /** Only people with an account and a permission here. */
 const canTell = (m: DeviceMemberView) => m.kind === 'member' && m.grant !== null;
 
+/** A no turns the switch off. Turning it on again asks again. */
+const tells = (m: DeviceMemberView) => m.told && m.takes !== false;
+function answerText(m: DeviceMemberView) {
+  if (m.takes === false) return t('Lo ha rechazado. Si lo enciendes, se le pregunta otra vez.', 'They said no. Turn it on to ask again.');
+  if (m.takes === null) return t('Aún no ha respondido.', 'No answer yet.');
+  return m.reachable ? '' : t('Lo aceptó, pero no tiene las notificaciones activadas.', 'They said yes, but their notifications are off.');
+}
+function toldText(people: DeviceMemberView[]) {
+  const [on, no] = [people.filter(tells), people.filter((m) => m.told && !tells(m))].map((some) => listText(some.map(nameOf)));
+  const refused = no && t(`Rechazado por ${no}`, `Turned down by ${no}`);
+  return [on && `${t('A', 'To')} ${on}`, refused].filter(Boolean).join(' · ') || t('A nadie', 'Nobody');
+}
+
 const mayUse = (who: string) => t(`${who} puede usarlo`, `${who} can use it`);
-function Switch({ label, on, onTurn }: { label: string; on: boolean; onTurn: (on: boolean) => Promise<void> }) {
+export function Switch({ label, on, onTurn }: { label: string; on: boolean; onTurn: (on: boolean) => Promise<void> }) {
   /** Where it was just moved to, until the server has answered. */
   const [moved, setMoved] = useState<boolean | null>(null);
   const now = moved ?? on;

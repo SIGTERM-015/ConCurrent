@@ -130,6 +130,8 @@ export interface ApiClient {
   dropPushes(endpoint: string): Promise<void>;
   /** Whether someone is told when the owner puts the device on. */
   setTold(deviceId: string, userId: string, told: boolean): Promise<void>;
+  /** What this person says to being told. */
+  answerTold(deviceId: string, takes: boolean): Promise<void>;
   /** Goes over plain HTTP so it works when the live socket does not. */
   stop(deviceId: string): Promise<StateFrame>;
   live(deviceId: string, handlers: LiveHandlers): LiveLink;
@@ -306,6 +308,9 @@ export class HttpClient implements ApiClient {
   }
   async setTold(deviceId: string, userId: string, told: boolean) {
     await this.request(told ? 'PUT' : 'DELETE', `/devices/${enc(deviceId)}/told/${enc(userId)}`);
+  }
+  async answerTold(deviceId: string, takes: boolean) {
+    await this.request('PUT', `/devices/${enc(deviceId)}/told`, { takes });
   }
   createKey(deviceId: string, input: DeviceKeyInput) {
     const body = DeviceKeyInputSchema.parse(input);

@@ -8,6 +8,7 @@ import {
   invitationCode,
   InvitationSchema,
   PushSubscriptionSchema,
+  ToldAnswerSchema,
   type ConnectionView,
   type Device,
   type DeviceMemberView,
@@ -133,6 +134,10 @@ resources.delete('/spaces/:spaceId', async (c) => {
 });
 
 type DeviceRow = Device & Held;
+/** Whether the owner chose to tell someone when they put the device on, and what that person says to it. */
+type Told = { told: number | null; takes: number | null };
+const answerOf = ({ told, takes }: Told) => ({ told: told === 1, takes: takes === null ? null : takes === 1 });
+const untold = answerOf({ told: null, takes: null });
 async function visibleDevices(c: Context<AppEnv>, space: Space) {
   const actor = c.get('actor');
   const db = c.env.DB;
@@ -143,25 +148,25 @@ async function visibleDevices(c: Context<AppEnv>, space: Space) {
       .prepare('SELECT * FROM devices WHERE spaceId=? AND id IN (SELECT value FROM json_each(?)) ORDER BY id')
       .bind(space.id, JSON.stringify(invitation.devices))
       .all<DeviceRow>();
-    return rows.results.map((device) => ({ device, grant: held(invitation.grant, device), owner: false, told: false }));
+    return rows.results.map((device) => ({ device, grant: held(invitation.grant, device), owner: false, ...untold }));
   }
   if (space.ownerId === actor.id) {
     const rows = await db
       .prepare('SELECT * FROM devices WHERE spaceId=? ORDER BY id')
       .bind(space.id)
       .all<DeviceRow>();
-    return rows.results.map((device) => ({ device, grant: ownerGrant, owner: true, told: false }));
+    return rows.results.map((device) => ({ device, grant: ownerGrant, owner: true, ...untold }));
   }
   const rows = await db
     .prepare(
-      `SELECT d.*, g.policy, g.told FROM devices d JOIN grants g ON d.id=g.deviceId
+      `SELECT d.*, g.policy, g.told, g.takes FROM devices d JOIN grants g ON d.id=g.deviceId
     WHERE d.spaceId=? AND g.userId=? ORDER BY d.id`,
     )
     .bind(space.id, actor.id)
-    .all<DeviceRow & { policy: string; told: number }>();
-  return rows.results.flatMap(({ policy, told, ...device }) => {
+    .all<DeviceRow & { policy: string } & Told>();
+  return rows.results.flatMap(({ policy, told, takes, ...device }) => {
     const permission = { spaceId: space.id, owner: false, grant: held(GrantSchema.parse(JSON.parse(policy)), device) };
-    return canView(permission) ? [{ device, grant: permission.grant, owner: false, told: told === 1 }] : [];
+    return canView(permission) ? [{ device, grant: permission.grant, owner: false, ...answerOf({ told, takes }) }] : [];
   });
 }
 resources.get('/spaces/:spaceId/devices', async (c) =>
@@ -180,12 +185,12 @@ const ownerNameOf = (db: D1Database, spaceId: string) =>
     .prepare('SELECT m.name FROM spaces s JOIN members m ON m.spaceId=s.id AND m.userId=s.ownerId WHERE s.id=?')
     .bind(spaceId)
     .first<string>('name');
-type Visible = { device: DeviceRow; grant: Grant; owner: boolean; told: boolean };
-async function deviceView(c: Context<AppEnv>, { device, grant, owner, told }: Visible): Promise<DeviceView> {
+type Visible = { device: DeviceRow; grant: Grant; owner: boolean } & ReturnType<typeof answerOf>;
+async function deviceView(c: Context<AppEnv>, { device, grant, owner, told, takes }: Visible): Promise<DeviceView> {
   const ownerName = await ownerNameOf(c.env.DB, device.spaceId);
   const { id, name, spaceId, kind } = device;
   const paused = isPaused(device);
-  const view = { id, name, spaceId, kind, grant, owner, ownerName, told, worn: device.worn === 1, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
+  const view = { id, name, spaceId, kind, grant, owner, ownerName, told, takes, worn: device.worn === 1, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
   try {
     const driver = await connectedDriver(c.env, id);
     return { ...view, linked: driver !== null, online: driver ? (await driver.status()).online : null };
@@ -201,9 +206,9 @@ async function oneDevice(c: Context<AppEnv>, owner = false): Promise<Visible> {
   const actor = c.get('actor');
   const told =
     actor.kind === 'member' && !permission.owner
-      ? await c.env.DB.prepare('SELECT told FROM grants WHERE deviceId=? AND userId=?').bind(device.id, actor.id).first<number>('told')
-      : 0;
-  return { device, grant: permission.grant, owner: permission.owner, told: told === 1 };
+      ? await c.env.DB.prepare('SELECT told,takes FROM grants WHERE deviceId=? AND userId=?').bind(device.id, actor.id).first<Told>()
+      : null;
+  return { device, grant: permission.grant, owner: permission.owner, ...(told ? answerOf(told) : untold) };
 }
 resources.get('/devices', async (c) => {
   const spaces = await visibleSpaces(c);
@@ -216,7 +221,7 @@ resources.post('/spaces/:spaceId/devices', async (c) => {
   const device = (await c.env.DB.prepare('INSERT INTO devices(id,spaceId,name,kind) VALUES (?,?,?,?) RETURNING *')
     .bind(crypto.randomUUID(), space.id, name, kind)
     .first<DeviceRow>())!;
-  return c.json(await deviceView(c, { device, grant: ownerGrant, owner: true, told: false }), 201);
+  return c.json(await deviceView(c, { device, grant: ownerGrant, owner: true, ...untold }), 201);
 });
 resources.get('/devices/:deviceId', async (c) => c.json(await deviceView(c, await oneDevice(c))));
 resources.patch('/devices/:deviceId', async (c) => {
@@ -240,6 +245,7 @@ resources.patch('/devices/:deviceId', async (c) => {
   if (!device) throw new HTTPException(404, { message: 'device_not_found' });
   await sessionOf(c.env, id).refresh(id);
   await sessionOf(c.env, id).pausedUntil(id, isPaused(device) ? device.pausedUntil : null);
+  if (worn !== undefined) await sessionOf(c.env, id).worn(id, worn);
   c.executionCtx.waitUntil(phonesOf(c.env, id, key?.id).then((phones) => wake(c.env, phones)));
   if (worn && row.device.worn === 0 && !isPaused(device))
     c.executionCtx.waitUntil(ownerNameOf(c.env.DB, device.spaceId).then((name) => tell(c.env, device, name)).catch((error) => console.error('tell', error)));
@@ -280,15 +286,15 @@ resources.get('/spaces/:spaceId/members', async (c) => listMembers(c, (await spa
 resources.get('/devices/:deviceId/members', async (c) => {
   const { spaceId } = await findDevice(c, true);
   const rows = await c.env.DB.prepare(
-    `SELECT m.userId,m.name,g.policy,g.told,s.ownerId,EXISTS(SELECT 1 FROM pushes WHERE userId=m.userId) AS reachable FROM members m JOIN spaces s ON s.id=m.spaceId
+    `SELECT m.userId,m.name,g.policy,g.told,g.takes,s.ownerId,EXISTS(SELECT 1 FROM pushes WHERE userId=m.userId) AS reachable FROM members m JOIN spaces s ON s.id=m.spaceId
     LEFT JOIN grants g ON g.userId=m.userId AND g.deviceId=? WHERE m.spaceId=? ORDER BY m.userId`,
   )
     .bind(c.req.param('deviceId'), spaceId)
-    .all<{ userId: string; name: string | null; policy: string | null; told: number | null; ownerId: string; reachable: number }>();
+    .all<{ userId: string; name: string | null; policy: string | null; ownerId: string; reachable: number } & Told>();
   return c.json(
-    rows.results.map(({ userId, name, policy, told, ownerId, reachable }): DeviceMemberView => {
+    rows.results.map(({ userId, name, policy, told, takes, ownerId, reachable }): DeviceMemberView => {
       const kind = userId === ownerId ? 'owner' : userId.startsWith('webhook:') ? 'webhook' : 'member';
-      return { userId, name, kind, grant: kind === 'owner' ? ownerGrant : policy ? GrantSchema.parse(JSON.parse(policy)) : null, told: told === 1, reachable: reachable === 1 };
+      return { userId, name, kind, grant: kind === 'owner' ? ownerGrant : policy ? GrantSchema.parse(JSON.parse(policy)) : null, ...answerOf({ told, takes }), reachable: reachable === 1 };
     }),
   );
 });
@@ -343,18 +349,27 @@ resources.get('/devices/:deviceId/grants', async (c) => {
     rows.results.map((row) => ({ userId: row.userId, grant: GrantSchema.parse(JSON.parse(row.policy)) })),
   );
 });
-/** Whether this person is told when the owner puts the device on. They see it at once, to take notifications. */
+/** Whether this person is told when the owner puts the device on. They see it at once, to answer. Choosing them again asks again whoever said no. */
 const toldPath = '/devices/:deviceId/told/:userId';
 async function setTold(c: Context<AppEnv>, told: 0 | 1) {
   await findDevice(c, true);
   const { deviceId, userId } = c.req.param() as { deviceId: string; userId: string };
   if (userId.startsWith('webhook:')) throw new HTTPException(404, { message: 'not_found' });
-  changed(await c.env.DB.prepare('UPDATE grants SET told=? WHERE deviceId=? AND userId=?').bind(told, deviceId, userId).run());
+  changed(await c.env.DB.prepare('UPDATE grants SET told=?1, takes=NULLIF(takes,0) WHERE deviceId=?2 AND userId=?3').bind(told, deviceId, userId).run());
   await refreshAll(c, [deviceId]);
   return c.body(null, 204);
 }
 resources.put(toldPath, (c) => setTold(c, 1));
 resources.delete(toldPath, (c) => setTold(c, 0));
+/** What the person chosen says. They can change it for as long as the owner wants to tell them. */
+resources.put('/devices/:deviceId/told', async (c) => {
+  const userId = memberId(c);
+  const { device } = await oneDevice(c);
+  const { takes } = await body(c, ToldAnswerSchema);
+  changed(await c.env.DB.prepare('UPDATE grants SET takes=? WHERE deviceId=? AND userId=? AND told=1').bind(Number(takes), device.id, userId).run());
+  await refreshAll(c, [device.id]);
+  return c.body(null, 204);
+});
 const grantPath = '/devices/:deviceId/grants/:userId';
 resources.get(grantPath, async (c) => {
   await findDevice(c, true);

@@ -40,6 +40,7 @@ function browser(name, language = 'es') {
 }
 const take = (who, b) => json('/push', who, 'PUT', b.subscription, 204);
 const choose = (id = 'vera', method = 'PUT') => json(f.device + '/told/' + id, owner, method, undefined, 204);
+const answer = (takes, who = vera) => json(f.device + '/told', who, 'PUT', { takes }, 204);
 const wear = (worn = true) => json(f.device, owner, 'PATCH', { worn });
 const member = async (id) => (await json(f.device + '/members')).find((m) => m.userId === id);
 
@@ -56,7 +57,13 @@ it('tells whom the owner chose, in their language, and nobody else', async () =>
   expect(provider.pushes).toEqual([]);
   await wear(false);
   await choose();
-  expect(await member('vera')).toMatchObject({ told: true, reachable: true });
+  expect(await member('vera')).toMatchObject({ told: true, takes: null, reachable: true });
+  // Not before they answer.
+  await wear();
+  await sleep(200);
+  expect(provider.pushes).toEqual([]);
+  await wear(false);
+  await answer(true);
   expect(await json(f.device, vera)).toMatchObject({ told: true, owner: false });
   expect((await json('/devices', vera)).find((d) => d.id === f.id)).toMatchObject({ told: true });
   expect(await json(f.device, leo)).toMatchObject({ told: false });
@@ -75,6 +82,7 @@ it('tells whom the owner chose, in their language, and nobody else', async () =>
 it('does not tell who could not use it, nor who left or was taken off the list', async () => {
   await take(vera, browser('phone'));
   await choose();
+  await answer(true);
   const quiet = async () => {
     await wear();
     await sleep(150);
@@ -118,6 +126,7 @@ it('keeps to what each person may do', async () => {
 
 it('forgets a browser that gave its address up, and keeps ten at most', async () => {
   await choose();
+  await answer(true);
   for (let i = 0; i < 12; i++) await take(vera, browser('n' + i));
   provider.pushStatus = 410;
   await wear();
@@ -125,4 +134,52 @@ it('forgets a browser that gave its address up, and keeps ten at most', async ()
   expect(provider.pushes.map((p) => p.path.split('/').at(-1)).sort()).not.toContain('n0');
   await sleep(200);
   expect(await member('vera')).toMatchObject({ reachable: false });
+});
+
+it('keeps what each person answers, and asks again who said no when the owner chooses them again', async () => {
+  await take(vera, browser('phone'));
+  expect((await call(f.device + '/told', vera, 'PUT', { takes: true })).status).toBe(404);
+  await choose();
+  await answer(false);
+  expect(await member('vera')).toMatchObject({ told: true, takes: false });
+  expect(await json(f.device, vera)).toMatchObject({ told: true, takes: false });
+  await wear();
+  await sleep(200);
+  expect(provider.pushes).toEqual([]);
+  await wear(false);
+  await choose();
+  expect(await json(f.device, vera)).toMatchObject({ told: true, takes: null });
+  // They change their mind by themselves, and a yes outlives the owner turning it off for a while.
+  await answer(false);
+  await answer(true);
+  await choose('vera', 'DELETE');
+  await choose();
+  expect(await member('vera')).toMatchObject({ told: true, takes: true });
+  await wear();
+  await until(() => provider.pushes.length === 1);
+  expect((await call(f.device + '/told', owner, 'PUT', { takes: true })).status).toBe(404);
+});
+
+it('lets a person silence one owner for a while and keep hearing from another', async () => {
+  const other = await w.fixture();
+  await w.join(other, 'vera', grant);
+  await take(vera, browser('phone'));
+  const both = [f, other];
+  for (const { device } of both) {
+    await json(device + '/told/vera', owner, 'PUT', undefined, 204);
+    await json(device + '/told', vera, 'PUT', { takes: true }, 204);
+  }
+  const heard = async () => {
+    provider.pushes = [];
+    for (const { device } of both) await json(device, owner, 'PATCH', { worn: false });
+    for (const { device } of both) await json(device, owner, 'PATCH', { worn: true });
+    await sleep(300);
+    return provider.pushes.length;
+  };
+  expect(await heard()).toBe(2);
+  await answer(false);
+  expect(await heard()).toBe(1);
+  expect(await json(other.device, vera)).toMatchObject({ takes: true });
+  await answer(true);
+  expect(await heard()).toBe(2);
 });

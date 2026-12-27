@@ -58,6 +58,10 @@ export type Reply = { ok: true; state: StateFrame } | ({ ok: false } & Failure);
 const NEVER = Number.MAX_SAFE_INTEGER;
 const STOP_RETRY_MS = [150, 400];
 const FALLBACK_ALARM_MS = 5000;
+/** The connection to PiShock closes after 30 s without use. */
+const NUDGE_EVERY_MS = 20_000;
+/** Staying awake is billed, and people forget to say that they took it off. This long after the last use it ends. */
+const AWAKE_MS = 12 * 3_600_000;
 /** Requests that may go out faster than the provider's pace before new ones wait. */
 const BURST = 10;
 export const TOKEN_EXPIRED = 4401;
@@ -109,12 +113,20 @@ export class DeviceSession extends DurableObject<Env> {
   private readonly verify = createVerifier();
   /** When the pause of this device ends, to tell the phones that show it. */
   private pause: { device: string; until: number } | null = null;
+  /** Set while the device is worn and its driver has something to keep awake. */
+  private awake: { device: string; since: number } | null = null;
+  private nudgeAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
-      const [saved, pause] = await Promise.all([ctx.storage.get<Saved>('state'), ctx.storage.get<typeof this.pause>('pause')]);
+      const [saved, pause, awake] = await Promise.all([
+        ctx.storage.get<Saved>('state'),
+        ctx.storage.get<typeof this.pause>('pause'),
+        ctx.storage.get<typeof this.awake>('awake'),
+      ]);
       this.pause = pause ?? null;
+      this.awake = awake ?? null;
       if (saved) ({ output: this.output, shown: this.shown, lastCommandAt: this.lastCommandAt, simulated: this.simulated } = saved);
       if (!this.output) return;
       this.interrupted = this.output;
@@ -206,7 +218,38 @@ export class DeviceSession extends DurableObject<Env> {
   }
   /** The alarm while nothing is running. */
   private idleAlarm() {
-    return this.pause ? this.ctx.storage.setAlarm(this.pause.until) : this.ctx.storage.deleteAlarm();
+    const at = Math.min(this.pause?.until ?? Infinity, this.staysAwake() ? Math.max(this.nudgeAt, Date.now()) : Infinity);
+    return at === Infinity ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(at);
+  }
+
+  /** The owner put it on or took it off. While it is on, the first command must not find anything asleep. */
+  async worn(device: string, worn: boolean) {
+    if (!worn && !this.awake) return;
+    this.nudgeAt = 0;
+    await this.keepAwake(worn ? device : null);
+  }
+  private async keepAwake(device: string | null) {
+    this.awake = device === null ? null : { device, since: Date.now() };
+    await this.ctx.storage.put('awake', this.awake);
+    if (!this.output) await this.idleAlarm();
+  }
+  private staysAwake() {
+    return this.awake !== null && Date.now() < Math.max(this.awake.since, this.lastCommandAt ?? 0) + AWAKE_MS;
+  }
+  private async nudge() {
+    const { awake } = this;
+    if (awake && this.staysAwake() && this.nudgeAt <= Date.now()) {
+      this.nudgeAt = Date.now() + NUDGE_EVERY_MS;
+      try {
+        const driver = await this.connected(awake.device);
+        if (this.awake !== awake) return;
+        if (!driver?.keepAwake) return await this.keepAwake(null);
+        if (!this.output && !this.stopping) driver.keepAwake();
+      } catch (error) {
+        console.error('awake', error);
+      }
+    }
+    if (!this.output) await this.idleAlarm();
   }
 
   /** Cancels everything received so far, makes everyone lift, and stops the device. */
@@ -265,6 +308,11 @@ export class DeviceSession extends DurableObject<Env> {
     this.output = out;
     this.lastCommandAt = now;
     const failure = await this.pulse(out);
+    // Devices start as worn, without anyone saying it.
+    if (this.output === out && !this.awake && out.driver?.keepAwake) {
+      this.nudgeAt = Date.now() + NUDGE_EVERY_MS;
+      await this.keepAwake(client.device).catch((error) => console.error('awake', error));
+    }
     await this.log(client, permission.spaceId, check.allowed ? check.clamped : command, failure ? failure.error : this.simulated ? 'simulated' : 'sent');
     return failure;
   }
@@ -474,7 +522,7 @@ export class DeviceSession extends DurableObject<Env> {
       this.ctx.waitUntil(phonesOf(this.env, device).then((phones) => wake(this.env, phones)));
     }
     const out = this.output;
-    if (!out) return;
+    if (!out) return this.nudge();
     if (out === this.interrupted) return void (await this.finish(out, { error: 'interrupted' }));
     const now = Date.now();
     if (out.client.socket !== null && now - out.heartbeatAt >= HEARTBEAT_MS) await this.finish(out, { error: 'heartbeat_lost' });

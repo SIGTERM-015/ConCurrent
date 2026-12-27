@@ -26,6 +26,9 @@ const LOOK_MS = 30_000;
 /** A stop that the broker has not answered by now also goes over HTTP. */
 const STOP_ANSWER_MS = 250;
 const MAX_MS = 15_000;
+/** A shocker that hears nothing falls asleep. This is how often OpenShock's hubs speak to theirs, and for how long. */
+const SILENCE_MS = 60_000;
+const NUDGE_MS = 300;
 
 type PiShockAccount = Extract<Account, { kind: 'pishock' }>;
 const OPERATION: Record<DriverMode, 0 | 1 | 2> = { shock: 0, vibrate: 1, sound: 2 };
@@ -89,6 +92,8 @@ export class PiShockDriver implements DeviceDriver {
   #nextLookAt = 0;
   /** The last command asked for, stops included. */
   #latest = 0;
+  /** When the shocker last heard something from here. */
+  #heardAt = -Infinity;
 
   constructor(account: PiShockAccount, private readonly remoteId: string, deps: DriverDependencies = {}) {
     const [type, id] = remoteId.split(':');
@@ -147,13 +152,15 @@ export class PiShockDriver implements DeviceDriver {
   }
 
   /** `r` makes the hub replace what it is doing. */
-  async #publish(m: 's' | 'v' | 'b' | 'e', i: number, d: number): Promise<boolean> {
+  async #publish(m: 's' | 'v' | 'b' | 'e', i: number, d: number, r = true): Promise<boolean> {
     if (!this.#live) return false;
     const { broker, route } = this.#live;
-    return broker.publish(route.target, { id: route.id, m, i, d, r: true, l: route.log });
+    this.#heardAt = Date.now();
+    return broker.publish(route.target, { id: route.id, m, i, d, r, l: route.log });
   }
 
   #operate(Operation: 0 | 1 | 2, Intensity: number, Duration: number): Promise<DriverResult> {
+    this.#heardAt = Date.now();
     return this.#http.post(this.#path, {
       AgentName: 'ConCurrent',
       Operation,
@@ -205,6 +212,14 @@ export class PiShockDriver implements DeviceDriver {
   warm() {
     void this.#live?.broker.ping();
     this.#prepare();
+  }
+
+  /** A vibration at 0, as OpenShock's hubs do. It replaces nothing, because another app may be using the shocker. */
+  keepAwake() {
+    this.warm();
+    const nudge: DriverCommand = { mode: 'vibrate', intensity: 0, durationMs: NUDGE_MS };
+    if (Date.now() - this.#heardAt < SILENCE_MS || !this.#live?.broker.open || !this.#live.route.allows(nudge, NUDGE_MS)) return;
+    void this.#publish('v', 0, NUDGE_MS, false);
   }
 
   /** The HTTP API does not say whether a hub is connected. */

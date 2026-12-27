@@ -33,6 +33,8 @@ export const DeviceViewSchema = DeviceSchema.extend({
   worn: z.boolean(),
   /** The owner chose to tell you when they put it on. Never for the owner. */
   told: z.boolean(),
+  /** What they answered to that. Null while they have not. */
+  takes: z.boolean().nullable(),
   online: z.boolean().nullable(),
 });
 
@@ -44,9 +46,14 @@ export const DeviceMemberViewSchema = z.object({
   grant: GrantSchema.nullable(),
   /** The owner chose to tell them when they put the device on. */
   told: z.boolean(),
+  /** What they answered to that. Null while they have not. */
+  takes: z.boolean().nullable(),
   /** They take notifications somewhere. */
   reachable: z.boolean(),
 });
+
+/** PUT /api/v1/devices/:id/told, by the person the owner chose to tell. */
+export const ToldAnswerSchema = z.object({ takes: z.boolean() });
 
 /** An invitation that can still be used. Its id is the code people share, the link is `/g/<id>`, and the bearer token of a guest or a program is `cg_<id>`. */
 export const InvitationViewSchema = z.object({
