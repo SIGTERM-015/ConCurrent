@@ -5,7 +5,7 @@ description: Let an AI agent use the remote through the Model Context Protocol, 
 
 The Worker serves a Model Context Protocol (MCP) server at `/mcp`. An agent connected to it can list devices, read their state, send commands and stop them. Every tool calls the [Worker API](../api/) with the caller's own token, so it passes the same grant check, the same `DeviceSession` Durable Object and the same audit log. There is no second path to a device.
 
-When a device is linked to a PiShock or OpenShock connection, MCP commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. Neither provider driver has been tested on physical hardware yet.
+When a device is linked to a PiShock or OpenShock connection, MCP commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.
 
 ## Connect
 

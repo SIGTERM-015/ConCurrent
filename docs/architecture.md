@@ -35,7 +35,7 @@ When the level or mode changes, the session does not wait for the next renewal. 
 
 A `hold` with level 0 during an output is a **rest**. The device is stopped at once and the output stays alive on heartbeats. The next level above 0 continues it with no new cooldown and no new audit row, and the duration limit keeps counting from the start. Without a running output it does nothing.
 
-A hold ends on release, after 1500 ms without a heartbeat, on loss of access, or when the total duration cap is reached. Every output, timed commands included, also ends when the device session restarts, for example during a deploy: it is stopped and never taken up again. Durable Object alarms can fire late, so renewal checks elapsed time and shortens or ends output accordingly. On an explicit stop, the session retries provider stop up to three times; if the provider still refuses or cannot be reached, the session reports `stop_failed` (`502`) and keeps `stopUnconfirmed: true` in state frames until a later stop succeeds. An accepted stop is a provider API acknowledgement—the application has no independent sensor for physical output, and neither provider driver has been tested on physical hardware.
+A hold ends on release, after 1500 ms without a heartbeat, on loss of access, or when the total duration cap is reached. Every output, timed commands included, also ends when the device session restarts, for example during a deploy: it is stopped and never taken up again. Durable Object alarms can fire late, so renewal checks elapsed time and shortens or ends output accordingly. On an explicit stop, the session retries provider stop up to three times; if the provider still refuses or cannot be reached, the session reports `stop_failed` (`502`) and keeps `stopUnconfirmed: true` in state frames until a later stop succeeds. An accepted stop is a provider API acknowledgement—the application has no independent sensor for physical output. The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.
 
 ## Connections
 
@@ -54,5 +54,3 @@ A heart-rate band can drive the print (`control/heart.ts`). The page reads the s
 `/?boton` is the same page without the app. It ends in the address `/b/<key>`, where a `POST` sends the fixed shot of the key, or a stop when it has none. It is meant for Apple's Shortcuts, since there is no native iOS app. Other methods get `405`, so a link preview cannot press it.
 
 Without a network the installed app still opens, says so, and loads by itself when the server answers again. Nothing is queued to be sent later. `browser/a11y.test.mjs` runs the WCAG 2.2 AA rules of axe on every main screen, on a phone and on a desktop.
-
-Verification against physical hardware remains planned.

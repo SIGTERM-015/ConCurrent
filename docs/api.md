@@ -4,7 +4,7 @@
 
 ## Setup
 
-Apply every D1 migration in `apps/worker/migrations/` in filename order: `0001_spaces.sql`, `0002_connections.sql`, `0003_webhooks.sql`, `0004_keys.sql`, `0005_invitation_links.sql`, and `0006_invitation_codes.sql`.
+Apply every D1 migration in `apps/worker/migrations/` in filename order.
 
 Runtime settings:
 
@@ -18,7 +18,7 @@ See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local de
 
 ## Discover and share devices
 
-REST paths below use the prefix `/api/v1`. Authenticate with `Authorization: Bearer <token>` containing a Clerk session JWT or the guest token of a public link: `cg_<code>`, or `cg_<code>_<visitor>` with any id of up to 64 letters, digits, `_` or `-`. The visitor id tells apart people who share the link. To make a key for a program, open **Acceso**, **API**, **+ Crear clave** in the app: the key is `cg_<code>`, with its own permissions, and it can be paused or revoked. Shared wire schemas live in `packages/core/src/contracts.ts`.
+REST paths below use the prefix `/api/v1`. Authenticate with `Authorization: Bearer <token>` containing a Clerk session JWT or the guest token of a public link: `cg_<code>`, or `cg_<code>_<visitor>` with any id of up to 64 letters, digits, `_` or `-`. The visitor id tells apart people who share the link. To make a key for a program, open **Access**, **API**, **+ Create key** in the app: the key is `cg_<code>`, with its own permissions, and it can be paused or revoked. Shared wire schemas live in `packages/core/src/contracts.ts`.
 
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
 - `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `grant`, `owner`, `online`, `linked`, and `connectionId`. Simulators report `online: true`; linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true`/`false`), and shared OpenShock shockers report `null`.
@@ -93,4 +93,4 @@ Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`,
 
 ## Verification
 
-Automated tests run against local Miniflare (D1, Durable Objects, WebSockets) and local fake provider servers (`e2e/providers.mjs`, `e2e/clerk.mjs`). Physical PiShock and OpenShock hardware has not been tested.
+Automated tests run against local Miniflare (D1, Durable Objects, WebSockets) and local fake provider servers (`e2e/providers.mjs`, `e2e/clerk.mjs`). No automated test touches real hardware. The PiShock driver is used with it, the OpenShock driver not yet.
