@@ -1,7 +1,6 @@
 import type { Status } from './status';
 
-// Everything ConCurrent does or will do, with its status today. The landing page and the roadmap both read this
-// list, so a feature moves from planned to built by editing one line here.
+// Everything ConCurrent does today, with its status. The roadmap reads this list.
 export interface Feature {
 	name: string;
 	summary: string;
@@ -13,7 +12,7 @@ export const FEATURES: Feature[] = [
 	{
 		name: 'Release pipeline',
 		summary:
-			'Nightly builds from main, stable releases built from the latest nightly commit, with checksums and build provenance.',
+			'Daily nightly builds at 20:00 Madrid from main and manual stable promotions from the latest nightly commit, with checksums and build provenance.',
 		status: 'built',
 		page: 'releases',
 	},
@@ -25,44 +24,44 @@ export const FEATURES: Feature[] = [
 	},
 	{
 		name: 'Remote control',
-		summary: 'One-thumb hold control of vibrate, sound and shock, with rhythms, live WebSocket state and several devices at once.',
+		summary: 'Slide, rings, tap, random, rhythms and games for vibration, sound and shock, with live WebSocket state and several devices at once.',
 		status: 'built',
-		page: 'concepts',
+		page: 'using/control',
 	},
 	{
 		name: 'Sharing with grants',
 		summary:
-			'Members and guests get a grant per shocker: modes, caps, cooldown, weekly UTC schedule and an expiry.',
+			'Personal invitations and public links with per-device limits or no limits, individual switches, pause everyone, and wearing notifications.',
 		status: 'built',
-		page: 'concepts',
+		page: 'using/sharing',
 	},
 	{
 		name: 'Sign-in with Clerk',
-		summary: 'Discord, Google, email and password, and passkeys via CLERK_PUBLISHABLE_KEY. Guests need no account.',
+		summary: 'Discord and email on our servers; self-hosters choose their own methods in Clerk. Public links need no account.',
 		status: 'built',
 		page: 'deploy',
 	},
 	{
 		name: 'Webhooks, API and MCP',
-		summary: 'Inbound webhooks, a REST API described by OpenAPI, and an MCP server, behind the same grant check.',
+		summary: 'Signed inbound webhooks, scoped API keys, a REST API described by OpenAPI, and an MCP server, all behind the same grant check.',
 		status: 'built',
 		page: 'integrations',
 	},
 	{
 		name: 'Mini-games',
-		summary: 'Russian roulette and guess the intensity in the web app, operating within the player’s grant.',
+		summary: 'Roulette and Guess in the web app, operating within the player’s grant.',
 		status: 'built',
 		page: 'mini-games',
 	},
 	{
-		name: 'Web app and widgets',
-		summary: 'Installable web app in Spanish and English, an Android app with a home-screen widget, and a one-tap button for iPhone through Shortcuts.',
+		name: 'Web app, Android and iPhone button',
+		summary: 'Installable web app in English and Spanish, two-channel Android app with home-screen widgets and worn notification, and an iPhone button through Shortcuts.',
 		status: 'built',
 		page: 'android-widgets',
 	},
 	{
 		name: 'Heart-rate rules',
-		summary: 'The pulse of a Bluetooth heart-rate band drives the print: with each beat, growing with it, or past a limit.',
+		summary: 'A Bluetooth heart-rate band drives the print: with each beat, growing with it, or past a limit. Tested with a simulated band only.',
 		status: 'built',
 		page: 'integrations',
 	},

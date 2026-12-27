@@ -91,6 +91,15 @@ header.header {
 .sl-markdown-content td code {
 	white-space: nowrap;
 }
+.sl-markdown-content img[src*='/images/'] {
+	max-width: min(100%, 20rem);
+	height: auto;
+	margin: 1.25rem auto;
+	display: block;
+}
+.sl-markdown-content img[src*='/images/widget-'] {
+	max-width: min(100%, 26rem);
+}
 
 /* Asides: a tinted panel with a hairline frame, no thick side stripe. */
 .starlight-aside {

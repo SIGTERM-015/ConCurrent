@@ -5,11 +5,11 @@ description: Let an AI agent use the remote through the Model Context Protocol, 
 
 The Worker serves a Model Context Protocol (MCP) server at `/mcp`. An agent connected to it can list devices, read their state, send commands and stop them. Every tool calls the [Worker API](../api/) with the caller's own token, so it passes the same grant check, the same `DeviceSession` Durable Object and the same audit log. There is no second path to a device.
 
-When a device is linked to a PiShock or OpenShock connection, MCP commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. The PiShock driver is used with real hardware. The OpenShock driver has only been tested against a stand-in of its API.
+When a device is linked to a PiShock or OpenShock connection, MCP commands reach the real device (delivered as short renewed pulses; on PiShock, where the HTTP API has no documented stop, output ends when pulses stop being renewed). Unlinked devices use the built-in simulator. The PiShock driver is used with real hardware. OpenShock support is experimental and has only been tested against a stand-in of its API.
 
 ## Connect
 
-Use the Streamable HTTP transport with the URL `https://<your worker>/mcp`. Send the same bearer token as the REST API in the `Authorization` header: a key made for the program, a Clerk session token or the token of a public link. A request without a valid token gets HTTP 401.
+Use the Streamable HTTP transport with the URL `https://<your worker>/mcp`. Send the same bearer token as the REST API in the `Authorization` header: a key made for the program (`cg_<code>`), a Clerk session token or the token of a public link. Per-device keys (`ck_...`) are not accepted on `/mcp`. A request without a valid token gets HTTP 401.
 
 To make a key, open **Access**, **API**, **+ Create key**, choose what it may do and copy the address and the key (`cg_<code>`). It has its own grant, can be paused or changed at any time, and stops working the moment you revoke it. It cannot be opened as a link.
 
@@ -20,7 +20,7 @@ The server speaks protocol revision `2026-07-28`, where every request carries it
 | Tool | What it does | Who may call it |
 | --- | --- | --- |
 | `list_devices` | Lists the devices the caller can see. | Anyone signed in |
-| `get_device_state` | Reads the requested level, the acknowledged level, `stopUnconfirmed` and when it was acknowledged. | Anyone with `view` |
+| `get_device_state` | Reads the current state frame: `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt`, `stopUnconfirmed` and `busy`. | Anyone with `view` |
 | `send_command` | Sends `mode` (`vibrate`, `sound` or `shock`), `intensity` (0 to 100) and `durationMs`. | Within the caller's grant |
 | `stop` | Stops output for everyone on the device at once. | Anyone with `view`, even during a cooldown |
 | `list_members` | Lists the members of a space. | The space owner |

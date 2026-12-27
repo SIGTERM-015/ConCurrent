@@ -1,26 +1,70 @@
 ---
-title: Android app, widgets and iPhone button
-description: Installable Android app with a home-screen widget, and a one-tap button for iPhone through Shortcuts.
+title: Android app and phone buttons
+description: Install the Android app, add home-screen widgets, use the worn notification, update the app, and make an iPhone button with Shortcuts.
 ---
 
-ConCurrent's web client is a responsive progressive web app (PWA), in Spanish and English, served directly by the Worker, and **Android** ships as a signed native APK (`app.concurrent.android`) on GitHub Releases, whenever the app changes. ConCurrent tells you inside the app when there is a newer one.
+ConCurrent works as an installable web app in any modern browser, in English and Spanish. On Android there is also a native app with home-screen widgets and a persistent notification while you wear a device.
 
-## Android app and widget
+## Install on Android
 
-- **Full-screen Trusted Web Activity** tied at build time to `concurrent.sigterm.vodka` (configurable via `-PconcurrentHost=...`), with Custom Tab fallback and verified guest links (`/g/...`).
-- **Jetpack Glance home-screen widget** added from the Android launcher's widget picker. Configuring a widget opens the app's browser session to pick a device, a mode, a starting level and a time, then stores a revocable per-device key (`ck_...`) encrypted in Android Keystore.
-- **Send from the home screen:** switch the mode, move the level with **−** and **+**, and send with one tap. One tap is one request, with no retry and no offline queueing. During a long shot the button becomes **Stop**. Everything is enforced by the creator's current [grant](../concepts/#one-check-for-every-command) on the Worker.
-- **A notification while you wear it:** pause for ten minutes, add ten more, resume or take it off without opening the app. It is offered the first time you tap **I'm wearing it**.
+1. Open [GitHub Releases](https://github.com/SIGTERM-015/ConCurrent/releases). A release includes an APK (`concurrent-<version>.apk`) only when the Android app changed; other releases link to the latest release that has one.
+2. Download the APK on your phone (Android 8.0 or newer) and open it to install. Allow installation from your browser or file manager if Android asks.
+3. Open **ConCurrent** and sign in. Personal and public links (`https://concurrent.sigterm.vodka/g/...`) open directly in the app.
 
-See `docs/android.md` in the repository for installation, custom host builds, signing, and Digital Asset Links (`ANDROID_CERT_SHA256`).
+## Two channels
+
+There are two separate Android apps, and you can install both side by side:
+
+- **ConCurrent** (`app.concurrent.android`), connected to `concurrent.sigterm.vodka` (stable).
+- **ConCurrent Nightly** (`app.concurrent.android.nightly`), connected to `nightly.concurrent.sigterm.vodka` (nightly), with its own icon and a dusk sky in the header.
+
+Each channel has its own server, accounts and devices.
+
+## Home-screen widgets
+
+![The Android widget in the light theme](/ConCurrent/images/widget-day.webp)
+
+![The Android widget in the dark theme](/ConCurrent/images/widget-night.webp)
+
+Add a widget from your launcher's widget picker under **ConCurrent**. You can place several widgets for the same device or different devices.
+
+1. Dropping the widget on your home screen opens the setup page inside ConCurrent.
+2. Pick the **Device**, **Mode**, starting **Level** and **Lasts** (duration), then tap **Save widget**.
+3. Long-press the widget later to change its setup.
+
+On the home screen:
+
+- Tap a mode button on the widget to switch modes (if your permission allows more than one). A short widget hides the mode row.
+- Tap **−** and **+** to move the level in steps of 5, up to your limit. Changing the mode or level sends nothing.
+- Tap the main button (such as `Shock 30% · 1 s`) to send once. One tap is one request, with no retries and no offline queue.
+- During a shot of 3 seconds or more, the main button turns into **Stop**.
+- Tap the status line (`Idle`, `Running · 20%`, `Busy`, `Offline`) to refresh it. Tap anywhere else on the widget to open ConCurrent.
+- The widget follows your phone's light or dark theme and the **Language** chosen in **Your account**.
+
+Every widget uses its own revocable per-device key (`ck_...`) encrypted in Android Keystore, enforced by your current [grant](../concepts/#one-check-for-every-command) on the Worker.
+
+## Notification while wearing a device
+
+If you own the device, the Android app can keep a notification on your phone while the device is **Worn** so you can pause or take it off without opening the app (including from the lock screen):
+
+- Tap **Pause 10 min** or **Take it off** directly on the notification.
+- During a pause, the buttons change to **+10 min**, **Resume** and **Take it off**.
+- The app offers to turn it on via a strip under the header while worn and the first time you tap **I'm wearing it**. You can turn it on or off any time by tapping the **Worn** light on **Control** and choosing **Notification on this phone** or **Remove the notification**.
+
+## Updates
+
+The web screens update automatically with the server, while the Android APK updates by hand. When a newer APK is published for your channel, ConCurrent shows a strip under the header with **Download** and **Later**. You can also open **Your account** and tap **Update the app** to download the APK from GitHub and install it over the existing app.
+
+For building with your own server host, signing and Digital Asset Links (`ANDROID_CERT_SHA256`), see [`docs/android.md`](https://github.com/SIGTERM-015/ConCurrent/blob/main/docs/android.md) in the repository.
 
 ## iPhone button
 
-There is no native iOS app. A button made with Apple's **Shortcuts** app does the same as the Android one, and also works from the Shortcuts widget, the Action button, Apple Watch and Siri.
+There is no native iOS app. A button made with Apple's **Shortcuts** app works from the home screen, the Shortcuts widget, the Action button, Apple Watch and Siri:
 
-1. In ConCurrent on your iPhone, open your account and tap **iPhone button**. Choose the device, mode, level and time, or a button that only stops. You get an address such as `https://<host>/b/ck_...`, shown once.
-2. In Shortcuts, create a shortcut with the action **Get Contents of URL** and paste the address.
-3. Tap **Show More** and change the method from GET to **POST**. A GET does nothing, so that link previews never press the button.
-4. In the shortcut's details, tap **Add to Home Screen**.
+1. In ConCurrent on your iPhone, open **Your account** and tap **iPhone button**.
+2. Pick the **Device**, **Mode**, **Level** and **Lasts** and tap **Create button**, or tap **Create a stop button**. You get an address such as `https://<host>/b/ck_...`, shown once. Tap **Copy the address**.
+3. Open **Shortcuts**, create a shortcut with the **Get Contents of URL** action and paste the address.
+4. Tap **Show More** and change the method from GET to **POST**. GET returns `405`, so link previews never trigger it.
+5. In the shortcut details, tap **Add to Home Screen**.
 
-The address holds a per-device key: whoever has it can press that one button, within your current grant. Remove it on the same page, under **Buttons and widgets you made**. Any program that can send a POST can use it too.
+Anyone with that address can trigger that one button within your current permission. To revoke a button, open **Your account → iPhone button** and tap **Remove** under **Buttons and widgets you made**. The keys of Android widgets are in the same list. That entry only shows on an iPhone, so on Android open `https://<host>/?boton` in the browser.

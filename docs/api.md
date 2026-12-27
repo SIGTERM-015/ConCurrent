@@ -1,6 +1,6 @@
 # Worker API
 
-`GET /openapi.json` describes the REST operations, request/response schemas, and bearer authentication. `GET /healthz` reports the release version and channel. `GET /config` returns runtime client configuration (`clerkPublishableKey`, `version`, `channel`) with `Cache-Control: no-store`. The Worker serves the compiled web app for non-API routes.
+`GET /openapi.json` describes the REST operations, request/response schemas and bearer authentication. `GET /healthz` reports the release version and channel. `GET /config` returns runtime client configuration (`clerkPublishableKey`, `version`, `channel`) with `Cache-Control: no-store`. The Worker serves the compiled web app for non-API routes.
 
 ## Setup
 
@@ -8,65 +8,101 @@ Apply every D1 migration in `apps/worker/migrations/` in filename order.
 
 Runtime settings:
 
-- `CLERK_PUBLISHABLE_KEY` — Clerk publishable key (`pk_test_...` or `pk_live_...`). The Worker derives the issuer (`https://<host>`) and JWKS URL (`https://<host>/.well-known/jwks.json`) from this key.
-- `GUEST_TOKEN_SECRET` — secret of at least 32 random bytes used to derive webhook secrets.
-- `CREDENTIALS_KEY` — standard base64 encoding of exactly 32 random bytes used for AES-256-GCM encryption of stored connections and device links. Keep it stable across deployments sharing a database; rows encrypted with another key cannot be read.
-- `PISHOCK_BASE_URL`, `OPENSHOCK_BASE_URL` — optional test overrides for provider API base URLs (empty in production, where defaults `https://api.pishock.com` and `https://api.openshock.app` are used).
-- `ANDROID_CERT_SHA256` — optional comma-separated SHA-256 signing certificate fingerprints for `app.concurrent.android`, served at `GET /.well-known/assetlinks.json` (returns `404` when unset).
+- `CLERK_PUBLISHABLE_KEY`: Clerk publishable key (`pk_test_...` or `pk_live_...`). The Worker derives the issuer (`https://<host>`) and JWKS URL (`https://<host>/.well-known/jwks.json`) from this key.
+- `GUEST_TOKEN_SECRET`: secret of at least 32 random bytes used to derive webhook secrets.
+- `CREDENTIALS_KEY`: standard base64 encoding of exactly 32 random bytes used for AES-256-GCM encryption of stored connections, device links and the Web Push signing key. Keep it stable across deployments sharing a database; rows encrypted with another key cannot be read.
+- `PISHOCK_BASE_URL`, `OPENSHOCK_BASE_URL`: optional test overrides for provider API base URLs (empty in production, where defaults `https://api.pishock.com` and `https://api.openshock.app` are used).
+- `ANDROID_CERT_SHA256`: optional comma-separated SHA-256 signing certificate fingerprints for both `app.concurrent.android` and `app.concurrent.android.nightly`, served at `GET /.well-known/assetlinks.json` (returns `404` when unset).
 
 See [Deploy](deploy.md) for deployment steps and `pnpm setup:local` for local development.
 
-## Discover and share devices
+## Authentication
 
-REST paths below use the prefix `/api/v1`. Authenticate with `Authorization: Bearer <token>` containing a Clerk session JWT or the guest token of a public link: `cg_<code>`, or `cg_<code>_<visitor>` with any id of up to 64 letters, digits, `_` or `-`. The visitor id tells apart people who share the link. To make a key for a program, open **Access**, **API**, **+ Create key** in the app: the key is `cg_<code>`, with its own permissions, and it can be paused or revoked. Shared wire schemas live in `packages/core/src/contracts.ts`.
+REST paths below use the prefix `/api/v1` unless noted otherwise. Authenticate with `Authorization: Bearer <token>` containing one of:
+
+- A **Clerk session JWT** for a signed-in member.
+- A **guest or API key token**: `cg_<code>`, or `cg_<code>_<visitor>` with a visitor id of up to 64 letters, digits, `_` or `-` (to tell apart people who share a public link). To create an API key in the app, open **Access → API → + Create key**: the key is `cg_<code>` with its own grant and can be paused or revoked.
+- A **per-device key** (`ck_...`), allowlisted to the endpoints for its single device (see [Output, state, keys and stop](#output-state-keys-and-stop)).
+
+Shared wire schemas live in `packages/core/src/contracts.ts`.
+
+## Spaces and devices
 
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
-- `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `grant`, `owner`, `online`, `linked`, and `connectionId`. Simulators report `online: true`; linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true`/`false`), and shared OpenShock shockers report `null`.
-- `PATCH /devices/{deviceId}` changes any of `name`, `worn`, `paused` and `pausedUntil`. `paused` holds back everyone but the owner until it is set to `false`, and `pausedUntil` (ISO 8601) does it until then. With `worn: false` every command gets `409 not_worn`.
-- `GET /devices/{deviceId}/members` lists space members with their `grant` and `owner` flag (`DeviceMemberView[]`). Owner only.
-- `POST /devices/{deviceId}/invitations` creates a single-device invitation (or use `POST /spaces/{spaceId}/invitations` for one or more devices) and returns an `InvitationView`. Its `id` is a code like `K7QF-2M0P-91BC`, and the link to send is `/g/<code>`. Only the owner can issue invitations. Omitted modes default to `false`. `kind: "member"` is a link that one person accepts with their account and keeps. `kind: "guest"` is a public link: anyone who has it gets in without an account, until `expiresAt` or until it is revoked.
-- `GET /devices/{deviceId}/invitations` lists the links that can still be used, `PUT /spaces/{spaceId}/invitations/{invitationId}/grant` changes what one allows, and `DELETE /spaces/{spaceId}/invitations/{invitationId}` revokes it.
-- `GET /invitations/{invitationId}` is public. It returns the owner's name, the kind, the devices and the grant, so the page can say who invites before sign-in.
+- `GET /spaces` lists accessible spaces (`Space[]`). `POST /spaces` creates a space (`{ name }`).
+- `GET /spaces/{spaceId}`, `PATCH /spaces/{spaceId}` (`{ name }`) and `DELETE /spaces/{spaceId}` read, rename and delete a space.
+- `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `owner`, `ownerName`, `linked`, `paused`, `pausedUntil`, `worn`, `told`, `takes`, `online` and `grant`. Unlinked devices (simulator) and linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true` or `false`), and shared OpenShock shockers report `null`.
+- `GET /spaces/{spaceId}/devices` lists visible devices in one space (`Device[]`: `id`, `name`, `spaceId`, `kind`).
+- `POST /spaces/{spaceId}/devices` registers a new device (`{ name, kind }`, where `kind` is `"pishock"` or `"openshock"`) and returns a `DeviceView`.
+- `GET /devices/{deviceId}` returns one `DeviceView` (accepted for members, guests with `view`, and notification per-device keys for that device).
+- `PATCH /devices/{deviceId}` changes any of `name`, `worn`, `paused` and `pausedUntil`. `paused` holds back everyone but the owner until it is set to `false`, and `pausedUntil` (ISO 8601 with offset) holds them back until that time; `paused: false` cannot be sent together with `pausedUntil`. With `worn: false`, every command gets `409 not_worn`.
+- `DELETE /devices/{deviceId}` deletes a device.
+
+## Members, grants and invitations
+
+- `GET /spaces/{spaceId}/members` lists space members (`Member[]`). `POST /spaces/{spaceId}/members` adds a member (`{ userId, name? }`).
+- `GET /spaces/{spaceId}/members/{userId}`, `PATCH /spaces/{spaceId}/members/{userId}` (`{ name }`, string or `null`) and `DELETE /spaces/{spaceId}/members/{userId}` read, rename and remove a member (deleting their grants too).
+- `GET /devices/{deviceId}/members` lists space members and webhooks for that device (`DeviceMemberView[]`): `userId`, `name`, `kind` (`"owner"`, `"member"` or `"webhook"`), `grant`, `told`, `takes` and `reachable`. Owner only.
+- `GET /devices/{deviceId}/grants` lists grants on a device (`{ userId, grant }[]`).
+- `GET /devices/{deviceId}/grants/{userId}`, `PUT /devices/{deviceId}/grants/{userId}` and `DELETE /devices/{deviceId}/grants/{userId}` read, create or replace, and delete one member's grant.
+- `POST /devices/{deviceId}/invitations` creates a single-device invitation (or use `POST /spaces/{spaceId}/invitations` for one or more devices) and returns an `InvitationView`. Its `id` is a 12-character code like `K7QF-2M0P-91BC`, and the link to send is `/g/<code>`. Only the owner can issue invitations. Omitted modes default to `false`. `kind: "member"` is a link that one person accepts with their account and keeps. `kind: "guest"` is a public link: anyone who has it gets in without an account until `expiresAt` or until it is revoked. `kind: "key"` is an API key (`cg_<code>`) that cannot be opened as a link.
+- `GET /devices/{deviceId}/invitations` lists the invitations that can still be used, `PUT /spaces/{spaceId}/invitations/{invitationId}/grant` changes what one allows, and `DELETE /spaces/{spaceId}/invitations/{invitationId}` revokes it.
+- `GET /invitations/{invitationId}` is public (no bearer token required). For `member` and `guest` invitations it returns the owner's name, the kind, the devices and the grant, so the page can say who invites before sign-in. It returns `404` for `kind: "key"`.
 - `POST /invitations/{invitationId}/accept` takes a member link into the signed-in account and returns `{ deviceIds }`. The first person to accept keeps it, and anyone else gets `410` with `invitation_used`. It never changes a grant the owner already set for that person, unless that grant has expired.
-- Removing a member, changing a grant, or revoking a guest invitation stops any active output from that actor and closes their live WebSocket (`4403`).
+- Removing a member, changing a grant or revoking a guest invitation stops any active output from that actor and closes their live WebSocket (`4403`).
 
 ## Provider connections and linking
 
 The space owner manages connections under `/spaces/{spaceId}/connections`:
 
-- `POST /spaces/{spaceId}/connections` stores `{ kind, label, config }` (`ConnectionInput`). PiShock connections take `{ username, apiKey }`; OpenShock connections take `{ apiToken }`.
-- `GET /spaces/{spaceId}/connections` lists `{ id, kind, label, createdAt, deviceIds }` (`ConnectionView[]`) — credentials are write-only and never returned.
+- `POST /spaces/{spaceId}/connections` stores `{ label, account }` (`ConnectionInput`), where `account` is `{ kind: "pishock", username, apiKey }` or `{ kind: "openshock", apiToken }`.
+- `GET /spaces/{spaceId}/connections` lists `{ id, kind, label, createdAt, deviceIds }` (`ConnectionView[]`). Credentials are write-only and never returned.
+- `DELETE /spaces/{spaceId}/connections/{connectionId}` deletes a connection and unlinks its devices back to the simulator.
 - `GET /spaces/{spaceId}/connections/{connectionId}/shockers` lists the shockers visible to that stored connection (`ShockerOption[]`, with `remoteId`, `name`, `shared`, and any `problem` such as `old_firmware` or `paused`).
 - `PUT /devices/{deviceId}/link` links a device with `{ connectionId, remoteId }` (`DeviceLink`: `shocker:<id>` or `share:<code>` for PiShock; shocker UUID for OpenShock). `DELETE /devices/{deviceId}/link` unlinks it back to the simulator.
-- Unlinking a device, deleting a connection, deleting a device, or deleting a space attempts to stop active output first; if the provider does not confirm the stop, the endpoint returns `409` with `{ "error": "stop_unconfirmed" }` unless `?force=true` is passed.
+- Unlinking a device, deleting a connection, deleting a device or deleting a space attempts to stop active output first; if the provider does not confirm the stop, the endpoint returns `409` with `{ "error": "stop_unconfirmed" }` unless `?force=true` is passed.
 
 ## Webhooks and MCP
 
-- Inbound webhooks are managed by the device owner at `/api/v1/devices/{deviceId}/webhooks` and receive signed events at `POST /hooks/{webhookId}`.
-- The Streamable HTTP MCP server listens at `POST /mcp` with the same bearer token as `/api/v1/*`.
-- Both route through `DeviceSession` and reach the **real linked device** (or the simulator if the device is unlinked), subject to the same grant checks and audit log.
+- Inbound webhooks are managed by the device owner at:
+  - `GET /devices/{deviceId}/webhooks` and `POST /devices/{deviceId}/webhooks`
+  - `GET /devices/{deviceId}/webhooks/{webhookId}`, `PATCH /devices/{deviceId}/webhooks/{webhookId}` and `DELETE /devices/{deviceId}/webhooks/{webhookId}`
+  - `POST /devices/{deviceId}/webhooks/{webhookId}/secret` (rotates the signing secret)
+  - Signed events are received at `POST /hooks/{webhookId}` (outside `/api/v1`).
+- The Streamable HTTP MCP server listens at `POST /mcp` (outside `/api/v1`) with a Clerk session token or `cg_` token. Per-device keys (`ck_...`) are not accepted on `/mcp`.
+- Both route through `DeviceSession` and reach the real linked device (or the simulator if the device is unlinked), subject to the same grant checks and audit log.
 
 ## Output, state, keys and stop
 
-`GET /devices/{deviceId}/state` returns the current `StateFrame` for one device over HTTP (accepted for members, guests with `view`, and per-device keys for that device).
+`GET /devices/{deviceId}/state` returns the current `StateFrame` for one device over HTTP (accepted for members, guests with `view` and per-device keys for that device).
 
 Per-device keys (`ck_...`) are managed by signed-in members with access to the device (never guests):
 
 - `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000, otherModes? } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
-- With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET` the device, and `PATCH` its pause or `worn: false`, never `worn: true` or `name`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. Only the push services of browsers are accepted.
-- `PUT` and `DELETE /devices/{deviceId}/told/{userId}` choose whether a member with a grant is told when the owner puts the device on. A person takes those notifications with `PUT /push` (a Web Push subscription and `language`, `es` or `en`) and leaves with `DELETE /push`. `told` in a device, and `told` and `reachable` in its members, say how it stands. Going from `worn: false` to `worn: true` sends them, except to people who are paused or whose permission expired, and to nobody while the whole device is paused. Nobody is told before they say yes with `PUT /devices/{deviceId}/told` and `{ "takes": true }`. The device shows them `told` and `takes`, which is `null` until they answer. After a no, choosing them again asks again.
+- With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET /devices/{deviceId}` and `PATCH /devices/{deviceId}` to change its pause or set `worn: false`, never `worn: true` or `name`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. Only the push services of browsers are accepted.
 - `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
 - `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
+- `POST /b/{key}` (outside `/api/v1`, no `Authorization` header) triggers the fixed `shot` of a per-device key, or sends a stop when the key has no `shot`. Any other HTTP method returns `405` (`Allow: POST`).
 
-A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop`, and (only when created with a `shot`) `POST /devices/{deviceId}/commands` inside that shot (its `mode` or one of its `otherModes`, intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown, and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
+A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop` and (only when created with a `shot`) `POST /devices/{deviceId}/commands` inside that shot (its `mode` or one of its `otherModes`, with intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
 
-`POST /devices/{deviceId}/commands` accepts `{ mode: "vibrate" | "sound" | "shock", intensity: 0..100, durationMs }` and returns a `StateFrame`. The space owner is not clamped by a grant (only by device/provider limits). Members and guests are checked and clamped against their grant. Command durations are in milliseconds; grant `maxDuration` and `cooldown` are in seconds; weekly schedule days are UTC (`0` = Sunday, end time exclusive, windows may cross midnight).
+## Notifications while worn
+
+- `GET /push-key` returns the VAPID public key (`{ publicKey }`) a browser needs to subscribe to Web Push from this server.
+- `PUT /push` registers a browser Web Push subscription (`{ endpoint, keys: { p256dh, auth }, language }`, where `language` is `"es"` or `"en"`). `DELETE /push` removes it (`{ endpoint }`).
+- `PUT /devices/{deviceId}/told/{userId}` and `DELETE /devices/{deviceId}/told/{userId}` let the owner choose whether a member with a grant is told when the owner puts the device on.
+- `PUT /devices/{deviceId}/told` with `{ "takes": true | false }` lets that member accept or refuse notifications for that device. `told` and `takes` on `DeviceView`, and `told`, `takes` and `reachable` on `DeviceMemberView`, report the current state (`takes` is `null` until they answer; after a `false`, choosing them again asks again).
+- Moving from `worn: false` to `worn: true` notifies members who accepted, except those who are paused or whose grant expired, and nobody while the whole device is paused.
+
+## Commands and pulses
+
+`POST /devices/{deviceId}/commands` accepts `{ mode: "vibrate" | "sound" | "shock", intensity: 0..100, durationMs }` or `{ mode: "stop" }` and returns a `StateFrame`. The space owner is not clamped by a grant (only by device/provider limits). Members and guests are checked and clamped against their grant. Command durations are in milliseconds; grant `maxDuration` and `cooldown` are in seconds; weekly schedule days are UTC (`0` = Sunday, end time exclusive, windows may cross midnight).
 
 One-shot commands and live holds are both delivered as chains of short pulses:
 
 - **PiShock:** 1000 ms pulses (`minMs: 16`, `renewMs: 1000`) to `POST /Shockers/OperateById/{id}` or `POST /Shockers/OperateByShare/{code}`. PiShock's HTTP API has no documented stop operation; output ends when pulses stop being renewed.
 - **PiShock broker:** after the first command the same pulses go to `wss://broker.pishock.com/v2` when it is available. It is faster and has a stop command.
-- **OpenShock:** 1200 ms pulses (`minMs: 300`, `renewMs: 1200`) to `POST /2/shockers/control`, staying within OpenShock's 120 requests/minute per-user limit.
+- **OpenShock (experimental):** 1200 ms pulses (`minMs: 300`, `renewMs: 1200`) to `POST /2/shockers/control`, staying within OpenShock's 120 requests/minute per-user limit.
 
 `POST /devices/{deviceId}/stop` is allowed for anyone with `view`, even during a cooldown or outside a schedule. It overtakes queued work and stops output for every actor on the device. On success it returns `200` with a `StateFrame` (`stopUnconfirmed: false`). On a linked device, if the provider refuses or times out after retries, it returns `502` with `{ "error": "stop_failed", "detail": "..." }` and sets `stopUnconfirmed: true` on the session's state frames until a later stop succeeds.
 
@@ -81,11 +117,12 @@ Query-string tokens are not accepted.
 
 Client messages (`LiveMessage`):
 
-- `{"type":"hold","level":20,"mode":"vibrate"}` — start or renew a hold, or change its level (`mode`: `vibrate`, `sound`, or `shock`, default `vibrate`). Send at most 10 a second. Level `0` during a hold is a rest: the device goes quiet and the hold continues with the next level.
-- `{"type":"release"}` — end the caller's hold.
-- `{"type":"ready"}` — keep the connection to the provider open while a control is in view or the device is worn. Send it every 20 seconds. It has no answer and sends nothing to the device.
-- `{"type":"stop"}` — emergency stop for everyone on the device.
-- `{"type":"auth","token":"<new-token>"}` — refresh the socket's bearer token before it expires.
+- `{"type":"hold","level":20,"mode":"vibrate"}`: start or renew a hold, or change its level (`mode`: `vibrate`, `sound` or `shock`, default `vibrate`). Send at most 10 a second. Level `0` during a hold is a rest: the device goes quiet and the hold continues with the next level.
+- `{"type":"release"}`: end the caller's hold.
+- `{"type":"ready"}`: keep the connection to the provider open while a control is in view or the device is worn. Send it every 20 seconds. It has no answer and sends nothing to the device.
+- `{"type":"auth","token":"<new-token>"}`: refresh the socket's bearer token before it expires.
+
+Emergency stops are sent over HTTP with `POST /api/v1/devices/{deviceId}/stop`, not over the WebSocket.
 
 Holds end on release, after 1500 ms without a heartbeat, on loss of access, or when the grant's `maxDuration` is reached. A hold interrupted by the server requires `release` before the next `hold` on that socket. The server closes the socket with `4401` when the token expires and `4403` when access is revoked.
 
@@ -93,4 +130,4 @@ Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`,
 
 ## Verification
 
-Automated tests run against local Miniflare (D1, Durable Objects, WebSockets) and local fake provider servers (`e2e/providers.mjs`, `e2e/clerk.mjs`). No automated test touches real hardware. The PiShock driver is used with it, the OpenShock driver not yet.
+Automated tests run against local Miniflare (D1, Durable Objects, WebSockets) and local fake provider servers (`e2e/providers.mjs`, `e2e/clerk.mjs`). No automated test touches real hardware. The PiShock driver is used with real hardware. OpenShock support is experimental and has only been tested against a stand-in of its API.

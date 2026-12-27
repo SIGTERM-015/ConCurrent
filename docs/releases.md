@@ -66,7 +66,7 @@ Nothing to do. To publish one now:
 gh workflow run release --ref main -f channel=nightly
 ```
 
-It publishes nothing when `ci-ok` has not passed on the head of `main` or when nothing shipped (`apps/worker`, `apps/web`, `apps/android`, `packages/*`, root workspace manifests—excluding tests and Markdown docs) changed since the last nightly. To pull a bad nightly, delete its release and tag:
+It publishes nothing when `ci-ok` has not passed on the head of `main` or when nothing shipped (`apps/worker`, `apps/web`, `apps/android`, `packages/*`, root workspace manifests, excluding tests and Markdown docs) changed since the last nightly. To pull a bad nightly, delete its release and tag:
 
 ```sh
 gh release delete v0.3.0-nightly.20261126.57 --cleanup-tag --yes
