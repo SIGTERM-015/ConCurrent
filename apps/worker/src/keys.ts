@@ -31,20 +31,20 @@ type Row = {
   createdAt: number;
 };
 
-function base64url(bytes: Uint8Array): string {
+export function base64url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
     .replace(/=/g, '')
     .replace(/\+/g, '-')
     .replace(/\//g, '_');
 }
 
-export async function hashDeviceKey(secret: string): Promise<string> {
+export async function hashSecret(secret: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', encoder.encode(secret));
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function generateSecret(): string {
-  return KEY_PREFIX + base64url(crypto.getRandomValues(new Uint8Array(32)));
+export function newSecret(prefix = ''): string {
+  return prefix + base64url(crypto.getRandomValues(new Uint8Array(32)));
 }
 
 function canStop(grant: Grant, owner: boolean): boolean {
@@ -99,7 +99,7 @@ export async function verifyDeviceKey(
   token: string,
 ): Promise<Extract<Actor, { kind: 'device_key' }> | null> {
   if (!token.startsWith(KEY_PREFIX) || token.length < KEY_PREFIX.length + 32 || token.length > 128) return null;
-  const secretHash = await hashDeviceKey(token);
+  const secretHash = await hashSecret(token);
   const row = await db
     .prepare('SELECT id, spaceId, deviceId, userId, shot, notice FROM device_keys WHERE secretHash=?')
     .bind(secretHash)
@@ -165,8 +165,8 @@ deviceKeys.post(listPath, async (c) => {
     if (refused) throw new HTTPException(403, { message: refused });
   }
   if (input.notice && !permission.owner) throw new HTTPException(403, { message: 'owner_required' });
-  const secret = generateSecret();
-  const secretHash = await hashDeviceKey(secret);
+  const secret = newSecret(KEY_PREFIX);
+  const secretHash = await hashSecret(secret);
   const row = {
     id: crypto.randomUUID(),
     spaceId: permission.spaceId,

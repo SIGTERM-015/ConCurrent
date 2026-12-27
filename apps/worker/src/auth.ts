@@ -27,7 +27,9 @@ export type Actor =
       /** Made for the notification of a phone, so it may pause the device and take it off. */
       notice: boolean;
       expires: number;
-    };
+    }
+  /** A program that a person authorised. `session` is the one place it is connected from. */
+  | { kind: 'integration'; id: string; session: string; userId: string; name: string; expires: number };
 
 const encoder = new TextEncoder();
 function decode(input: string) {

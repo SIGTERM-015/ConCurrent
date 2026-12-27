@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { handleMcp, INSTRUCTIONS, TOOLS, type ToolResult } from '@concurrent/integrations';
 import { ErrorBodySchema } from '@concurrent/core';
 import type { AppEnv } from './access';
+import { SCOPES, TOKEN_PREFIX } from './oauth';
 
 // Every tool is a call to the REST API on the same Worker, made in process with the caller's own bearer token.
 // Authentication, the grant check, clamping, the device session and the audit log are therefore the REST ones,
@@ -22,7 +23,8 @@ export function mcp(rest: Hono<AppEnv>) {
     const check = authorization ? await call('/spaces') : null;
     if (!authorization || !check || check.status === 401 || check.status === 403)
       return c.json({ jsonrpc: '2.0', error: { code: -32001, message: 'Unauthorized' } }, 401, {
-        'WWW-Authenticate': 'Bearer',
+        // An assistant starts here: it finds the authorization server, and what to ask for.
+        'WWW-Authenticate': `Bearer ${authorization ? 'error="invalid_token", ' : ''}resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource/mcp", scope="${SCOPES.join(' ')}"`,
       });
     let body: unknown;
     try {
@@ -33,7 +35,7 @@ export function mcp(rest: Hono<AppEnv>) {
     const reply = await handleMcp(
       { header: (name) => c.req.header(name), body },
       { name: 'concurrent', version: c.env.VERSION, instructions: INSTRUCTIONS },
-      TOOLS,
+      authorization.includes(' ' + TOKEN_PREFIX) ? TOOLS.filter(({ name }) => !MANAGES.has(name)) : TOOLS,
       (name, args) => runTool(call, name, args as Record<string, unknown>),
     );
     c.header('Cache-Control', 'no-store');
@@ -43,6 +45,8 @@ export function mcp(rest: Hono<AppEnv>) {
   return app;
 }
 
+/** Tools about people, which an integration cannot use. */
+const MANAGES = new Set(['list_members', 'set_grant']);
 type Call = (path: string, init?: RequestInit) => Promise<Response>;
 async function result(response: Response): Promise<ToolResult> {
   const data: unknown = await response.json().catch(() => null);

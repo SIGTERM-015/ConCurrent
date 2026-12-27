@@ -54,7 +54,7 @@ export default defineConfig({
 					items: ['using/devices', 'using/control', 'using/sharing', 'using/wearing', 'android-widgets'],
 				},
 				{ label: 'Understand', items: ['concepts', 'architecture', 'api', 'releases'] },
-				{ label: 'Features', items: ['integrations', 'mcp', 'webhooks', 'mini-games'] },
+				{ label: 'Features', items: ['integrations', 'oauth', 'mcp', 'webhooks', 'mini-games'] },
 				{ label: 'Project', items: ['contributing', 'roadmap'] },
 			],
 		}),

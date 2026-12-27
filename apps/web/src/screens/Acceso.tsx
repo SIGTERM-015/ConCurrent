@@ -1,7 +1,7 @@
 import { GrantSchema, type DeviceMemberView, type Grant, type InvitationView } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { allowedModes, keyOf, linkOf, type ApiClient, type Device } from '../api/client';
+import { allowedModes, keyOf, linkOf, MODES, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
 import { useKept } from '../api/kept';
 import { dayNames, listText, modeLabel, number, percent, untilTime } from '../ui/format';
@@ -10,10 +10,11 @@ import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
 import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
+import { Integraciones } from './Integraciones';
 import { toLocal, toUtc, type Window } from '../ui/zone';
 
 /** Where a new permission starts: they can look, and nothing else. */
-const NO_ACCESS: Grant = {
+export const NO_ACCESS: Grant = {
   view: true,
   vibrate: false,
   sound: false,
@@ -37,8 +38,10 @@ const FULL: Grant = {
   games: true,
   webhooks: false,
 };
-const isFull = ({ webhooks: _, expiresAt: __, paused: ___, schedule, ...grant }: Grant) =>
-  !schedule && (Object.keys(grant) as (keyof typeof grant)[]).every((key) => grant[key] === FULL[key]);
+/** What an integration did not ask for stays off, even without limits. */
+const fullFor = (asked: readonly Mode[]): Grant => ({ ...FULL, games: false, vibrate: asked.includes('vibrate'), sound: asked.includes('sound'), shock: asked.includes('shock') });
+const isFull = ({ webhooks: _, expiresAt: __, paused: ___, schedule, ...grant }: Grant, full = FULL) =>
+  !schedule && (Object.keys(grant) as (keyof typeof grant)[]).every((key) => grant[key] === full[key]);
 
 const NO_NAME = t('Sin nombre', 'No name');
 const PAUSED = t('En pausa', 'Paused');
@@ -176,6 +179,7 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
             <LinkRows links={shared} onTurn={turnLink} onOpen={(link) => setOpen({ sheet: 'link', link, fresh: false })} />
           </>
         )}
+        <Integraciones key={device.id} api={api} device={device} />
         {people && (
           <>
             <div class="between section-head">
@@ -273,7 +277,7 @@ function toldText(people: DeviceMemberView[]) {
   return [on && `${t('A', 'To')} ${on}`, refused].filter(Boolean).join(' · ') || t('A nadie', 'Nobody');
 }
 
-const mayUse = (who: string) => t(`${who} puede usarlo`, `${who} can use it`);
+export const mayUse = (who: string) => t(`${who} puede usarlo`, `${who} can use it`);
 export function Switch({ label, on, onTurn }: { label: string; on: boolean; onTurn: (on: boolean) => Promise<void> }) {
   /** Where it was just moved to, until the server has answered. */
   const [moved, setMoved] = useState<boolean | null>(null);
@@ -313,7 +317,7 @@ function LinkRows({ links, onOpen, onTurn }: { links: InvitationView[]; onOpen: 
 }
 
 /** Runs a save once at a time and keeps what went wrong. */
-function useSaving() {
+export function useSaving() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const run = async (save: () => Promise<void>) => {
@@ -389,10 +393,10 @@ function MemberSheet({
   );
 }
 
-const BAD_SCHEDULE = t('En el horario, el inicio y el fin no pueden ser iguales.', 'In the schedule, start and end cannot be the same.');
-const SAVED = t('Permiso guardado', 'Permission saved');
+export const BAD_SCHEDULE = t('En el horario, el inicio y el fin no pueden ser iguales.', 'In the schedule, start and end cannot be the same.');
+export const SAVED = t('Permiso guardado', 'Permission saved');
 
-function Expiry({ grant, onChange }: { grant: Grant; onChange: (g: Grant) => void }) {
+export function Expiry({ grant, onChange }: { grant: Grant; onChange: (g: Grant) => void }) {
   return (
     <label class="formrow">
       <span>{t('Caduca', 'Expires')}</span>
@@ -415,19 +419,22 @@ function toInput(iso: string) {
 
 const SECONDS = [1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 300, 600, 1800];
 
-function GrantFields({
+export function GrantFields({
   grant,
   onChange,
   webhook = false,
+  asked,
   children,
 }: {
   grant: Grant;
   onChange: (g: Grant) => void;
   webhook?: boolean;
+  /** The modes an integration asked for. The rest are not offered. */
+  asked?: readonly Mode[];
   children?: ComponentChildren;
 }) {
   const check = (key: 'view' | 'vibrate' | 'sound' | 'shock' | 'games' | 'webhooks', label: string) => (
-    <label class="formrow">
+    <label class="formrow" key={key}>
       <span>{label}</span>
       <input type="checkbox" checked={grant[key]} onChange={(e) => onChange({ ...grant, [key]: e.currentTarget.checked })} />
     </label>
@@ -451,7 +458,8 @@ function GrantFields({
       </select>
     </label>
   );
-  const [full, setFull] = useState(() => isFull(grant));
+  const all = asked ? fullFor(asked) : FULL;
+  const [full, setFull] = useState(() => isFull(grant, all));
   /** What was chosen by hand, to come back to it. */
   const custom = useRef(grant);
   const windows = (grant.schedule ?? []).map(toLocal);
@@ -471,7 +479,7 @@ function GrantFields({
           onClick={() => {
             if (!full) custom.current = grant;
             setFull(true);
-            onChange({ ...FULL, webhooks: webhook, expiresAt: grant.expiresAt, paused: grant.paused });
+            onChange({ ...all, webhooks: webhook, expiresAt: grant.expiresAt, paused: grant.paused });
           }}
         >
           {t('Sin límites', 'No limits')}
@@ -493,9 +501,7 @@ function GrantFields({
       ) : (
         <>
           <h3>{t('Qué puede usar', 'What they can use')}</h3>
-          {check('vibrate', modeLabel.vibrate)}
-          {check('sound', modeLabel.sound)}
-          {check('shock', modeLabel.shock)}
+          {(asked ?? MODES).map((mode) => check(mode, modeLabel[mode]))}
           <h3>{t('Límites', 'Limits')}</h3>
           <label class="formrow">
             <span>{t('Intensidad', 'Intensity')} · {percent(grant.maxIntensity)}</span>
@@ -512,7 +518,7 @@ function GrantFields({
           <details>
             <summary>{t('Más ajustes', 'More settings')}</summary>
             {check('view', t('Ver el estado', 'See its status'))}
-            {check('games', t('Juegos', 'Games'))}
+            {!asked && check('games', t('Juegos', 'Games'))}
             {webhook && check('webhooks', 'Webhooks')}
             {children}
             <div class="between spaced">

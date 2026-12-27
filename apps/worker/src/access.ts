@@ -1,4 +1,4 @@
-import { GrantSchema, InvitationSchema, type Device, type Grant, type Space, type Standing } from '@concurrent/core';
+import { GrantSchema, InvitationSchema, meet, type Device, type Grant, type Space, type Standing } from '@concurrent/core';
 import type { Actor, AuthEnv } from './auth';
 import type { DeviceSession } from './session';
 
@@ -78,6 +78,15 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
     if (!exists) return null;
     return access(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device);
   }
+  if (actor.kind === 'integration') {
+    const policy = await db
+      .prepare('SELECT g.policy FROM oauth_tokens t JOIN oauth_grants g ON g.authorizationId=t.authorizationId WHERE t.id=? AND g.deviceId=?')
+      .bind(actor.session, device)
+      .first<string>('policy');
+    const person = policy && (await access(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device));
+    // Never the owner, even when the owner authorised it: it has limits, and a pause holds it back.
+    return person ? lent(meet(person.grant, GrantSchema.parse(JSON.parse(policy)))) : null;
+  }
   if (space.ownerId === actor.id) return { ...here, owner: true, grant: ownerGrant };
   const policy = await db
     .prepare('SELECT policy FROM grants WHERE deviceId=? AND userId=?')
@@ -88,6 +97,8 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
 /** A grant as it stands while its device may be paused for everyone but the owner. */
 export const held = (grant: Grant, device: Held): Grant => (isPaused(device) ? { ...grant, paused: true } : grant);
 export const isPaused = ({ paused, pausedUntil }: Held) => paused === 1 && (pausedUntil === null || pausedUntil > Date.now());
+/** Tells whoever is on these devices that what they may do has changed, and ends what is no longer allowed. */
+export const refreshAll = (env: Env, devices: string[]) => Promise.all(devices.map((id) => sessionOf(env, id).refresh(id)));
 export const sessionOf = (env: Env, device: string) => env.SESSIONS.get(env.SESSIONS.idFromName(device));
 
 export function canView<T extends Pick<Access, 'grant'>>(a: T | null): a is T {

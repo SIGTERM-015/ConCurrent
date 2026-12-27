@@ -9,11 +9,15 @@ Every integration reaches a device through the same grant check and `DeviceSessi
 
 The REST API covers spaces, devices, provider connections, shocker listing and linking, members, grants, invitations, per-device keys, worn notifications, commands, stop and a live WebSocket. `GET /openapi.json` describes every REST route.
 
-Authenticate with a Clerk session token, a public-link token, a scoped API key (`cg_<code>`) created in **Access → API → + Create key**, or a per-device key (`ck_...`) for single-device buttons and widgets. See the [Worker API reference](../api/).
+Authenticate with a Clerk session token, a public-link token, a scoped API key (`cg_<code>`) created in **Access → API → + Create key**, a per-device key (`ck_...`) for single-device buttons and widgets, or the token that a person gave to an [integration](../oauth/) (`co_...`). See the [Worker API reference](../api/).
+
+## Integrations for other people
+
+A program made for other people does not ask them for a key. It sends them to ConCurrent, they choose the devices and the limits, and it gets its own tokens. See [OAuth for integrations](../oauth/).
 
 ## MCP server
 
-The [MCP server](../mcp/) at `POST /mcp` gives AI agents six tools: `list_devices`, `get_device_state`, `send_command`, `stop`, `list_members` and `set_grant`. It uses a Clerk session token or a `cg_` key and reaches the real device when linked.
+The [MCP server](../mcp/) at `POST /mcp` gives AI agents six tools: `list_devices`, `get_device_state`, `send_command`, `stop`, `list_members` and `set_grant`. Assistants can connect with only its address. Programs can use a Clerk session token or a `cg_` key. It reaches the real device when linked.
 
 ## Inbound webhooks
 

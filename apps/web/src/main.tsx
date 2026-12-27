@@ -7,6 +7,7 @@ import { startClerk } from './auth/clerk';
 import { App, Entry, Failed, SignIn } from './App';
 import { noteApp, tellLanguage } from './control/notice';
 import { Legal, legalPage } from './screens/Legal';
+import { Autorizar } from './screens/Autorizar';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
 import { language, t } from './ui/language';
@@ -15,8 +16,11 @@ import { startTheme } from './ui/theme';
 import './styles.css';
 
 const root = document.getElementById('app')!;
+/** Where an integration sends people to ask them. */
+const consent = location.pathname === '/oauth/authorize';
 const open = (auth: Auth, joined?: string) => {
   const api = new HttpClient(auth.token);
+  if (consent) return render(<Autorizar api={api} search={location.search} />, root);
   const widget = auth.kind === 'clerk' ? widgetRequest(location.search) : null;
   const button = auth.kind === 'clerk' && new URLSearchParams(location.search).has('boton');
   render(widget || button ? <Widget api={api} request={widget} /> : <App api={api} auth={auth} joined={joined} />, root);
@@ -71,11 +75,11 @@ async function start() {
   if (legal) return render(<Legal page={legal} />, root);
   const code = invitationIn(location.pathname);
   if (code) return join(code);
-  if (new URLSearchParams(location.search).has('demo')) return demo();
+  if (!consent && new URLSearchParams(location.search).has('demo')) return demo();
   try {
     const auth = await account();
     if (auth?.signedIn()) open(auth);
-    else if (auth) render(<SignIn auth={auth} />, root);
+    else if (auth) render(<SignIn auth={auth} consent={consent} />, root);
   } catch (error) {
     fail(error);
   }

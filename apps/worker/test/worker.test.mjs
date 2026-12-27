@@ -181,6 +181,7 @@ it('publishes the request contracts and both bearer schemes', async () => {
     'ClerkBearer',
     'GuestToken',
     'DeviceKey',
+    'OAuth',
     'LiveProtocol',
   ]);
   expect(
@@ -360,6 +361,13 @@ it('documents all public operations and their successful responses', async () =>
     '/devices/{deviceId}/state': 'get:200',
     '/devices/{deviceId}/commands': 'post:200',
     '/devices/{deviceId}/stop': 'post:200',
+    '/oauth/register': 'post:201',
+    '/oauth/token': 'post:200',
+    '/oauth/revoke': 'post:200',
+    '/oauth/request': 'get:200 post:200',
+    '/devices/{deviceId}/integrations': 'get:200',
+    '/devices/{deviceId}/integrations/{integrationId}': 'delete:204',
+    '/devices/{deviceId}/integrations/{integrationId}/grant': 'put:200',
     '/push-key': 'get:200',
     '/push': 'delete:204 put:204',
     '/devices/{deviceId}/told': 'put:204',

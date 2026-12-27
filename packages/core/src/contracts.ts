@@ -189,6 +189,38 @@ export const DeviceKeyCreatedSchema = DeviceKeyViewSchema.extend({
   secret: z.string().regex(/^ck_[A-Za-z0-9_-]{32,}$/),
 });
 
+const ModesSchema = z.array(z.enum(['vibrate', 'sound', 'shock']));
+/** GET /api/v1/oauth/request, with the query of the authorization endpoint. What the consent screen shows. */
+export const ConsentViewSchema = z.object({
+  /** What the integration calls itself. Nobody checked it. */
+  name: z.string().min(1),
+  /** Where the answer goes: a host, the scheme of an app, or null for a program on the person's own machine. */
+  returnsTo: z.string().min(1).nullable(),
+  /** The modes it asks for. */
+  modes: ModesSchema,
+  /** Why it cannot be authorised, as an OAuth error code. Null when it can. */
+  problem: z.string().nullable(),
+  /** The address that tells the integration no, or what was wrong. */
+  back: z.string().min(1),
+});
+/** POST /api/v1/oauth/request, with the same query: yes, on these devices and up to this. */
+export const ConsentInputSchema = z.strictObject({ devices: InvitationSchema.shape.devices, grant: GrantSchema });
+/** The address that gives the integration its code. */
+export const ConsentAnswerSchema = z.object({ redirect: z.string().min(1) });
+/** GET /api/v1/devices/:id/integrations. The owner sees all of them, anyone else their own. */
+export const IntegrationViewSchema = ConsentViewSchema.pick({ name: true, returnsTo: true, modes: true }).extend({
+  id: z.string().min(1),
+  /** Whether the one who asks authorised it. */
+  mine: z.boolean(),
+  /** Who authorised it. It never does more than they may. */
+  userName: z.string().nullable(),
+  grant: GrantSchema,
+});
+
+export type ConsentView = z.infer<typeof ConsentViewSchema>;
+export type ConsentInput = z.infer<typeof ConsentInputSchema>;
+export type ConsentAnswer = z.infer<typeof ConsentAnswerSchema>;
+export type IntegrationView = z.infer<typeof IntegrationViewSchema>;
 export type ConfigView = z.infer<typeof ConfigViewSchema>;
 export type MeView = z.infer<typeof MeViewSchema>;
 export type DeviceView = z.infer<typeof DeviceViewSchema>;

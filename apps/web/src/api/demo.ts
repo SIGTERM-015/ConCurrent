@@ -205,6 +205,21 @@ export class DemoClient implements ApiClient {
     throw new ApiError(404, 'invitation_not_found');
   }
 
+  /** No integration can reach a demo. */
+  async consent(): Promise<never> {
+    throw new ApiError(400, 'invalid_client');
+  }
+  async authorise(): Promise<never> {
+    throw new ApiError(400, 'invalid_client');
+  }
+  async integrations() {
+    return [];
+  }
+  async updateIntegration(): Promise<never> {
+    throw new ApiError(404, 'integration_not_found');
+  }
+  async revokeIntegration() {}
+
   async connections(spaceId: string) {
     return this.accounts.filter((c) => c.spaceId === spaceId).map(({ spaceId: _, ...view }) => structuredClone(view));
   }

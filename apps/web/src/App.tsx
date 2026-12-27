@@ -18,6 +18,7 @@ import { later, Puesto } from './screens/Puesto';
 import { Cuenta } from './screens/Cuenta';
 import { Acceso, summary } from './screens/Acceso';
 import { LegalLinks } from './screens/Legal';
+import { Integraciones } from './screens/Integraciones';
 import { draftStore, Setup, type Draft } from './screens/Setup';
 import { Brand, Icon } from './ui/icons';
 import { listText, pageLabel, untilTime } from './ui/format';
@@ -392,6 +393,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <section class="side" aria-labelledby="acceso-title">
             <h1 id="acceso-title">{t('Acceso', 'Access')}</h1>
             {sharedWithMe}
+            <Integraciones key={device.id} api={api} device={device} />
           </section>
         ) : page === 'Acceso' ? (
           <Acceso api={api} device={device} shared={theirs.length > 0 && sharedWithMe} onPause={() => void change(device, { paused: true })} onChange={() => void load()} />
@@ -511,8 +513,8 @@ export function Failed({ title, error, retry }: { title: string; error: unknown;
   );
 }
 
-/** Signed-out view: Clerk's sign-in, in the house colours. With an invitation, who sends it and what it allows. */
-export function SignIn({ auth, invitation }: { auth: Auth; invitation?: InvitationPreview }) {
+/** Signed-out view: Clerk's sign-in, in the house colours. With an invitation, who sends it and what it allows. `consent` is on the way to authorising an integration. */
+export function SignIn({ auth, invitation, consent }: { auth: Auth; invitation?: InvitationPreview; consent?: boolean }) {
   const el = useRef<HTMLDivElement>(null);
   const other = language === 'es' ? 'en' : 'es';
   useEffect(() => {
@@ -539,12 +541,14 @@ export function SignIn({ auth, invitation }: { auth: Auth; invitation?: Invitati
           <p class="intro">
             {invitation
               ? t('Este enlace ya se ha usado. Si fuiste tú, entra con la misma cuenta.', 'This link was already used. If it was you, sign in with the same account.')
-              : t('Controla tu PiShock u OpenShock, o el de quien te invite.', 'Control your PiShock or OpenShock, or the one of whoever invites you.')}
+              : consent
+                ? t('Después eliges qué puede hacer la integración.', 'Then you choose what the integration can do.')
+                : t('Controla tu PiShock u OpenShock, o el de quien te invite.', 'Control your PiShock or OpenShock, or the one of whoever invites you.')}
           </p>
         </>
       )}
       <div ref={el} />
-      {!invitation && (
+      {!invitation && !consent && (
         <details class="by-hand">
           <summary>{t('Tengo un código de invitación', 'I have an invitation code')}</summary>
           <CodeForm />
