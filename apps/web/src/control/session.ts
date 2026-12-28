@@ -96,7 +96,7 @@ export class ControlSession {
     private readonly api: ApiClient,
     readonly device: Device,
     private readonly buzz: (pattern: Haptic) => void = () => {},
-    /** What this person may do has changed, so whatever was loaded is old. */
+    /** What this person may do has changed, or may have without a word reaching us, so whatever was loaded is old. */
     private readonly onAccessChange: () => void = () => {},
   ) {
     this.modes = allowedModes(device);
@@ -182,8 +182,11 @@ export class ControlSession {
     if (frame.type === 'access') return this.onAccessChange();
     if (frame.type === 'error') return this.onError(frame.error, frame.detail);
     if (this._state.link !== 'up') {
+      const back = this.upAt > 0;
       this.upAt = Date.now();
       this.set({ link: 'up', level: this.target });
+      // The Worker says only once that access changed, and nobody was listening.
+      if (back) this.onAccessChange();
     }
     this.show(frame);
   }
@@ -219,7 +222,7 @@ export class ControlSession {
     if (code === 'busy') return this.set({ busy: true });
     // On the live link this only means that the device was linked to another shocker meanwhile.
     this.set({ notice: code === 'cancelled' ? t('El aparato se ha vuelto a conectar. Toca otra vez.', 'The device was connected again. Touch again.') : explainCode(code, detail) });
-    if (['mode_denied', 'expired', 'device_not_found', 'view_required'].includes(code)) this.onAccessChange();
+    if (['paused', 'not_worn', 'mode_denied', 'expired', 'device_not_found', 'view_required'].includes(code)) this.onAccessChange();
   }
 
   /** The link is gone: end the hold and try again. Coming back never brings a hold back with it. */

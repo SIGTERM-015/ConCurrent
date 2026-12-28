@@ -91,3 +91,85 @@ it('goes on by itself when the pause is over', async () => {
   await Promise.all([linked(ada), linked(vera)]);
   await holding(vera);
 });
+
+const view = (page, visible) =>
+  page.evaluate((hidden) => {
+    Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, !visible);
+/** What a locked phone does to the page: out of view, and nothing sent to it arrives. */
+const lock = async (page) => {
+  await view(page, false);
+  await page.context().setOffline(true);
+  for (const s of w.sockets) if (s.actor.id === 'vera') s.ws.terminate();
+};
+const unlock = async (page) => {
+  await page.context().setOffline(false);
+  await view(page, true);
+};
+/** Changed without a word to anyone, as if the message about it was lost. */
+const silently = (device, change) => Object.assign(w.devices.find((d) => d.id === device.id), change);
+
+for (const [what, name, says] of [['paused', /^Pausar 10 min/, 'En pausa'], ['taken off', /^Me lo quito/, 'Quitado']])
+  it(`shows after unlocking the phone that it was ${what} meanwhile`, async () => {
+    withVera();
+    const [ada, vera] = [await open(), await open(PHONE, { user: 'vera' })];
+    await Promise.all([linked(ada), linked(vera)]);
+    await lock(vera);
+    await ada.locator('button.link').click();
+    await tap(ada, name);
+    await light(ada, says);
+    await unlock(vera);
+    await light(vera, says);
+    await vera.locator('.touch').click({ force: true });
+    expect(holds()).toEqual([]);
+  });
+
+it('shows a pause that came while there was no link, without leaving the page', async () => {
+  const { device } = withVera();
+  const vera = await open(PHONE, { user: 'vera' });
+  await linked(vera);
+  silently(device, { paused: true });
+  w.drop();
+  await light(vera, 'En pausa');
+});
+
+it('shows a missed pause as soon as the page is back in view, also when the link never dropped', async () => {
+  const { device } = withVera();
+  const vera = await open(PHONE, { user: 'vera' });
+  await linked(vera);
+  await view(vera, false);
+  silently(device, { paused: true });
+  await view(vera, true);
+  await light(vera, 'En pausa');
+});
+
+it('shows a missed pause when a touch is refused for it', async () => {
+  const { device } = withVera();
+  const vera = await open(PHONE, { user: 'vera' });
+  await linked(vera);
+  silently(device, { paused: true });
+  const { touch } = await holding(vera);
+  await light(vera, 'En pausa');
+  await touch.up(1);
+});
+
+it('keeps the newest answer when an older one arrives late', async () => {
+  const { device } = withVera();
+  const vera = await open(PHONE, { user: 'vera' });
+  await linked(vera);
+  let late;
+  await vera.route('**/api/v1/devices', async (route) => {
+    const response = await route.fetch();
+    if (late) return route.fulfill({ response });
+    late = () => route.fulfill({ response });
+  });
+  await view(vera, true);
+  await until(() => late);
+  silently(device, { paused: true });
+  await view(vera, true);
+  await light(vera, 'En pausa');
+  await late();
+  await vera.waitForTimeout(300);
+  await light(vera, 'En pausa');
+});

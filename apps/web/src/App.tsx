@@ -117,20 +117,26 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     toastTimer.current = setTimeout(() => setMessage(''), 2600);
   };
 
+  /** Reads begun, and the newest one shown. A slow answer must not undo a newer one. */
+  const reads = useRef({ begun: 0, shown: 0 });
   const load = async (select?: string) => {
+    const turn = ++reads.current.begun;
     try {
       const [me, list] = await Promise.all([api.me(), api.devices()]);
+      const old = turn < reads.current.shown;
+      if (!old) reads.current.shown = turn;
       setLoadError(null);
       setUserId(me.actor.kind === 'member' ? me.actor.id : null);
       if (me.actor.kind === 'member' && devices === null && !joined) setDraftState(draftStore.read(me.actor.id));
-      setDevices(list);
+      if (!old) setDevices(list);
       setChosen((ids) => {
-        const here = ids.filter((id) => list.some((d) => d.id === id));
+        const here = old ? ids : ids.filter((id) => list.some((d) => d.id === id));
         if (select && !here.includes(select) && list.some((d) => d.id === select)) return [select];
         return here.length ? here : list.slice(0, 1).map((d) => d.id);
       });
       return true;
     } catch (error) {
+      if (turn < reads.current.shown) return false;
       // A bad moment on the network must not take the control away. Lost access must.
       if (devices === null || (error instanceof ApiError && error.status === 401)) setLoadError(error);
       return false;
@@ -139,6 +145,12 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const reload = useRef(load);
   reload.current = load;
   useEffect(() => void load(joined), [api]);
+  // A locked phone may miss that something changed, or hear it and have no network to read it.
+  useEffect(() => {
+    const look = () => document.hidden || void reload.current();
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, []);
 
   const setDraft = (next: Draft | null) => {
     setDraftState(next);
