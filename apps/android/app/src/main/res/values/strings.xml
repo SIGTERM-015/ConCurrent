@@ -55,6 +55,7 @@
 
     <string name="cable_channel" translatable="false">Cable</string>
     <string name="cable_connected">Connected</string>
+    <string name="cable_starting">Starting</string>
     <string name="cable_out">No cable</string>
     <string name="cable_turn_off">Turn off</string>
     <string name="old_webview">Update Android System WebView</string>

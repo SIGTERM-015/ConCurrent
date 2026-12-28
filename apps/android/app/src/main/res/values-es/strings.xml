@@ -52,6 +52,7 @@
     <string name="worn_failed">No ha llegado. Vuelve a tocar.</string>
 
     <string name="cable_connected">Conectado</string>
+    <string name="cable_starting">Arrancando</string>
     <string name="cable_out">Sin cable</string>
     <string name="cable_turn_off">Desactivar</string>
     <string name="old_webview">Actualiza Android System WebView</string>

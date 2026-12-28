@@ -54,12 +54,13 @@ class Relay(
     private var sentAt = 0L
 
     /** Whether the server reaches every device that this hub has. */
-    val connected get() = keys.filter(::here).let { all -> all.isNotEmpty() && all.all { links[it.secret]?.open == true } }
+    val connected get() = keys.filter(::ready).let { all -> all.isNotEmpty() && all.all { links[it.secret]?.open == true } }
 
     /** The devices of this hub, or all of them when there is no hub. */
     val these get() = if (hub.info == null) keys else keys.filter(::here)
 
     private fun here(key: CableKey) = hub.info?.shockers?.any { it.id == key.shocker } == true
+    private fun ready(key: CableKey) = hub.ready && here(key)
 
     /** After a set-up. */
     fun reload() {
@@ -79,7 +80,7 @@ class Relay(
             end()
             hub.stop(shocker) {}
         }
-        for (key in keys) links.getOrPut(key.secret) { Link(key.secret, key.shocker) }.want(panel == null && here(key))
+        for (key in keys) links.getOrPut(key.secret) { Link(key.secret, key.shocker) }.want(panel == null && ready(key))
         tellPanel()
         if (keys.isEmpty()) panel?.leave()
         onChange()
@@ -177,7 +178,7 @@ class Relay(
     }
 
     private fun tellPanel() {
-        val devices = keys.filter { it.view != null }.map { JSONObject(it.view!!).put("online", here(it)) }
+        val devices = keys.filter { it.view != null }.map { JSONObject(it.view!!).put("online", ready(it)) }
         val message = JSONObject().put("devices", JSONArray(devices)).toString()
         if (message == told) return
         told = message

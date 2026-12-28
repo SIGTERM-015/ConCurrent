@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { plugged } from './cable.mjs';
+import { phone, plugged } from './cable.mjs';
 import { setup, sleep, until } from './faults.mjs';
 
 const b = setup();
@@ -31,4 +31,20 @@ it('finds the phone again after the session slept, and keeps the shocker awake w
   expect(w.provider.calls).toEqual([]);
   expect(w.provider.brokers.size).toBe(0);
   s.close();
+});
+
+it('does not nudge the shocker again because the phone opened another socket', { timeout: 30_000 }, async () => {
+  const { w } = b;
+  const { f, key, cable } = await plugged(w);
+  const wear = () => w.json(f.device, w.owner, 'PATCH', { worn: true });
+  await wear();
+  await until(() => cable.orders.length);
+  cable.ws.close(1000);
+  await until(async () => !(await w.json(f.device)).online);
+  const next = await phone(w, f, key.secret);
+  // The alarm runs at once after this.
+  await wear();
+  await sleep(1_500);
+  expect(next.orders).toEqual([]);
+  expect(cable.orders).toHaveLength(1);
 });
