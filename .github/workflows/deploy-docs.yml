@@ -1,7 +1,7 @@
 name: deploy-docs
 
 # Two versions in one site: stable, from the tag of the latest stable release, and nightly, from `main`. It also runs
-# after a release, because a stable one changes what the root of the site shows.
+# after a stable release, which changes what the root of the site shows. The checks of the site itself are in `ci`.
 
 on:
   push:
@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.display_title == 'release stable')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -58,7 +58,6 @@ jobs:
           cache: pnpm
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @concurrent/docs test
       - name: Build nightly
         run: pnpm --filter @concurrent/docs build
       - name: Build stable

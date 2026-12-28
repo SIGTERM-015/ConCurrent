@@ -9,7 +9,8 @@
     "setup:local": "node scripts/setup-local.mjs",
     "dev": "pnpm --filter @concurrent/worker dev",
     "typecheck": "pnpm -r typecheck",
-    "test": "node --test \"scripts/test/*.test.mjs\" \"e2e/test/*.test.mjs\" && pnpm -r test",
+    "test": "pnpm test:quick && pnpm --filter @concurrent/worker test",
+    "test:quick": "node --test \"scripts/test/*.test.mjs\" \"e2e/test/*.test.mjs\" && pnpm -r --filter \"!@concurrent/worker\" test",
     "test:browser": "pnpm --filter @concurrent/web test:browser && pnpm --filter @concurrent/e2e test:browser",
     "build": "node scripts/build.mjs"
   }
