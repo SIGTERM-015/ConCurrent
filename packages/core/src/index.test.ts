@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCommand, effectiveLevel, invitationCode, levelWord, meet, type Grant } from './index';
+import { checkCommand, effectiveLevel, invitationCode, levelWord, meet, warningLevel, type Grant } from './index';
 
 const grant: Grant = {
   view: true,
@@ -89,6 +89,29 @@ describe('what two grants allow together', () => {
     expect(hours([saturday], [{ day: 6, start: '20:00', end: '23:00' }])).toEqual([{ day: 6, start: '22:00', end: '23:00' }]);
     expect(hours([saturday], [{ day: 3, start: '20:00', end: '23:00' }])).toEqual([]);
     expect(hours([saturday], [{ day: 0, start: '03:00', end: '04:00' }])).toEqual([]);
+  });
+});
+describe('the vibration before a shock', () => {
+  const never = Infinity;
+  it('is due when the owner or the sender wants it and the last one is old enough', () => {
+    const wanted = guest({ ...grant, warn: 60 });
+    expect(warningLevel(wanted, undefined, never)).toBe(50);
+    expect(warningLevel(wanted, undefined, 60_000)).toBe(50);
+    expect(warningLevel(wanted, undefined, 59_999)).toBe(null);
+    expect(warningLevel(guest({ ...grant, warn: 0 }), undefined, 0)).toBe(50);
+    expect(warningLevel(guest(grant), undefined, never)).toBe(null);
+  });
+  it('stays under the limit of whoever asks for it, but not when the owner wants it', () => {
+    expect(warningLevel(guest(grant), 0, 0)).toBe(23);
+    expect(warningLevel(guest({ ...grant, warn: 0 }), 0, 0)).toBe(50);
+    expect(warningLevel(guest({ ...grant, warn: 600 }), 0, 1000)).toBe(23);
+    expect(warningLevel(owner(grant), 0, 0)).toBe(50);
+    expect(warningLevel(owner(grant), undefined, never)).toBe(null);
+  });
+  it('is as often as the grant that wants it most', () => {
+    expect(meet({ ...grant, warn: 600 }, { ...grant, warn: 0 }).warn).toBe(0);
+    expect(meet(grant, { ...grant, warn: 600 }).warn).toBe(600);
+    expect(meet(grant, grant)).not.toHaveProperty('warn');
   });
 });
 it('drops stale or missing heartbeats to zero', () => {

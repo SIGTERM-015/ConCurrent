@@ -206,6 +206,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       const next = await api.updateDevice(d.id, what);
       setDevices((list) => list && list.map((x) => (x.id === next.id ? next : x)));
       if ('paused' in what) toast(what.paused ? t('Todos en pausa', 'Everyone paused') : t('Todos reanudados', 'Everyone resumed'));
+      if ('warn' in what) toast(t('Guardado', 'Saved'));
     } catch (error) {
       toast(explain(error));
     }
@@ -396,7 +397,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             <Avanzado api={api} device={device} />
           </section>
         ) : page === 'Acceso' ? (
-          <Acceso api={api} device={device} shared={theirs.length > 0 && sharedWithMe} onPause={() => void change(device, { paused: true })} onChange={() => void load()} />
+          <Acceso api={api} device={device} shared={theirs.length > 0 && sharedWithMe} onPause={() => void change(device, { paused: true })} onWarn={(warn) => void change(device, { warn })} onChange={() => void load()} />
         ) : (
           <Aparatos
             api={api}

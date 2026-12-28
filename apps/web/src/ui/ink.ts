@@ -96,6 +96,8 @@ export type Ink = {
   /** Rings running out from the finger, each by its age from 0 to 1. */
   ripples: readonly number[];
   mode: 'vibrate' | 'sound' | 'shock' | null;
+  /** Before a shock: how much of the print shows it, the level that comes and how near it is, all from 0 to 1. */
+  before?: { shown: number; level: number; near: number };
   /** Milliseconds, or null for a print that does not tremble. */
   time: number | null;
 };
@@ -103,49 +105,68 @@ export type Ink = {
 let layer: HTMLCanvasElement | null = null;
 const STRIP = 3;
 
-/** The print as a gauge: ink spreads from the finger with the level, swells the ridges, warms up and trembles. */
+/** How far from the finger the ink of a level gets. */
+const reachOf = (level: number) => PRINT_H * (0.14 + 0.92 * level ** 0.85);
+
+/**
+ * The print as a gauge: ink spreads from the finger with the level, swells the ridges, warms up and trembles. The
+ * vibration before a shock is in the everyday ink, and then the red one grows from the finger to where the shock will be.
+ */
 export function drawInk(ctx: CanvasRenderingContext2D, ink: Ink) {
   layer ??= Object.assign(document.createElement('canvas'), { width: PRINT_W, height: PRINT_H });
   const wet = layer.getContext('2d')!;
   const { level, press, time } = ink;
+  const { shown, level: next, near } = ink.before ?? { shown: 0, level: 0, near: 0 };
   const cx = ink.x * PRINT_W, cy = ink.y * PRINT_H;
-  const heat = ink.mode === 'shock' ? 1 : 0.75 * level ** 2;
+  const heat = ink.mode === 'shock' ? 1 - shown : 0.75 * level ** 2;
+  const mode = shown > 0.5 ? 'vibrate' : ink.mode;
   const { plain, electro } = inks();
 
-  ctx.clearRect(0, 0, PRINT_W, PRINT_H);
-  ctx.globalAlpha = 0.34 - 0.12 * press;
-  ctx.drawImage(ink.mode === 'shock' ? electro : plain, 0, 0);
-  ctx.globalAlpha = 1;
-  if (level <= 0) return;
-
-  wet.globalCompositeOperation = 'source-over';
-  wet.clearRect(0, 0, PRINT_W, PRINT_H);
-  for (let y = 0; y < PRINT_H; y += STRIP) {
-    const far = (y - cy) / PRINT_H;
-    let swell = (0.03 + 0.12 * level) * press * Math.exp(-(far ** 2) / 0.05);
-    for (const age of ink.ripples) swell += 0.07 * (1 - age) * Math.exp(-((Math.abs(far) - age) ** 2) / 0.002);
-    const w = PRINT_W * (1 + swell);
-    const x = (PRINT_W - w) * ink.x + (time === null ? 0 : tremble(ink.mode, y, time) * level * press);
-    for (const [src, alpha] of [[plain, 1 - heat], [electro, heat]] as const) {
-      if (alpha <= 0) continue;
-      wet.globalAlpha = alpha;
-      wet.drawImage(src, 0, y, PRINT_W, STRIP, x, y, w, STRIP);
+  /** Presses the print onto the layer in one mix of inks, as far as they have spread. */
+  const soak = (heat: number, reach: number) => {
+    wet.globalCompositeOperation = 'source-over';
+    wet.clearRect(0, 0, PRINT_W, PRINT_H);
+    for (let y = 0; y < PRINT_H; y += STRIP) {
+      const far = (y - cy) / PRINT_H;
+      let swell = (0.03 + 0.12 * level) * press * Math.exp(-(far ** 2) / 0.05);
+      for (const age of ink.ripples) swell += 0.07 * (1 - age) * Math.exp(-((Math.abs(far) - age) ** 2) / 0.002);
+      const w = PRINT_W * (1 + swell);
+      const x = (PRINT_W - w) * ink.x + (time === null ? 0 : tremble(mode, y, time) * level * press);
+      for (const [src, alpha] of [[plain, 1 - heat], [electro, heat]] as const) {
+        if (alpha <= 0) continue;
+        wet.globalAlpha = alpha;
+        wet.drawImage(src, 0, y, PRINT_W, STRIP, x, y, w, STRIP);
+      }
     }
+    wet.globalAlpha = 1;
+    wet.globalCompositeOperation = 'destination-in';
+    const edge = wet.createRadialGradient(cx, cy, 0, cx, cy, reach);
+    edge.addColorStop(0, '#000');
+    edge.addColorStop(0.72, '#000');
+    edge.addColorStop(1, '#0000');
+    wet.fillStyle = edge;
+    wet.fillRect(0, 0, PRINT_W, PRINT_H);
+  };
+
+  ctx.clearRect(0, 0, PRINT_W, PRINT_H);
+  for (const [src, alpha] of ink.mode === 'shock' ? ([[plain, shown], [electro, 1 - shown]] as const) : ([[plain, 1]] as const)) {
+    ctx.globalAlpha = (0.34 - 0.12 * press) * alpha;
+    ctx.drawImage(src, 0, 0);
   }
-  wet.globalAlpha = 1;
-  wet.globalCompositeOperation = 'destination-in';
-  const reach = PRINT_H * (0.14 + 0.92 * level ** 0.85);
-  const edge = wet.createRadialGradient(cx, cy, 0, cx, cy, reach);
-  edge.addColorStop(0, '#000');
-  edge.addColorStop(0.72, '#000');
-  edge.addColorStop(1, '#0000');
-  wet.fillStyle = edge;
-  wet.fillRect(0, 0, PRINT_W, PRINT_H);
-  ctx.globalAlpha = 0.72 + 0.28 * press;
-  ctx.drawImage(layer, 0, 0);
-  // Wet ink is stronger. Past the middle it soaks in twice.
-  ctx.globalAlpha = press * clamp((level - 0.35) * 1.2);
-  ctx.drawImage(layer, 0, 0);
+  ctx.globalAlpha = 1;
+  if (level > 0) {
+    soak(heat, reachOf(level));
+    ctx.globalAlpha = 0.72 + 0.28 * press;
+    ctx.drawImage(layer, 0, 0);
+    // Wet ink is stronger. Past the middle it soaks in twice.
+    ctx.globalAlpha = press * clamp((level - 0.35) * 1.2);
+    ctx.drawImage(layer, 0, 0);
+  }
+  if (shown > 0 && near > 0) {
+    soak(1, reachOf(next) * near);
+    ctx.globalAlpha = shown;
+    ctx.drawImage(layer, 0, 0);
+  }
   ctx.globalAlpha = 1;
 }
 

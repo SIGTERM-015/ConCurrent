@@ -332,6 +332,14 @@ it('holds back what the owner authorised while the device is paused', async () =
   await w.json(f.device + '/commands', owner, 'POST', buzz);
 });
 
+it('has the vibration before a shock that the owner asks everyone for, also when the owner authorised it', async () => {
+  const { w } = b;
+  const f = await w.fixture();
+  const { jwt } = await connect(f);
+  await w.json(f.device, owner, 'PATCH', { warn: 600 });
+  expect((await w.json(f.device, jwt)).grant).toMatchObject({ warn: 600 });
+});
+
 for (const [what, end] of [
   ['is revoked', async (w, f) => w.json(`${f.device}/integrations/${(await w.json(f.device + '/integrations'))[0].id}`, owner, 'DELETE', undefined, 204)],
   ['disconnects by itself', (w, f, { client, jwt }) => form('/oauth/revoke', { client_id: client.client_id, token: jwt })],

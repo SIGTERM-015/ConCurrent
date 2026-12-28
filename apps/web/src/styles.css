@@ -153,7 +153,30 @@ p.device { margin: 0; }
 .mode-pill.mode-electro { border-color: var(--accent); color: var(--accent); }
 .mode-pill.mode-electro.active { background: var(--accent); border-color: var(--accent); color: var(--paper); }
 .mode-pill.active:disabled { opacity: 1; }
+/* A row that opens the list of the phone from anywhere on it. The list itself is there, but not seen. */
+.choice { position: relative; }
+.choice .text { flex: 1; min-width: 0; }
+.choice .picked { display: flex; align-items: center; gap: 6px; text-align: right; }
+.choice select { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; font-size: 16px; cursor: pointer; }
+.choice select:disabled { cursor: default; }
+.choice:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+@media (hover: hover) { .choice:has(select:enabled:hover) { color: var(--accent); } }
+.choice:not(.row) strong { display: block; font-weight: inherit; }
+.choice:not(.row) small { display: block; color: var(--muted); font-size: 12px; line-height: 1.2; }
+.choice:has(select:disabled) svg { opacity: 0.4; }
+.formrow.choice .text { flex: 1 0 auto; }
+.formrow.choice .picked { min-height: 44px; border: 1px solid var(--hair); border-radius: 6px; padding: 0 8px 0 12px; }
+div.formrow.choice .picked { border-color: transparent; padding-right: 0; }
+.own { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; font-size: 14px; line-height: 1.2; text-align: left; }
+.own .picked { flex: none; }
+/* A long name must not push the print down. */
+.control .own small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .electro .number, .electro .word { color: var(--accent-deep); }
+/* It is still the vibration. The words take the place of the number, which keeps its height so that nothing moves under the finger. */
+.control.warning .reading { gap: 0; }
+.control.warning .number { width: 0; visibility: hidden; }
+.control.warning .word { color: var(--ink); }
+.control.warning .read-state { color: inherit; font-weight: 600; }
 .reading { margin-top: 6px; display: flex; align-items: center; gap: 20px; }
 .number { font-size: clamp(56px, 17vw, 74px); line-height: 0.95; letter-spacing: -0.085em; white-space: nowrap; }
 .number small { font-size: 0.39em; vertical-align: top; display: inline-block; letter-spacing: -0.05em; margin: 7px 0 0 5px; }
@@ -424,6 +447,8 @@ dialog .legal-links { margin-top: 18px; }
   .touches button { gap: 2px; padding: 4px 0 6px; }
   .touches svg { width: 19px; height: 19px; }
   .extra { margin-top: 2px; min-height: 50px; }
+  /* The row of Electro takes its place, so that the print stays as big. */
+  .electro .extra:empty { display: none; }
 }
 @media (max-height: 600px) and (max-width: 799px) {
   :root { --top-h: 56px; --nav-h: 52px; }
@@ -436,6 +461,7 @@ dialog .legal-links { margin-top: 18px; }
   .number { font-size: 40px; }
   .modes, .reading { margin-top: 0; }
   .caption:not([role='alert'], .told) { display: none; }
+  .dial { gap: 0; }
 }
 @media (max-width: 379px) {
   .touches button { font-size: 13px; }
@@ -475,6 +501,7 @@ dialog .legal-links { margin-top: 18px; }
   .name { font-size: clamp(56px, 6.4vw, 100px); overflow: visible; white-space: normal; overflow-wrap: anywhere; line-height: 1.14; }
   .meta { flex-wrap: wrap; }
   .identity .modes { margin-top: 14px; }
+  .own { max-width: 390px; margin-top: 6px; }
   .device, .device select { font-size: 15px; }
   .reading { margin-top: clamp(28px, 6vh, 72px); gap: 28px; }
   .number { font-size: clamp(88px, 8.5vw, 135px); }

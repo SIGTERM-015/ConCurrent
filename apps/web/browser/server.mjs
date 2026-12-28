@@ -33,6 +33,7 @@ import {
   MeViewSchema,
   ShockerOptionSchema,
   StateFrameSchema,
+  strictestWarn,
   invitationCode,
 } from '@concurrent/core';
 import { randomUUID } from 'node:crypto';
@@ -78,10 +79,12 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     historyPage: 50,
     /** Anything that broke the contract. Tests expect it to stay empty. */
     violations: [],
+    /** The vibration before a shock goes on, for as long as the finger stays. */
+    warning: false,
     reset() {
       for (const s of w.sockets) s.ws.terminate();
       Object.assign(w, {
-        dist, nightly: false, contact: null, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [],
+        dist, nightly: false, contact: null, tokenLife: 60, providerError: null, stopRefused: null, requests: [], messages: [], violations: [], warning: false,
         asks: null, uses: [], historyPage: 50, integrations: [], pushes: [], spaces: [], devices: [], connections: [], keys: [], members: [], invitations: new Map(), outputs: new Map(), sockets: new Set(),
       });
     },
@@ -90,7 +93,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     /** A person with a linked device, ready to use. */
     seed({ linked = true, kind = 'pishock', online = null } = {}) {
       const space = { id: randomUUID(), name: 'Mi espacio', ownerId: 'ada' };
-      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online, worn: true, paused: false, pausedUntil: null };
+      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online, worn: true, warn: null, paused: false, pausedUntil: null };
       w.spaces.push(space);
       w.devices.push(device);
       w.members.push({ spaceId: space.id, userId: 'ada', name: 'Ada', grants: {} });
@@ -99,6 +102,10 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     },
     drop: (code) => {
       for (const s of [...w.sockets]) code ? s.ws.close(code) : s.ws.terminate();
+    },
+    warn: () => {
+      w.warning = true;
+      for (const s of w.sockets) send(s, frameOf(s.device, s.actor));
     },
     push: (frame) => {
       for (const s of w.sockets) send(s, frame);
@@ -118,7 +125,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     return w.outputs.get(id);
   };
   /** The state as `actor` sees it. */
-  const frameOf = (id, actor) => ({ type: 'state', simulated: !isLinked(id), ...outputOf(id), busy: [...w.sockets].some((s) => s.device === id && s.holding && s.actor.id !== actor.id) });
+  const frameOf = (id, actor) => ({ type: 'state', simulated: !isLinked(id), ...outputOf(id), busy: [...w.sockets].some((s) => s.device === id && s.holding && s.actor.id !== actor.id), warning: w.warning, ...(w.warning && { requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null }) });
   const send = (s, frame) => s.ws.send(JSON.stringify(checked(LiveFrameSchema, frame, 'frame')));
   const broadcast = (id) => {
     for (const s of w.sockets) if (s.device === id) send(s, frameOf(id, s.actor));
@@ -168,14 +175,18 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const owner = w.spaces.find((s) => s.id === device.spaceId)?.ownerId === actor.id;
     const grant = owner ? OWNER_GRANT : actor.invitation ? (actor.invitation.devices.includes(id) ? actor.invitation.grant : null) : w.members.find((m) => m.userId === actor.id)?.grants[id];
     if (device.pausedUntil && Date.parse(device.pausedUntil) <= Date.now()) Object.assign(device, { paused: false, pausedUntil: null });
-    return grant ? { device, owner, actor, worn: device.worn, grant: device.paused && !owner ? { ...grant, paused: true } : grant } : null;
+    return grant ? { device, owner, actor, worn: device.worn, grant: owner ? grant : lent(grant, device) } : null;
   }
+  const lent = (grant, device) => {
+    const warn = strictestWarn(grant.warn, device.warn);
+    return { ...grant, ...(device.paused && { paused: true }), ...(warn !== undefined && { warn }) };
+  };
   const toldOf = (member, id) => ({ told: !!member?.told?.[id], takes: member?.takes?.[id] ?? null });
   const viewOf = ({ device, owner, grant, actor }) => {
     const space = w.spaces.find((s) => s.id === device.spaceId);
     const { id, name, spaceId, kind, online } = device;
     const ownerName = w.members.find((m) => m.spaceId === spaceId && m.userId === space.ownerId)?.name ?? null;
-    return { id, name, spaceId, kind, owner, grant, ownerName, ...(owner ? { told: false, takes: null } : toldOf(w.members.find((m) => m.userId === actor.id), id)), worn: device.worn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null, lastUse: (owner && w.uses[0]) || null };
+    return { id, name, spaceId, kind, owner, grant, ownerName, ...(owner ? { told: false, takes: null } : toldOf(w.members.find((m) => m.userId === actor.id), id)), worn: device.worn, warn: device.warn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null, lastUse: (owner && w.uses[0]) || null };
   };
 
   const linkView = (id) => {
@@ -237,7 +248,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(DeviceViewSchema, viewOf(access));
       case 'POST spaces/:id/devices': {
         const input = read(DeviceSchema.pick({ name: true, kind: true }));
-        const device = { id: randomUUID(), spaceId: id, online: null, worn: true, paused: false, pausedUntil: null, ...input };
+        const device = { id: randomUUID(), spaceId: id, online: null, worn: true, warn: null, paused: false, pausedUntil: null, ...input };
         w.devices.push(device);
         return ok(DeviceViewSchema, viewOf(accessTo(actor, device.id)), 201);
       }
@@ -441,8 +452,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       send(s, frameOf(device, s.actor));
       const lift = () => {
         clearTimeout(s.silence);
+        clearTimeout(s.over);
         if (!s.holding) return;
-        s.holding = false;
+        s.holding = w.warning = false;
         set(device, null, 0);
       };
       s.lift = lift;
@@ -463,11 +475,13 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         s.pressing = true;
         if (s.mustLift) return send(s, { type: 'error', error: 'release_required' });
         const access = accessTo(s.actor, device);
-        const { mode, level } = message.data;
+        const { mode, level, forMs } = message.data;
         const check = access && checkCommand(access, { mode, intensity: level, durationMs: 1000 }, Date.now(), null);
         if (!check?.allowed) return (s.mustLift = true), send(s, { type: 'error', error: check?.reason ?? 'device_not_found' });
         if (!access.owner && frameOf(device, s.actor).busy) return (s.mustLift = true), send(s, { type: 'error', error: 'busy' });
         for (const other of w.sockets) if (other !== s && other.device === device && other.holding) other.mustLift = true, other.holding = false, clearTimeout(other.silence);
+        // A tap with a time of its own ends by itself, and the messages that still come are refused.
+        if (!s.holding && forMs !== undefined) s.over = setTimeout(() => ((s.mustLift = true), lift()), forMs);
         s.holding = true;
         clearTimeout(s.silence);
         s.silence = setTimeout(lift, 1500);

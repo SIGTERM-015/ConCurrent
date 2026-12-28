@@ -19,6 +19,7 @@ const quiet: StateFrame = {
   lastAckAt: null,
   stopUnconfirmed: false,
   busy: false,
+  warning: false,
 };
 const grant: Grant = {
   view: true,
@@ -33,7 +34,7 @@ const grant: Grant = {
 };
 
 /** A Worker that answers every message at once with what was asked, until told otherwise. */
-function setup({ owner = false } = {}) {
+function setup({ owner = false, warn = undefined as number | undefined, id = 'd1' } = {}) {
   const sent: LiveMessage[] = [];
   const at: number[] = [];
   const links: LiveHandlers[] = [];
@@ -48,7 +49,7 @@ function setup({ owner = false } = {}) {
           at.push(Date.now() - START);
           if (!world.answering) return true;
           const level = message.type === 'hold' ? message.level : 0;
-          handlers.onFrame({ ...quiet, requestedLevel: level, acknowledgedLevel: level, lastAckAt: Date.now() });
+          handlers.onFrame({ ...quiet, mode: message.type === 'hold' && level > 0 ? message.mode : null, requestedLevel: level, acknowledgedLevel: level, lastAckAt: Date.now() });
           return true;
         },
         close() {},
@@ -58,7 +59,7 @@ function setup({ owner = false } = {}) {
     device: async () => device,
   } as unknown as ApiClient;
   const device = toDevice({
-    id: 'd1',
+    id,
     name: 'Collar',
     spaceId: 's1',
     kind: 'pishock',
@@ -66,13 +67,14 @@ function setup({ owner = false } = {}) {
     ownerName: 'Inés',
     linked: true,
     worn: true,
+    warn: null,
     told: false,
     takes: null,
     paused: false,
     pausedUntil: null,
     online: null,
     lastUse: null,
-    grant,
+    grant: { ...grant, ...(warn !== undefined && { warn }) },
   });
   const changed = vi.fn();
   const session = new ControlSession(api, device, () => {}, changed);
@@ -177,6 +179,83 @@ describe('playing by itself', () => {
     vi.advanceTimersByTime(5000);
     expect(session.state.holding).toBe(false);
     expect(sent).toHaveLength(count);
+  });
+});
+
+describe('with a vibration before the shock', () => {
+  const warned: StateFrame = { ...quiet, mode: 'shock', warning: true };
+  const shocked: StateFrame = { ...quiet, mode: 'shock', requestedLevel: 20, acknowledgedLevel: 20 };
+
+  it('asks for what this person chose, and only for a shock', () => {
+    const { session, sent } = setup({ owner: true });
+    session.warn = 600;
+    session.press(1);
+    session.release(1);
+    session.selectMode('shock');
+    session.press(1);
+    expect(sent.filter((m) => m.type === 'hold')).toEqual([
+      { type: 'hold', level: 20, mode: 'vibrate' },
+      { type: 'hold', level: 20, mode: 'shock', warn: 600 },
+    ]);
+  });
+
+  it('a tap ends when the Worker says, because only it knows if there was one', () => {
+    const { session, sent, links, world } = setup({ warn: 0 });
+    world.answering = false;
+    session.selectMode('shock');
+    session.play(PLAYING, () => 20, 300);
+    expect(sent[0]).toEqual({ type: 'hold', level: 20, mode: 'shock', forMs: 300 });
+    links[0]!.onFrame(warned);
+    vi.advanceTimersByTime(1000);
+    expect(session.state).toMatchObject({ holding: true, warning: true });
+    links[0]!.onFrame(shocked);
+    vi.advanceTimersByTime(300);
+    links[0]!.onFrame(quiet);
+    expect(session.state).toMatchObject({ holding: false, warning: false, notice: null });
+    expect(levels(sent).at(-1)).toBe('release');
+  });
+
+  it('a tap that the Worker never ends still ends', () => {
+    const { session } = setup({ warn: 0 });
+    session.selectMode('shock');
+    session.play(PLAYING, () => 20, 300);
+    vi.advanceTimersByTime(5299);
+    expect(session.state.holding).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(session.state).toMatchObject({ holding: false, link: 'up' });
+  });
+
+  it('taking over from someone does not take the end of theirs for the end of the tap', () => {
+    const { session, links, world } = setup({ owner: true });
+    world.answering = false;
+    session.warn = 0;
+    session.selectMode('shock');
+    links[0]!.onFrame({ ...shocked, busy: true });
+    session.play(PLAYING, () => 20, 300);
+    links[0]!.onFrame({ ...shocked, busy: true });
+    links[0]!.onFrame(quiet);
+    expect(session.state.holding).toBe(true);
+    links[0]!.onFrame(warned);
+    links[0]!.onFrame(quiet);
+    expect(session.state.holding).toBe(false);
+  });
+
+  it('a tap on several devices waits for the one that has it, and the rest end on time', () => {
+    const lead = setup();
+    const other = setup({ warn: 0, id: 'd2' });
+    lead.session.lead([other.session]);
+    lead.session.selectMode('shock');
+    lead.session.play(PLAYING, () => 20, 300);
+    other.links[0]!.onFrame(warned);
+    vi.advanceTimersByTime(300);
+    expect(levels(lead.sent)).toEqual([20, 'release']);
+    vi.advanceTimersByTime(2000);
+    // Quiet since then, which is not a lost link.
+    expect(lead.session.state).toMatchObject({ holding: true, link: 'up' });
+    other.links[0]!.onFrame(shocked);
+    other.links[0]!.onFrame(quiet);
+    expect(other.session.state.holding).toBe(false);
+    expect(lead.session.state.holding).toBe(false);
   });
 });
 

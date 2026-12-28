@@ -1,4 +1,4 @@
-import { GrantSchema } from '@concurrent/core';
+import { GrantSchema, WarnSchema } from '@concurrent/core';
 import { z } from 'zod';
 import type { Tool } from './mcp';
 
@@ -14,6 +14,7 @@ export const SendCommandInput = z.strictObject({
   mode: z.enum(['vibrate', 'sound', 'shock']).describe('vibrate, sound (beep) or shock (electrostimulation)'),
   intensity: z.int().min(0).max(100).describe('Requested intensity, 0 to 100. The grant cap may lower it.'),
   durationMs: z.int().positive().max(60_000).describe('Requested duration in milliseconds. The grant cap may lower it.'),
+  warn: WarnSchema.optional().describe('A short vibration one second before a shock, at most once every this many seconds. 0 is before every shock. The owner may already require it.'),
 });
 export const SetGrantInput = z.strictObject({
   deviceId: device.shape.deviceId,

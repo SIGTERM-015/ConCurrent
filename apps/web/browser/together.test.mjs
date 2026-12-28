@@ -7,7 +7,7 @@ const policy = { view: true, vibrate: true, sound: false, shock: false, maxInten
 function two() {
   const { device } = w.seed();
   const space = { id: randomUUID(), name: 'Leo', ownerId: 'leo' };
-  const band = { id: randomUUID(), name: 'Banda', spaceId: space.id, kind: 'openshock', online: null, worn: true, paused: false, pausedUntil: null };
+  const band = { id: randomUUID(), name: 'Banda', spaceId: space.id, kind: 'openshock', online: null, worn: true, warn: null, paused: false, pausedUntil: null };
   w.spaces.push(space);
   w.devices.push(band);
   w.members.push({ spaceId: space.id, userId: 'leo', name: 'Leo', grants: {} });
@@ -97,7 +97,7 @@ it('says which device did not confirm its stop', async () => {
   await page.getByRole('button', { name: 'Listo' }).click();
   await until(() => [...w.sockets].some((s) => s.device === band.id));
   for (const s of w.sockets)
-    if (s.device === band.id) s.ws.send(JSON.stringify({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: true, busy: false }));
+    if (s.device === band.id) s.ws.send(JSON.stringify({ type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: true, busy: false, warning: false }));
   await page.getByText('Banda no ha confirmado la parada.').waitFor();
   await page.getByRole('button', { name: 'Parar otra vez' }).tap();
   await until(() => w.hits('POST', new RegExp(`devices/${band.id}/stop`)).length === 1);

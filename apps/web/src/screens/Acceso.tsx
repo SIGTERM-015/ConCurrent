@@ -11,6 +11,7 @@ import { t } from '../ui/language';
 import { ConfirmSheet, Sheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { isNightly } from '../ui/sky';
+import { oftenText, REQUIRED, WarnRow, whenText } from '../ui/warn';
 import { Avanzado } from './Avanzado';
 import { Historial } from './Historial';
 import { toLocal, toUtc, type Window } from '../ui/zone';
@@ -28,7 +29,7 @@ export const NO_ACCESS: Grant = {
   webhooks: false,
 };
 
-/** Everything, always. When it ends and whether it is paused are other questions. */
+/** Everything, always. When it ends, whether it is paused and what goes before a shock are other questions. */
 const FULL: Grant = {
   view: true,
   vibrate: true,
@@ -42,7 +43,7 @@ const FULL: Grant = {
 };
 /** What an integration did not ask for stays off, even without limits. */
 const fullFor = (asked: readonly Mode[]): Grant => ({ ...FULL, games: false, vibrate: asked.includes('vibrate'), sound: asked.includes('sound'), shock: asked.includes('shock') });
-const isFull = ({ webhooks: _, expiresAt: __, paused: ___, schedule, ...grant }: Grant, full = FULL) =>
+const isFull = ({ webhooks: _, expiresAt: __, paused: ___, warn: ____, schedule, ...grant }: Grant, full = FULL) =>
   !schedule && (Object.keys(grant) as (keyof typeof grant)[]).every((key) => grant[key] === full[key]);
 
 const NO_NAME = t('Sin nombre', 'No name');
@@ -67,7 +68,17 @@ const nameOfLink = ({ name, kind }: InvitationView) => name ?? (kind === 'member
 
 type Open = { sheet: 'invite'; kinds: readonly Kind[] } | { sheet: 'link'; link: InvitationView; fresh: boolean } | { sheet: 'person'; person: DeviceMemberView } | { sheet: 'tell' };
 
-export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api: ApiClient; device: Device; shared: ComponentChildren; onPause: () => void; onChange: () => void }) {
+type Props = {
+  api: ApiClient;
+  device: Device;
+  shared: ComponentChildren;
+  onPause: () => void;
+  /** The vibration before the shocks of everyone else. */
+  onWarn: (warn: number | null) => void;
+  onChange: () => void;
+};
+
+export function Acceso({ api, device, shared: theirs, onPause, onWarn, onChange }: Props) {
   const { toast } = useShell();
   const [read, setRead] = useKept<{ members: DeviceMemberView[]; links: InvitationView[] }>(api, `access/${device.id}`);
   /** Everyone but the owner, who needs no permission. */
@@ -169,6 +180,18 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
         {people?.length === 0 && links.length === 0 && (
           <p class="sub pad">{t('Nadie todavía. Invita con un enlace.', 'Nobody yet. Invite someone with a link.')}</p>
         )}
+        {people && (
+          <WarnRow
+            class="row tell"
+            title={t('Vibrar antes de una descarga', 'Vibrate before a shock')}
+            note={device.warn === null ? requiredText([...people.filter((m) => hasRule(m.grant)).map(nameOf), ...links.filter((link) => hasRule(link.grant)).map(nameOfLink)]) : t(`Obligatorio para todos menos tú: ${whenText(device.warn).toLowerCase()}`, `Required for everyone but you: ${whenText(device.warn).toLowerCase()}`)}
+            value={device.warn}
+            says=""
+            none={OPTIONAL}
+            must
+            onChange={onWarn}
+          />
+        )}
         {people?.some(canTell) && (
           <button class="row tell" onClick={() => setOpen({ sheet: 'tell' })}>
             <span class="text">
@@ -231,6 +254,7 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
       {open?.sheet === 'person' && (
         <MemberSheet
           member={open.person}
+          everyone={device.warn}
           onClose={() => setOpen(null)}
           onSave={async (grant) => {
             await api.updateGrant(device.id, open.person.userId, grant);
@@ -269,6 +293,11 @@ export function Acceso({ api, device, shared: theirs, onPause, onChange }: { api
     </section>
   );
 }
+
+const hasRule = (grant: Grant | null) => !!grant?.shock && grant.warn !== undefined;
+/** Without a rule for everyone, who has their own. */
+const requiredText = (names: string[]) =>
+  names.length ? t(`Obligatorio para ${listText(names)}`, `Required for ${listText(names)}`) : OPTIONAL;
 
 /** Only people with an account and a permission here. */
 const canTell = (m: DeviceMemberView) => m.kind === 'member' && m.grant !== null;
@@ -345,12 +374,14 @@ export function useSaving() {
 
 function MemberSheet({
   member,
+  everyone,
   onClose,
   onSave,
   onRemove,
   onRemoved,
 }: {
   member: DeviceMemberView;
+  everyone: number | null;
   onClose: () => void;
   onSave: (g: Grant) => Promise<void>;
   onRemove: () => Promise<void>;
@@ -380,7 +411,7 @@ function MemberSheet({
     <Sheet title={nameOf(member)} onClose={onClose}>
       <p class="says">{summary({ grant: draft })}.</p>
       {!member.grant && <p>{t('Todavía no tiene permiso para este aparato. Elige qué puede hacer y guarda.', 'They have no permission for this device yet. Choose what they can do and save.')}</p>}
-      <GrantFields grant={draft} onChange={setDraft} webhook={member.kind === 'webhook'}>
+      <GrantFields grant={draft} onChange={setDraft} webhook={member.kind === 'webhook'} everyone={everyone}>
         <Expiry grant={draft} onChange={setDraft} />
       </GrantFields>
       {error && (
@@ -433,6 +464,7 @@ export function GrantFields({
   onChange,
   webhook = false,
   asked,
+  everyone = null,
   children,
 }: {
   grant: Grant;
@@ -440,6 +472,8 @@ export function GrantFields({
   webhook?: boolean;
   /** The modes an integration asked for. The rest are not offered. */
   asked?: readonly Mode[];
+  /** The vibration before a shock that the owner already wants from everyone. */
+  everyone?: number | null;
   children?: ComponentChildren;
 }) {
   const check = (key: 'view' | 'vibrate' | 'sound' | 'shock' | 'games' | 'webhooks', label: string) => (
@@ -467,6 +501,20 @@ export function GrantFields({
       </select>
     </label>
   );
+  /** What everyone has to do counts, unless this one has to do it more often. */
+  const own = grant.warn !== undefined && (everyone === null || grant.warn < everyone) ? grant.warn : null;
+  const rule = own ?? everyone;
+  const warn = grant.shock && (
+    <WarnRow
+      note={own !== null ? REQUIRED : everyone !== null && t('Como todos', 'Like everyone')}
+      value={grant.warn}
+      least={everyone}
+      says={rule === null ? OPTIONAL : oftenText(rule)}
+      none={everyone === null ? OPTIONAL : t(`Como todos: ${whenText(everyone).toLowerCase()}`, `Like everyone: ${whenText(everyone).toLowerCase()}`)}
+      must
+      onChange={(every) => onChange({ ...grant, warn: every ?? undefined })}
+    />
+  );
   const all = asked ? fullFor(asked) : FULL;
   const [full, setFull] = useState(() => isFull(grant, all));
   /** What was chosen by hand, to come back to it. */
@@ -488,7 +536,7 @@ export function GrantFields({
           onClick={() => {
             if (!full) custom.current = grant;
             setFull(true);
-            onChange({ ...all, webhooks: webhook, expiresAt: grant.expiresAt, paused: grant.paused });
+            onChange({ ...all, webhooks: webhook, expiresAt: grant.expiresAt, paused: grant.paused, warn: grant.warn });
           }}
         >
           {t('Sin límites', 'No limits')}
@@ -499,18 +547,22 @@ export function GrantFields({
           class={'mode-pill' + (full ? '' : ' active')}
           onClick={() => {
             setFull(false);
-            if (full) onChange({ ...custom.current, expiresAt: grant.expiresAt, paused: grant.paused });
+            if (full) onChange({ ...custom.current, expiresAt: grant.expiresAt, paused: grant.paused, warn: grant.warn });
           }}
         >
           {t('Con límites', 'With limits')}
         </button>
       </div>
       {full ? (
-        children
+        <>
+          {warn}
+          {children}
+        </>
       ) : (
         <>
           <h3>{t('Qué puede usar', 'What they can use')}</h3>
           {(asked ?? MODES).map((mode) => check(mode, modeLabel[mode]))}
+          {warn}
           <h3>{t('Límites', 'Limits')}</h3>
           <label class="formrow">
             <span>{t('Intensidad', 'Intensity')} · {percent(grant.maxIntensity)}</span>
@@ -648,7 +700,7 @@ function InviteSheet({
           </label>
         )}
         <p class="says">{summary({ grant })}.</p>
-        <GrantFields grant={grant} onChange={setGrant}>
+        <GrantFields grant={grant} onChange={setGrant} everyone={device.warn}>
           {kind === 'member' && <Expiry grant={grant} onChange={setGrant} />}
         </GrantFields>
         {kind !== 'member' && (
@@ -766,7 +818,7 @@ function LinkSheet({
       </div>
       <details class="spaced">
         <summary>{t('Cambiar permisos', 'Change permissions')}</summary>
-        <GrantFields grant={grant} onChange={setGrant}>
+        <GrantFields grant={grant} onChange={setGrant} everyone={device.warn}>
           <Expiry grant={grant} onChange={setGrant} />
         </GrantFields>
         <div class="actions">

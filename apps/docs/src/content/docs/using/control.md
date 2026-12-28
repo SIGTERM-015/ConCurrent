@@ -11,6 +11,14 @@ Open **Control** to drive the selected device. The status light at the top shows
 
 Choose **Vibration**, **Sound** or **Shock** above the print. Only modes allowed by your permission appear. **Shock** is never selected by default: if it is the only mode you can use, the screen shows **Pick a mode** until you tap **Shock** yourself.
 
+### Vibrate before a shock
+
+With **Shock** selected, **Vibrate before** appears under the modes. Tap it to have a short vibration one second before the shock: **Before every shock**, or only before the first one in any minute, 5, 10 or 30 minutes, or hour.
+
+While it vibrates, the print turns to the ink of a vibration and the screen says how to have no shock: let go, or tap again in the ways that run by themselves. Then the red ink grows from your finger until the shock.
+
+This phone remembers what you choose. If the owner of the device requires it, the row says so, and you can only make it more often. A rhythm has one at the start, not before each beat.
+
 ## Ways of touching
 
 Pick how the print reacts in the **Way of touching** row under the print. The numbers are always in the same place: the level at the left of the print, and the time or the speed at the right. Drag a number to change it a lot. Tap **−** or **+** to change it one step, or keep them pressed to go on. When there are two levels, **−** and **+** move the filled one, which is the last you touched.

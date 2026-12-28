@@ -1,3 +1,4 @@
+import { WARNING } from '@concurrent/core';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Device, Mode } from '../api/client';
 import { clamp, levelForTravel, levelWord, ownerLevelForTravel } from '../control/gesture';
@@ -15,6 +16,7 @@ import { Answer, OnPrint, useGame, type Table } from './Juegos';
 import { Juntos, troubleOf } from './Juntos';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
 import { onTheme } from '../ui/theme';
+import { OwnWarn } from '../ui/warn';
 
 type Props = {
   session: ControlSession;
@@ -60,6 +62,8 @@ function statusLine(state: ControlState, device: Device) {
 const START = t('Toca para empezar', 'Tap to start');
 const ONCE = t('Toca una vez', 'Tap once');
 const AGAIN = t('Toca otra vez para parar.', 'Tap again to stop.');
+/** Held by a finger, so lifting it is what stops. The rest go on by themselves until another tap. */
+const byFinger = (touch: Touch) => touch === 'arrastre' || touch === 'anillos';
 
 function captionOf(state: ControlState, device: Device, online: boolean | null, how: How, heart: BandState, table: Table): [string, string] {
   const host = device.ownerName ?? t('Quien te invitó', 'Whoever invited you');
@@ -69,6 +73,7 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
     return device.owner
       ? [t('No lo llevas puesto', 'You are not wearing it'), t('Nadie puede enviar nada.', 'Nobody can send anything.')]
       : [t(`${host} no lo lleva puesto`, `${host} is not wearing it`), t('Podrás usarlo cuando se lo ponga.', 'You can use it once they put it on.')];
+  if (state.holding && state.warning) return [t('Luego, la descarga', 'Then the shock'), nextText(state, how, table)];
   if (state.holding && how.touch === 'juegos') return table.caption;
   if (state.holding)
     return [
@@ -119,6 +124,13 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
   return [t('Mantén pulsado y desliza', 'Hold and slide'), t('Arriba sube, abajo baja.', 'Up is stronger, down is weaker.')];
 }
 
+/** How strong the shock after the vibration will be. */
+function nextText({ level }: ControlState, { touch, rule, low, high }: How, { secret }: Table) {
+  if (secret) return t('Nivel secreto.', 'Secret level.');
+  if (touch === 'ritmo' || (touch === 'corazon' && grows(rule))) return t(`Entre ${low} y ${percent(high)}.`, `Between ${low} and ${percent(high)}.`);
+  const next = percent(touch === 'corazon' ? high : level);
+  return t(`Al ${next}.`, `At ${next}.`);
+}
 const pulseText = ({ link, bpm }: BandState) => {
   if (link !== 'on') return t('Pulsera desconectada.', 'Band disconnected.');
   return bpm === null ? t('Sin pulso todavía.', 'No pulse yet.') : t(`${bpm} pulsaciones.`, `${bpm} bpm.`);
@@ -129,16 +141,16 @@ function ruleText({ rule, limit }: How) {
   return rule === 'pasa' ? t(`Se activa por encima de ${limit}.`, `Fires above ${limit}.`) : t(`Se activa por debajo de ${limit}.`, `Fires below ${limit}.`);
 }
 
-/** How the print answers a touch, and what each way needs to know. */
-type How = { touch: Touch; rhythm: Rhythm; low: number; high: number; ms: number; speed: number; rule: Rule; limit: number; game: Game };
+/** How the print answers a touch, and what each way needs to know. `warn` is the vibration this person wants before their shocks. */
+type How = { touch: Touch; rhythm: Rhythm; low: number; high: number; ms: number; speed: number; rule: Rule; limit: number; game: Game; warn: number | null };
 const HOW_KEY = 'concurrent-toque';
 const touches = (device: Device) => TOUCHES.filter((touch) => (touch === 'corazon' ? canUseBand() : touch !== 'juegos' || playable(device)));
 
 function savedHow(device: Device): How {
-  const first: How = { touch: 'arrastre', rhythm: 'ola', low: 10, high: 40, ms: 1000, speed: 100, rule: 'late', limit: 120, game: 'ruleta' };
+  const first: How = { touch: 'arrastre', rhythm: 'ola', low: 10, high: 40, ms: 1000, speed: 100, rule: 'late', limit: 120, game: 'ruleta', warn: null };
   try {
     const saved = JSON.parse(localStorage.getItem(HOW_KEY) ?? '{}') as Partial<How>;
-    for (const k of ['low', 'high', 'ms', 'speed', 'limit'] as const) if (typeof saved[k] === 'number') first[k] = saved[k];
+    for (const k of ['low', 'high', 'ms', 'speed', 'limit', 'warn'] as const) if (typeof saved[k] === 'number') first[k] = saved[k];
     if (touches(device).includes(saved.touch!)) first.touch = saved.touch!;
     if (RHYTHMS.includes(saved.rhythm!)) first.rhythm = saved.rhythm!;
     if (RULES.includes(saved.rule!)) first.rule = saved.rule!;
@@ -187,6 +199,9 @@ export function Control({ session, state, online, devices, others, onChoose, onC
   const single = how.touch === 'corazon' && !grows(how.rule);
   const [caption, hint] = captionOf(state, now, online, how, heart, table);
   const [light, says] = lightOf(state, now);
+  /** It vibrates, and there is still time to have no shock. */
+  const warning = state.holding && state.warning;
+  const wayOut = byFinger(how.touch) ? t('Suelta y no hay descarga', 'Let go and there is no shock') : t('Toca otra vez y no hay descarga', 'Tap again and there is no shock');
   const canChange = device.owner && !frozen && !away;
   const Light = canChange ? 'button' : 'p';
   const names = others.map((o) => o.device.name);
@@ -204,6 +219,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
         (state.atCap && !secret ? ' wall' : '') +
         (away ? ' away' : '') +
         (state.holding ? ' holding' : '') +
+        (warning ? ' warning' : '') +
         (state.mode === 'shock' ? ' electro' : '')
       }
       aria-labelledby="who"
@@ -264,6 +280,9 @@ export function Control({ session, state, online, devices, others, onChoose, onC
             ))}
           </div>
         )}
+        {!away && state.mode === 'shock' && (
+          <OwnWarn class="own" value={how.warn} asked={device.grant.warn} owner={device.ownerName} disabled={state.holding} onChange={(warn) => tune({ warn })} />
+        )}
         {!away && <div class="reading">
           <div class="number" aria-hidden="true">
             {game ? game.reading : !ranged ? pad(state.level) : single ? how.high : `${how.low}–${how.high}`}
@@ -271,12 +290,12 @@ export function Control({ session, state, online, devices, others, onChoose, onC
           </div>
           <div>
             <div class="word" aria-hidden="true">
-              {game ? gameLabel[game.game] : !ranged ? word : how.touch === 'azar' ? touchLabel.azar : how.touch === 'ritmo' ? rhythmLabel[how.rhythm] : ruleLabel[how.rule]}
+              {warning ? t('Vibrando', 'Vibrating') : game ? gameLabel[game.game] : !ranged ? word : how.touch === 'azar' ? touchLabel.azar : how.touch === 'ritmo' ? rhythmLabel[how.rhythm] : ruleLabel[how.rule]}
             </div>
-            <div class="read-state">{status}</div>
+            <div class="read-state">{warning ? wayOut : status}</div>
           </div>
           <p class="visually-hidden" role="status">
-            {game ? `${caption}. ${hint}` : `${percent(state.level)}, ${word}. ${state.mode ? modeLabel[state.mode] : t('Sin modo', 'No mode')}. ${status}.`}
+            {warning ? `${t('Vibrando', 'Vibrating')}. ${wayOut}.` : game ? `${caption}. ${hint}` : `${percent(state.level)}, ${word}. ${state.mode ? modeLabel[state.mode] : t('Sin modo', 'No mode')}. ${status}.`}
           </p>
         </div>}
         {frozen && state.ackAt !== null && (
@@ -385,6 +404,7 @@ function begin(session: ControlSession, how: { current: How }, grip: Grip, ring?
   const { touch, low, high } = how.current;
   const ms = tapMs(session.device, how.current.ms);
   const { cap } = session.device;
+  session.warn = how.current.warn;
   // A second tap ends what the first one started.
   if (session.heldBy(PLAYING)) return session.release(PLAYING), false;
   switch (touch) {
@@ -436,11 +456,15 @@ function Print({ session, state, how, tune, table, away }: { session: ControlSes
   useEffect(() => {
     const ctx = canvas.current!.getContext('2d')!;
     const still = reducedMotion();
-    let frame = 0, then = 0, level = 0, press = 0, shownStep = 0;
+    let frame = 0, then = 0, level = 0, press = 0, shownStep = 0, before = 0, warnedAt = 0;
     let ripples: number[] = [];
     const paint = (now: number) => {
       const { holding, mode } = session.state;
-      const asked = inkLevel.current ?? session.state.level;
+      const warning = holding && session.state.warning;
+      warnedAt = warning ? warnedAt || now : 0;
+      /** The level that is felt, or the one that comes after the vibration. */
+      const next = inkLevel.current ?? session.state.level;
+      const asked = !warning ? next : now - warnedAt < WARNING.durationMs ? WARNING.intensity : 0;
       const dt = Math.min(50, now - (then || now));
       then = now;
       const target = asked / 100;
@@ -448,12 +472,14 @@ function Print({ session, state, how, tune, table, away }: { session: ControlSes
       const ease = (from: number, to: number) => (still ? to : from + (to - from) * (1 - Math.exp(-dt / (to > from ? 45 : 130))));
       level = ease(level, target);
       press = ease(press, holding ? 1 : 0);
-      const step = Math.floor(asked / 10);
+      before = ease(before, warning ? 1 : 0);
+      const step = warning ? 0 : Math.floor(asked / 10);
       if (holding && !still && step > shownStep) ripples.push(now);
       shownStep = holding ? step : 0;
       ripples = ripples.filter((at) => now - at < RIPPLE_MS);
       const { x, y } = finger.current;
-      drawInk(ctx, { x, y, level, press, ripples: ripples.map((at) => (now - at) / RIPPLE_MS), mode, time: still ? null : now });
+      const near = warning && !still ? clamp((now - warnedAt - WARNING.durationMs) / (WARNING.leadMs - WARNING.durationMs)) : 0;
+      drawInk(ctx, { x, y, level, press, ripples: ripples.map((at) => (now - at) / RIPPLE_MS), mode, before: { shown: before, level: next / 100, near }, time: still ? null : now });
       const moving = Math.abs(level - target) > 0.002 || press > 0.01 || ripples.length > 0;
       frame = moving && !(still && !holding) ? requestAnimationFrame(paint) : 0;
       if (!frame) then = 0;

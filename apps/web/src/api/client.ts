@@ -65,8 +65,8 @@ export type Mode = DriverMode;
 /** A device plus the two numbers every control needs: how high it may go and where it starts. */
 export type Device = DeviceView & { cap: number; start: number };
 
-/** What the owner can change in one tap. A pause with an end is `pausedUntil`, one without is `paused`. */
-export type DeviceChange = { worn: boolean } | { paused: boolean } | { pausedUntil: string };
+/** What the owner can change in one tap. A pause with an end is `pausedUntil`, one without is `paused`. `warn` is the vibration before the shocks of the others. */
+export type DeviceChange = { worn: boolean } | { paused: boolean } | { pausedUntil: string } | { warn: number | null };
 
 export function toDevice(view: DeviceView): Device {
   const cap = view.owner ? 100 : view.grant.maxIntensity;
@@ -109,7 +109,7 @@ export interface ApiClient {
   devices(): Promise<Device[]>;
   device(deviceId: string): Promise<Device>;
   createDevice(spaceId: string, input: { name: string; kind: DriverKind }): Promise<Device>;
-  /** Holds everyone but the owner back, or lets them on again. */
+  /** Holds everyone but the owner back or lets them on again, says whether it is worn, or asks for a vibration before their shocks. */
   updateDevice(deviceId: string, change: DeviceChange): Promise<Device>;
   deleteDevice(deviceId: string, force?: boolean): Promise<void>;
   linkDevice(deviceId: string, link: DeviceLink, force?: boolean): Promise<Device>;

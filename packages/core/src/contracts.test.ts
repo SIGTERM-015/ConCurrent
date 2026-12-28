@@ -19,7 +19,7 @@ it.each([
 });
 
 it('tells state frames and errors apart', () => {
-  const state = { type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: false, busy: false };
+  const state = { type: 'state', simulated: false, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: false, busy: false, warning: false };
   expect(LiveFrameSchema.parse(state)).toEqual(state);
   expect(LiveFrameSchema.parse({ type: 'error', error: 'send_failed', detail: 'PiShock is paused' })).toMatchObject({ error: 'send_failed' });
 });

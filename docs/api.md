@@ -34,11 +34,11 @@ Shared wire schemas live in `packages/core/src/contracts.ts`.
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
 - `GET /spaces` lists accessible spaces (`Space[]`). `POST /spaces` creates a space (`{ name }`).
 - `GET /spaces/{spaceId}`, `PATCH /spaces/{spaceId}` (`{ name }`) and `DELETE /spaces/{spaceId}` read, rename and delete a space.
-- `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `owner`, `ownerName`, `linked`, `paused`, `pausedUntil`, `worn`, `told`, `takes`, `online`, `lastUse` and `grant`. `lastUse` is the newest entry of the history below, and `null` for anyone but the owner. Unlinked devices (simulator) and linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true` or `false`), and shared OpenShock shockers report `null`.
+- `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `owner`, `ownerName`, `linked`, `paused`, `pausedUntil`, `worn`, `warn`, `told`, `takes`, `online`, `lastUse` and `grant`. `warn` is what the owner asks of everyone else, and `grant.warn` what holds for the caller. `lastUse` is the newest entry of the history below, and `null` for anyone but the owner. Unlinked devices (simulator) and linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true` or `false`), and shared OpenShock shockers report `null`.
 - `GET /spaces/{spaceId}/devices` lists visible devices in one space (`Device[]`: `id`, `name`, `spaceId`, `kind`).
 - `POST /spaces/{spaceId}/devices` registers a new device (`{ name, kind }`, where `kind` is `"pishock"` or `"openshock"`) and returns a `DeviceView`.
 - `GET /devices/{deviceId}` returns one `DeviceView` (accepted for members, guests with `view`, and notification per-device keys for that device).
-- `PATCH /devices/{deviceId}` changes any of `name`, `worn`, `paused` and `pausedUntil`. `paused` holds back everyone but the owner until it is set to `false`, and `pausedUntil` (ISO 8601 with offset) holds them back until that time; `paused: false` cannot be sent together with `pausedUntil`. With `worn: false`, every command gets `409 not_worn`.
+- `PATCH /devices/{deviceId}` changes any of `name`, `worn`, `paused`, `pausedUntil` and `warn`. `paused` holds back everyone but the owner until it is set to `false`, and `pausedUntil` (ISO 8601 with offset) holds them back until that time; `paused: false` cannot be sent together with `pausedUntil`. With `worn: false`, every command gets `409 not_worn`. `warn` (0 to 86400 seconds, or `null` for none) puts a [short vibration](architecture.md#the-vibration-before-a-shock) before the shocks of everyone but the owner, at most once every that many seconds, and `0` is before every shock.
 - `DELETE /devices/{deviceId}` deletes a device.
 - `GET /devices/{deviceId}/history` returns what reached the device in the last 30 days, newest first: `{ uses, next }` (`HistoryView`), 50 at a time. Send `next` as `?before=` to read on; it is `null` at the end. Owner only. Each use has `id`, `at`, `who` (`"owner"`, `"member"`, `"guest"` for a public link or `"key"` for an API key), `name` (what the owner called them at that moment, or `null`), `app` (the integration it came through, or `null`), `mode`, `intensity` (the highest it went) and `durationMs` (`null` while it is still held). Refused commands and stops are not in it.
 
@@ -101,8 +101,8 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 
 Per-device keys (`ck_...`) are managed by signed-in members with access to the device (never guests):
 
-- `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000, otherModes? } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
-- With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET /devices/{deviceId}` and `PATCH /devices/{deviceId}` to change its pause or set `worn: false`, never `worn: true` or `name`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. It also sends one when somebody uses the device, at most every 10 seconds. Only the push services of browsers are accepted.
+- `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000, otherModes?, warn? } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
+- With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET /devices/{deviceId}` and `PATCH /devices/{deviceId}` to change its pause or set `worn: false`, never `worn: true`, `name` or `warn`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. It also sends one when somebody uses the device, at most every 10 seconds. Only the push services of browsers are accepted.
 - `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
 - `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
 - `DELETE /devices/{deviceId}/keys/self`, with the per-device key itself, revokes that key. It is how a widget that is removed takes its key with it.
@@ -121,6 +121,8 @@ A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devic
 ## Commands and pulses
 
 `POST /devices/{deviceId}/commands` accepts `{ mode: "vibrate" | "sound" | "shock", intensity: 0..100, durationMs }` or `{ mode: "stop" }` and returns a `StateFrame`. The space owner is not clamped by a grant (only by device/provider limits). Members and guests are checked and clamped against their grant. Command durations are in milliseconds; grant `maxDuration` and `cooldown` are in seconds; weekly schedule days are UTC (`0` = Sunday, end time exclusive, windows may cross midnight).
+
+A shock may carry `warn`, in seconds: a vibration goes a second before it, at most once every that many seconds, and `0` is always. `grant.warn` does the same without asking, and the one that is more often wins. The answer then comes after the shock has been sent, about a second later, and a stop in between answers `409 cancelled`.
 
 One-shot commands and live holds are both delivered as chains of short pulses:
 
@@ -141,7 +143,7 @@ Query-string tokens are not accepted.
 
 Client messages (`LiveMessage`):
 
-- `{"type":"hold","level":20,"mode":"vibrate"}`: start or renew a hold, or change its level (`mode`: `vibrate`, `sound` or `shock`, default `vibrate`). Send at most 10 a second. Level `0` during a hold is a rest: the device goes quiet and the hold continues with the next level.
+- `{"type":"hold","level":20,"mode":"vibrate"}`: start or renew a hold, or change its level (`mode`: `vibrate`, `sound` or `shock`, default `vibrate`). Send at most 10 a second. Level `0` during a hold is a rest: the device goes quiet and the hold continues with the next level. `warn` is the same as in a command. `forMs`, in the message that begins the hold, ends it by itself after that long, counted from the shock when a vibration goes first.
 - `{"type":"release"}`: end the caller's hold.
 - `{"type":"ready"}`: keep the connection to the provider open while a control is in view or the device is worn. Send it every 20 seconds. It has no answer and sends nothing to the device.
 - `{"type":"auth","token":"<new-token>"}`: refresh the socket's bearer token before it expires.
@@ -150,7 +152,7 @@ Emergency stops are sent over HTTP with `POST /api/v1/devices/{deviceId}/stop`, 
 
 Holds end on release, after 1500 ms without a heartbeat, on loss of access, or when the grant's `maxDuration` is reached. A hold interrupted by the server requires `release` before the next `hold` on that socket. The server closes the socket with `4401` when the token expires and `4403` when access is revoked.
 
-Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt` (epoch ms or `null`), `stopUnconfirmed` and `busy`, which is true while someone else is using the device. The owner may still take over; anyone else is refused with `busy`.
+Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt` (epoch ms or `null`), `stopUnconfirmed`, `busy` and `warning`. `busy` is true while someone else is using the device. The owner may still take over; anyone else is refused with `busy`. `warning` is true from the vibration that goes before a shock until the shock, with both levels at 0.
 
 ## Verification
 
