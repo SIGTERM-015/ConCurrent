@@ -404,6 +404,25 @@ describe('losing the link', () => {
     expect(links).toHaveLength(2);
   });
 
+  it('reads the access again when the link is back, because a change meanwhile was told to nobody', () => {
+    const { links, changed } = setup();
+    expect(changed).not.toHaveBeenCalled();
+    links[0]!.onClose(1006);
+    vi.advanceTimersByTime(250);
+    expect(changed).not.toHaveBeenCalled();
+    links[1]!.onFrame(quiet);
+    links[1]!.onFrame(quiet);
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
+  it.each(['paused', 'not_worn'])('reads the access again when a hold is refused with %s', (error) => {
+    const { session, links, changed } = setup();
+    session.press(1);
+    links[0]!.onFrame({ type: 'error', error });
+    expect(session.state.holding).toBe(false);
+    expect(changed).toHaveBeenCalledOnce();
+  });
+
   it('gives up when access is over', () => {
     const { session, links, changed } = setup();
     links[0]!.onClose(4403);
