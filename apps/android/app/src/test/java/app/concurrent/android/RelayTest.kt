@@ -144,7 +144,8 @@ class RelayTest {
     }
     private fun connected(vararg shockers: Int = intArrayOf(420, 421)) {
         plug(*shockers)
-        until("connected") { relay.connected }
+        // The device is read after the clock of the server came. A leap in time before that makes it late.
+        until("connected") { relay.connected && shockers.all { "GET dev-${it - 419}" in asked } }
         sent.clear()
     }
     private fun cables() = asked.filter { it.endsWith("/cable") }
