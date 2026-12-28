@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DeviceSchema, GrantSchema, InvitationSchema, SpaceSchema } from './domain.ts';
+import { DeviceSchema, GrantSchema, InvitationSchema, SpaceSchema, WarnSchema } from './domain.ts';
 
 // The HTTP and WebSocket shapes the Worker sends and the web client reads. Both import them from here.
 
@@ -50,6 +50,8 @@ export const DeviceViewSchema = DeviceSchema.extend({
   pausedUntil: z.iso.datetime().nullable(),
   /** The owner says they are wearing it. While they are not, nobody can send anything, not even them. */
   worn: z.boolean(),
+  /** The vibration the owner wants before the shocks of everyone else. For them it also counts in `grant.warn`. */
+  warn: WarnSchema.nullable(),
   /** The owner chose to tell you when they put it on. Never for the owner. */
   told: z.boolean(),
   /** What they answered to that. Null while they have not. */
@@ -131,6 +133,10 @@ export const LiveMessageSchema = z.discriminatedUnion('type', [
     type: z.literal('hold'),
     level: z.int().min(0).max(100),
     mode: z.enum(['vibrate', 'sound', 'shock']).default('vibrate'),
+    /** As in a command. */
+    warn: WarnSchema.optional(),
+    /** Ends the output by itself after this long, counted from the shock when a warning goes first. Only the message that begins a hold sets it. */
+    forMs: z.int().positive().optional(),
   }),
   z.strictObject({ type: z.literal('release') }),
   /** Someone has the control in view: keep the way to the device open. Sent again every 20 s, and has no answer. */
@@ -151,6 +157,8 @@ export const StateFrameSchema = z.object({
   stopUnconfirmed: z.boolean(),
   /** Someone else is using it now. Only the owner can take over. */
   busy: z.boolean(),
+  /** From the vibration that goes before a shock until the shock. The levels are 0 meanwhile. */
+  warning: z.boolean(),
 });
 /** Error body of every route, and pushed on the socket. `detail` is safe to show and never holds credentials. */
 export const ErrorBodySchema = z.object({ error: z.string(), detail: z.string().optional() });
@@ -169,6 +177,8 @@ export const DeviceKeyShotSchema = z.strictObject({
   durationMs: z.int().min(300).max(15_000),
   /** Modes the key may send besides `mode`, for a widget where they can be switched. */
   otherModes: z.array(z.enum(['vibrate', 'sound', 'shock'])).max(2).optional(),
+  /** The vibration before its shocks. */
+  warn: WarnSchema.optional(),
 });
 /** Where a browser takes pushes. Only the services browsers use, so that a key cannot make the server call anything else. */
 export const PushEndpointSchema = z.url({ protocol: /^https$/, hostname: /(?:^|\.)(?:fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)$/ }).max(2048);

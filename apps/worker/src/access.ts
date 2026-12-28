@@ -1,4 +1,4 @@
-import { GrantSchema, InvitationSchema, meet, type Device, type Grant, type Space, type Standing } from '@concurrent/core';
+import { GrantSchema, InvitationSchema, meet, strictestWarn, type Device, type Grant, type Space, type Standing } from '@concurrent/core';
 import type { Actor, AuthEnv } from './auth';
 import type { DeviceSession } from './session';
 
@@ -19,7 +19,7 @@ export type Env = AuthEnv & {
 export type AppEnv = { Bindings: Env; Variables: { actor: Actor } };
 export type Access = Standing & { kind: Device['kind']; spaceId: string };
 /** What the owner has set on a device, as D1 keeps it. */
-export type Held = { worn: number; paused: number; pausedUntil: number | null };
+export type Held = { worn: number; paused: number; pausedUntil: number | null; warn: number | null };
 export const ownerGrant: Grant = {
   view: true,
   vibrate: true,
@@ -58,7 +58,7 @@ export async function guestInvitation(db: D1Database, actor: Extract<Actor, { ki
 export async function access(db: D1Database, actor: Actor, device: string): Promise<Access | null> {
   if (actor.expires <= Date.now()) return null;
   const space = await db
-    .prepare('SELECT s.*, d.kind, d.worn, d.paused, d.pausedUntil FROM spaces s JOIN devices d ON s.id=d.spaceId WHERE d.id=?')
+    .prepare('SELECT s.*, d.kind, d.worn, d.paused, d.pausedUntil, d.warn FROM spaces s JOIN devices d ON s.id=d.spaceId WHERE d.id=?')
     .bind(device)
     .first<Space & Pick<Device, 'kind'> & Held>();
   if (!space) return null;
@@ -94,8 +94,11 @@ export async function access(db: D1Database, actor: Actor, device: string): Prom
     .first<string>('policy');
   return policy ? lent(GrantSchema.parse(JSON.parse(policy))) : null;
 }
-/** A grant as it stands while its device may be paused for everyone but the owner. */
-export const held = (grant: Grant, device: Held): Grant => (isPaused(device) ? { ...grant, paused: true } : grant);
+/** A grant with what the owner has set on the device for everyone else: the pause, and the vibration before a shock. */
+export function held(grant: Grant, device: Held): Grant {
+  const warn = strictestWarn(grant.warn, device.warn);
+  return { ...grant, ...(isPaused(device) && { paused: true }), ...(warn !== undefined && { warn }) };
+}
 export const isPaused = ({ paused, pausedUntil }: Held) => paused === 1 && (pausedUntil === null || pausedUntil > Date.now());
 /** Tells whoever is on these devices that what they may do has changed, and ends what is no longer allowed. */
 export const refreshAll = (env: Env, devices: string[]) => Promise.all(devices.map((id) => sessionOf(env, id).refresh(id)));

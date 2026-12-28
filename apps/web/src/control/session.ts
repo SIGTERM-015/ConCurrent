@@ -31,6 +31,8 @@ const RETRY_MS = [250, 1000, 2000, 5000, 10_000, 30_000];
 /** A link that lasted less than this does not start the retry delays over. */
 const STEADY_MS = 5000;
 const STOPPED_SHOWN_MS = 1600;
+/** How much longer than its own time a tap may take when a vibration goes before its shock. The Worker says when it is over, and this is for when it does not. */
+const WARNING_MS = 5000;
 
 export type ControlState = {
   /** `lost` freezes the last confirmed level while it keeps trying. `ended` means access is over. */
@@ -51,6 +53,8 @@ export type ControlState = {
   stopUnconfirmed: boolean;
   /** Someone else is using it. Then only the owner can touch, and takes over. */
   busy: boolean;
+  /** The vibration that goes before a shock is on its way, and the shock is next. */
+  warning: boolean;
   /** Why the last hold ended by itself. */
   notice: string | null;
 };
@@ -60,6 +64,8 @@ export const PLAYING = 'playing';
 /** The grip of a session that goes along with another one. */
 const LED = 'led';
 type Listener = (state: ControlState) => void;
+/** A hold that ends by itself. When a vibration may go before its shock, the Worker counts the time, because only it knows. */
+type Timed = { ms: number; byWorker: boolean; begun: boolean; over: boolean };
 
 export class ControlSession {
   readonly modes: readonly Mode[];
@@ -81,6 +87,10 @@ export class ControlSession {
   private stops = 0;
   /** Devices that do what this one does, each on its own link and up to its own cap. */
   private others: readonly ControlSession[] = [];
+  private leader: ControlSession | null = null;
+  private timed: Timed | null = null;
+  /** The vibration this person wants before their own shocks, at most once every this many seconds. Null is none. */
+  warn: number | null = null;
 
   constructor(
     private readonly api: ApiClient,
@@ -104,6 +114,7 @@ export class ControlSession {
       stopReason: null,
       stopUnconfirmed: false,
       busy: false,
+      warning: false,
       notice: null,
     };
   }
@@ -134,7 +145,8 @@ export class ControlSession {
 
   /** From the next touch on, these go along. One that is refused or cut stays out until then, and the rest go on. */
   lead(others: readonly ControlSession[]) {
-    for (const other of this.others) if (!others.includes(other)) other.release(LED);
+    for (const other of this.others) if (!others.includes(other)) other.release(LED), (other.leader = null);
+    for (const other of others) other.leader = this;
     this.others = others;
   }
 
@@ -166,7 +178,7 @@ export class ControlSession {
 
   private onFrame(frame: LiveFrame) {
     clearTimeout(this.watchdog);
-    if (this._state.holding) this.watch(STALE_MS);
+    if (this._state.holding && !this.timed?.over) this.watch(STALE_MS);
     if (frame.type === 'access') return this.onAccessChange();
     if (frame.type === 'error') return this.onError(frame.error, frame.detail);
     if (this._state.link !== 'up') {
@@ -177,7 +189,7 @@ export class ControlSession {
   }
 
   private show(frame: StateFrame) {
-    const quiet = frame.requestedLevel === 0 && !frame.stopUnconfirmed;
+    const quiet = frame.requestedLevel === 0 && !frame.warning && !frame.stopUnconfirmed;
     const relinked = frame.simulated !== this._state.simulated;
     this.set({
       acknowledged: frame.acknowledgedLevel,
@@ -185,18 +197,24 @@ export class ControlSession {
       simulated: frame.simulated,
       stopUnconfirmed: frame.stopUnconfirmed,
       busy: frame.busy,
+      warning: frame.warning,
       // What the other person interrupted is old news once they are done.
       ...(this._state.busy && !frame.busy ? { notice: null } : {}),
       ...(this._state.link === 'lost' ? { level: frame.acknowledgedLevel } : {}),
       ...(this._state.stop === 'failed' && quiet ? { stop: 'idle', stopReason: null } : {}),
     });
     if (relinked) this.onAccessChange();
+    // At 0 the device is quiet and the tap goes on. What someone else was doing is not this tap.
+    if (!this.timed?.byWorker || this._state.level === 0 || frame.busy) return;
+    if (frame.mode !== null) this.timed.begun = true;
+    else if (this.timed.begun) this.finish();
   }
 
   private onError(code: string, detail?: string) {
     // Heartbeats already on their way when a hold ends are refused too. Only the first answer matters.
     const late = code === 'release_required' || code === 'heartbeat_lost';
     if (!this._state.holding && late) return;
+    if (code === 'release_required' && this.timed?.begun) return this.finish();
     this.release();
     if (code === 'busy') return this.set({ busy: true });
     // On the live link this only means that the device was linked to another shocker meanwhile.
@@ -269,26 +287,46 @@ export class ControlSession {
   }
 
   /** Begin a hold, at the level on screen unless told otherwise. False when it cannot be held or something already holds it. */
-  press(grip: Grip, from = this.target): boolean {
+  press(grip: Grip, from = this.target, forMs?: number): boolean {
     const { mode } = this._state;
     if (!this.ready() || mode === null) return false;
     this.grip = grip;
     const level = clampLevel(from, this.device.cap);
+    if (forMs !== undefined) {
+      const byWorker = mode === 'shock' && level > 0 && (this.warn !== null || this.device.grant.warn !== undefined);
+      this.timed = { ms: forMs, byWorker, begun: false, over: false };
+      this.playEnd = setTimeout(() => this.finish(), byWorker ? forMs + WARNING_MS : forMs);
+    }
     this.set({ holding: true, level, atCap: this.walled(level), notice: null });
     this.buzz(11);
     this.sendHold();
     this.watch(STALE_MS);
-    for (const other of this.others) if (other.state.mode === mode || other.selectMode(mode)) other.press(LED, level);
+    for (const other of this.others) {
+      other.warn = this.warn;
+      if (other.state.mode === mode || other.selectMode(mode)) other.press(LED, level, forMs);
+    }
     return true;
   }
 
   /** A hold whose level follows `levelAt`, by the time since it began. With `forMs` it lets go by itself. */
   play(grip: Grip, levelAt: (ms: number) => number, forMs?: number): boolean {
-    if (!this.press(grip, levelAt(0))) return false;
+    if (!this.press(grip, levelAt(0), forMs)) return false;
     const from = Date.now();
     this.beat = setInterval(() => this.follow(levelAt(Date.now() - from)), BEAT_MS);
-    if (forMs !== undefined) this.playEnd = setTimeout(() => this.release(), forMs);
     return true;
+  }
+
+  /** The time of this hold is over. It lets go once the ones that go along are done too: each may have a vibration first. */
+  private finish() {
+    if (!this.timed || this.timed.over) return;
+    this.timed.over = true;
+    clearTimeout(this.playEnd);
+    clearTimeout(this.nextHold);
+    (this.leader ?? this).settle();
+    if (this.grip !== null && this.link?.send({ type: 'release' })) this.watch(RELEASED_MS);
+  }
+  private settle() {
+    if (this.timed?.over && this.others.every((other) => !other.heldBy(LED) || other.timed?.over)) this.release();
   }
 
   /** The finger moved. The level goes out now, or as soon as the message rate allows. */
@@ -333,12 +371,14 @@ export class ControlSession {
 
   private endHold() {
     this.grip = null;
+    this.timed = null;
     clearTimeout(this.nextHold);
     clearInterval(this.beat);
     clearTimeout(this.playEnd);
     this.buzz(0);
     this.set({ holding: false, atCap: false });
     for (const other of this.others) other.release(LED);
+    this.leader?.settle();
   }
 
   private walled(level: number) {
@@ -346,9 +386,15 @@ export class ControlSession {
   }
   private sendHold() {
     const { level, mode } = this._state;
-    if (this.grip === null || mode === null) return;
+    if (this.grip === null || mode === null || this.timed?.over) return;
     this.lastHoldAt = Date.now();
-    this.link?.send({ type: 'hold', level, mode });
+    this.link?.send({
+      type: 'hold',
+      level,
+      mode,
+      ...(mode === 'shock' && this.warn !== null && { warn: this.warn }),
+      ...(this.timed?.byWorker && { forMs: this.timed.ms }),
+    });
     this.scheduleHold(HEARTBEAT_MS);
   }
   private scheduleHold(ms: number) {

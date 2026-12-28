@@ -3,6 +3,8 @@ import { z } from 'zod';
 const id = z.string().min(1).max(256);
 const name = z.string().trim().min(1).max(128);
 const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+/** The longest time between two warnings, in seconds. */
+export const MAX_WARN = 86_400;
 const windowSchema = z
   .strictObject({
     day: z.int().min(0).max(6),
@@ -11,6 +13,11 @@ const windowSchema = z
   })
   .refine((w) => w.start !== w.end, 'Window endpoints must differ');
 
+/**
+ * A short vibration goes before a shock, at most once every this many seconds. 0 is before every shock. Where it can be
+ * left out, there is none.
+ */
+export const WarnSchema = z.int().min(0).max(MAX_WARN);
 export const GrantSchema = z.strictObject({
   view: z.boolean(),
   vibrate: z.boolean(),
@@ -26,6 +33,8 @@ export const GrantSchema = z.strictObject({
   expiresAt: z.iso.datetime({ offset: true }).optional(),
   /** The owner can hold all of this back for a while without changing it. */
   paused: z.boolean().optional(),
+  /** The owner wants a vibration before the shocks of this person. */
+  warn: WarnSchema.optional(),
 });
 export const CommandSchema = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('stop') }),
@@ -33,6 +42,8 @@ export const CommandSchema = z.discriminatedUnion('mode', [
     mode: z.enum(['vibrate', 'sound', 'shock']),
     intensity: z.int().min(0).max(100),
     durationMs: z.int().positive(),
+    /** A vibration before a shock, for whoever sends it to choose. It never makes one that the owner wants rarer. */
+    warn: WarnSchema.optional(),
   }),
 ]);
 export const DeviceSchema = z.strictObject({
@@ -73,7 +84,7 @@ export type Member = z.infer<typeof MemberSchema>;
 export type Invitation = z.infer<typeof InvitationSchema>;
 
 export type DriverKind = Device['kind'];
-export type DriverCommand = Exclude<Command, { mode: 'stop' }>;
+export type DriverCommand = Omit<Exclude<Command, { mode: 'stop' }>, 'warn'>;
 export type DriverMode = DriverCommand['mode'];
 export type DriverResult = { ok: true } | { ok: false; error: string };
 /** `null` when the provider has no way to say. */
@@ -122,6 +133,12 @@ export interface DriverDependencies {
 /** How long someone may keep an output going, in milliseconds. */
 export const longestMs = ({ maxDuration }: Pick<Grant, 'maxDuration'>) => (maxDuration === null ? Infinity : Math.floor(maxDuration * 1000));
 
+/** The one that warns most often, or undefined when nobody wants a warning. */
+export function strictestWarn(...all: (number | null | undefined)[]): number | undefined {
+  const wanted = all.filter((every) => every != null);
+  return wanted.length ? Math.min(...wanted) : undefined;
+}
+
 function inSchedule(schedule: NonNullable<Grant['schedule']>, now: number): boolean {
   const utc = new Date(now);
   const day = utc.getUTCDay();
@@ -155,6 +172,7 @@ export function meet(a: Grant, b: Grant): Grant {
   const both = (key: 'view' | 'vibrate' | 'sound' | 'shock' | 'games' | 'webhooks') => a[key] && b[key];
   const longest = Math.min(a.maxDuration ?? Infinity, b.maxDuration ?? Infinity);
   const schedule = a.schedule && b.schedule ? commonWindows(a.schedule, b.schedule) : (a.schedule ?? b.schedule);
+  const warn = strictestWarn(a.warn, b.warn);
   const expiresAt = [a.expiresAt, b.expiresAt].filter((at) => at !== undefined).sort((x, y) => Date.parse(x) - Date.parse(y))[0];
   return {
     view: both('view'),
@@ -169,6 +187,7 @@ export function meet(a: Grant, b: Grant): Grant {
     ...(schedule && { schedule }),
     ...(expiresAt && { expiresAt }),
     ...((a.paused || b.paused) && { paused: true }),
+    ...(warn !== undefined && { warn }),
   };
 }
 
@@ -205,6 +224,22 @@ export function checkCommand(
       durationMs: Math.min(command.durationMs, longestMs(grant)),
     },
   };
+}
+
+/** The vibration before a shock: how strong, how long, and how long after it the shock goes. */
+export const WARNING = { intensity: 50, durationMs: 500, leadMs: 1000 } as const;
+/** Shocks of one output closer together than this, such as those of a rhythm, are one, with one warning at most. */
+export const ONE_SHOCK_MS = 3000;
+/**
+ * How strong the vibration before this shock is, or null when none is due. `asked` is what the sender chose, and stays
+ * under their limit. What the owner wants does not, so that it is always felt. `sinceMs` is since the last shock of the
+ * same person that had one.
+ */
+export function warningLevel({ grant, owner }: Pick<Standing, 'grant' | 'owner'>, asked: number | undefined, sinceMs: number): number | null {
+  const due = (every: number | undefined) => every !== undefined && sinceMs >= every * 1000;
+  if (!owner && due(grant.warn)) return WARNING.intensity;
+  if (!due(asked)) return null;
+  return owner ? WARNING.intensity : Math.min(WARNING.intensity, grant.maxIntensity);
 }
 
 export const HEARTBEAT_MS = 1500;

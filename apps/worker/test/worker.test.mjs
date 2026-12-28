@@ -225,7 +225,7 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
     },
     spaces: [{ id: spaceId, name: 'Local', ownerId: 'owner' }],
   });
-  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, told: false, takes: null, worn: true, paused: false, pausedUntil: null, lastUse: null };
+  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, told: false, takes: null, worn: true, warn: null, paused: false, pausedUntil: null, lastUse: null };
   expect(await json('/devices', jwt)).toEqual([{ ...entry, owner: false, grant: policy }]);
   expect((await json('/devices')).find((d) => d.id === f.id)).toMatchObject({ ...entry, owner: true });
   expect(await json(f.device + '/members')).toEqual([

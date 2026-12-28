@@ -9,6 +9,7 @@ import { Icon } from '../ui/icons';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
 import { language, t } from '../ui/language';
 import { onTheme } from '../ui/theme';
+import { OwnWarn } from '../ui/warn';
 
 /** What the Android app asks for: a key for this widget, and a word that proves the answer is to its question. */
 export type WidgetRequest = { widget: string; state: string; nightly: boolean };
@@ -42,6 +43,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   const [mode, setMode] = useState<Mode | null>(null);
   const [level, setLevel] = useState(20);
   const [ms, setMs] = useState(1000);
+  const [warn, setWarn] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [back, setBack] = useState('');
@@ -96,6 +98,8 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
     );
   if (address) return <Shortcut address={address} />;
   const modes = device ? modesOf(device) : [];
+  /** A widget can change to a shock later. */
+  const shocks = request ? modes.includes('shock') : mode === 'shock';
   return (
     <main id="main" class={'widget' + (mode === 'shock' ? ' electro' : '')}>
       <h1>
@@ -126,6 +130,9 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
               </button>
             ))}
           </div>
+          {shocks && (
+            <OwnWarn class="own" value={warn} asked={device.grant.warn} owner={device.ownerName} only={mode !== 'shock' && t('Solo con Electro', 'Only with Shock')} onChange={setWarn} />
+          )}
           <div class="field">
             <Gauge level={level} mode={mode} />
             <Dial side="left" name={t('Nivel', 'Level')} knobs={[{ label: t('Intensidad', 'Intensity'), stops: steps(1, device.cap), value: level, text: percent(level), onInput: setLevel }]} />
@@ -144,7 +151,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
         </button>
       )}
       {device && mode && (
-        <button class="action big" disabled={busy} onClick={() => create({ mode, intensity: level, durationMs: ms })}>
+        <button class="action big" disabled={busy} onClick={() => create({ mode, intensity: level, durationMs: ms, ...(shocks && warn !== null && { warn }) })}>
           {request ? t('Guardar widget', 'Save widget') : t('Crear botón', 'Create button')}
         </button>
       )}

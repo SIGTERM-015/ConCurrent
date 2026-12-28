@@ -64,6 +64,12 @@ describe('MCP endpoint', () => {
           maximum: 60000,
           description: 'Requested duration in milliseconds. The grant cap may lower it.',
         },
+        warn: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 86400,
+          description: 'A short vibration one second before a shock, at most once every this many seconds. 0 is before every shock. The owner may already require it.',
+        },
       },
       required: ['deviceId', 'mode', 'intensity', 'durationMs'],
       additionalProperties: false,

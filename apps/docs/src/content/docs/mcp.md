@@ -22,8 +22,8 @@ The server speaks protocol revision `2026-07-28`, where every request carries it
 | Tool | What it does | Who may call it |
 | --- | --- | --- |
 | `list_devices` | Lists the devices the caller can see. | Anyone signed in |
-| `get_device_state` | Reads the current state frame: `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt`, `stopUnconfirmed` and `busy`. | Anyone with `view` |
-| `send_command` | Sends `mode` (`vibrate`, `sound` or `shock`), `intensity` (0 to 100) and `durationMs`. | Within the caller's grant |
+| `get_device_state` | Reads the current state frame: `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt`, `stopUnconfirmed`, `busy` and `warning`. | Anyone with `view` |
+| `send_command` | Sends `mode` (`vibrate`, `sound` or `shock`), `intensity` (0 to 100) and `durationMs`, with an optional `warn` to vibrate before a shock. | Within the caller's grant |
 | `stop` | Stops output for everyone on the device at once. | Anyone with `view`, even during a cooldown |
 | `list_members` | Lists the members of a space. | The space owner. Not offered to an integration |
 | `set_grant` | Creates or replaces one member's grant on one device. | The device owner. Not offered to an integration |

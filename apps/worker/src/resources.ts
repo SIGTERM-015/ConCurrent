@@ -235,7 +235,7 @@ async function deviceView(c: Context<AppEnv>, { device, grant, owner, told, take
   const [ownerName, [lastUse = null]] = await Promise.all([ownerNameOf(c.env.DB, device.spaceId), owner ? usesOf(c.env.DB, device.id, Number.MAX_SAFE_INTEGER, 1) : []]);
   const { id, name, spaceId, kind } = device;
   const paused = isPaused(device);
-  const view = { id, name, spaceId, kind, grant, owner, ownerName, told, takes, lastUse, worn: device.worn === 1, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
+  const view = { id, name, spaceId, kind, grant, owner, ownerName, told, takes, lastUse, worn: device.worn === 1, warn: device.warn, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
   try {
     const driver = await connectedDriver(c.env, id);
     return { ...view, linked: driver !== null, online: driver ? (await driver.status()).online : null };
@@ -286,16 +286,17 @@ resources.patch('/devices/:deviceId', async (c) => {
   const actor = c.get('actor');
   const key = actor.kind === 'device_key' ? actor : null;
   if (key && !allowedForNotice(change)) throw new HTTPException(403, { message: 'forbidden' });
-  const { name = null, worn, paused, pausedUntil } = change;
+  const { name = null, worn, paused, pausedUntil, warn } = change;
   const flag = (value: boolean | undefined) => (value === undefined ? null : Number(value));
   // One statement, so two changes at once both count. Taking it off also ends a pause that had an end.
   const device = await c.env.DB.prepare(
     `UPDATE devices SET name=COALESCE(?1,name), worn=COALESCE(?2,worn),
       paused=CASE WHEN ?3 IS NOT NULL THEN ?3 WHEN ?2=0 AND pausedUntil IS NOT NULL THEN 0 ELSE paused END,
-      pausedUntil=CASE WHEN ?3 IS NOT NULL THEN ?4 WHEN ?2=0 THEN NULL ELSE pausedUntil END
+      pausedUntil=CASE WHEN ?3 IS NOT NULL THEN ?4 WHEN ?2=0 THEN NULL ELSE pausedUntil END,
+      warn=CASE WHEN ?6 THEN ?7 ELSE warn END
     WHERE id=?5 RETURNING *`,
   )
-    .bind(name, flag(worn), pausedUntil ? 1 : flag(paused), pausedUntil ? Date.parse(pausedUntil) : null, id)
+    .bind(name, flag(worn), pausedUntil ? 1 : flag(paused), pausedUntil ? Date.parse(pausedUntil) : null, id, Number(warn !== undefined), warn ?? null)
     .first<DeviceRow>();
   if (!device) throw new HTTPException(404, { message: 'device_not_found' });
   await sessionOf(c.env, id).refresh(id);

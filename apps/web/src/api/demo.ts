@@ -4,6 +4,8 @@ import {
   checkCommand,
   effectiveLevel,
   HEARTBEAT_MS,
+  WARNING,
+  warningLevel,
   type Command,
   type ConnectionInput,
   type ConnectionView,
@@ -53,6 +55,7 @@ const quiet = (): StateFrame => ({
   lastAckAt: null,
   stopUnconfirmed: false,
   busy: false,
+  warning: false,
 });
 const id = () => crypto.randomUUID();
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -81,6 +84,7 @@ export class DemoClient implements ApiClient {
       ownerName: 'Inés',
       linked: false,
       worn: true,
+      warn: null,
       told: false,
       takes: null,
       paused: false,
@@ -98,6 +102,7 @@ export class DemoClient implements ApiClient {
       ownerName: t('Tú', 'You'),
       linked: false,
       worn: true,
+      warn: null,
       told: false,
       takes: null,
       paused: false,
@@ -148,7 +153,7 @@ export class DemoClient implements ApiClient {
     return toDevice(this.view(deviceId));
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
-    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null, grant: OWNER_GRANT };
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, warn: null, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null, grant: OWNER_GRANT };
     this.views.push(view);
     this.people.set(view.id, [{ userId: ME, name: t('Tú', 'You'), kind: 'owner', told: false, takes: null, reachable: false, grant: OWNER_GRANT }]);
     return toDevice(view);
@@ -156,7 +161,7 @@ export class DemoClient implements ApiClient {
   async updateDevice(deviceId: string, change: DeviceChange) {
     const view = this.view(deviceId);
     if ('pausedUntil' in change) Object.assign(view, { paused: true, ...change });
-    else if ('paused' in change || (!change.worn && view.pausedUntil)) Object.assign(view, { paused: false, pausedUntil: null }, change);
+    else if ('paused' in change || ('worn' in change && !change.worn && view.pausedUntil)) Object.assign(view, { paused: false, pausedUntil: null }, change);
     else Object.assign(view, change);
     if (!view.worn) this.output(deviceId).end();
     return this.device(deviceId);
@@ -291,6 +296,7 @@ class DemoOutput {
   private frame = quiet();
   private timer: ReturnType<typeof setTimeout> | undefined;
   private watchers = new Set<LiveHandlers>();
+  private warnedAt = -Infinity;
   /** Only the person in front of the demo sends anything. */
   constructor(readonly uses: UseView[] = []) {}
 
@@ -302,13 +308,13 @@ class DemoOutput {
   run(mode: UseView['mode'], level: number, ms: number) {
     clearTimeout(this.timer);
     const [last] = this.uses;
-    if (level > 0 && this.frame.mode === mode && last) last.intensity = Math.max(last.intensity, level);
+    if (level > 0 && this.frame.mode === mode && last?.durationMs === null) last.intensity = Math.max(last.intensity, level);
     else if (level > 0) {
       this.close();
       this.uses.unshift({ id: (last?.id ?? 0) + 1, at: ago(0), who: 'owner', name: null, app: null, mode, intensity: level, durationMs: null });
     }
     this.timer = setTimeout(() => this.end(), ms);
-    return this.publish({ mode, requestedLevel: level, acknowledgedLevel: level });
+    return this.publish({ mode, requestedLevel: level, acknowledgedLevel: level, warning: false });
   }
   private close() {
     const [last] = this.uses;
@@ -317,22 +323,45 @@ class DemoOutput {
   end() {
     clearTimeout(this.timer);
     this.close();
-    return this.publish({ mode: null, requestedLevel: 0, acknowledgedLevel: 0 });
+    return this.publish({ mode: null, requestedLevel: 0, acknowledgedLevel: 0, warning: false });
   }
   join(view: DeviceView, handlers: LiveHandlers): LiveLink {
     this.watchers.add(handlers);
     const later = (fn: () => void) => setTimeout(() => this.watchers.has(handlers) && fn(), 30);
     later(() => handlers.onFrame(this.frame));
+    /** What is held: when it began, after its warning, when it is over by itself, and the newest level. */
+    let held: { from: number; to: number; play: () => void } | null = null;
+    const begin = (mode: UseView['mode'], level: number, { warn, forMs = Infinity }: { warn?: number; forMs?: number }) => {
+      const now = Date.now();
+      const warned = mode === 'shock' && level > 0 && warningLevel(view, warn, now - this.warnedAt) !== null;
+      const from = warned ? now + WARNING.leadMs : now;
+      const mine = (held = { from, to: from + forMs, play: () => {} });
+      if (!warned) return mine;
+      this.warnedAt = from;
+      later(() => this.publish({ mode, requestedLevel: 0, acknowledgedLevel: 0, warning: true }));
+      setTimeout(() => held === mine && mine.play(), WARNING.leadMs);
+      return mine;
+    };
     return {
       send: (message: LiveMessage) => {
         if (!this.watchers.has(handlers)) return false;
-        if (message.type === 'release') later(() => this.end());
+        if (message.type === 'release') {
+          held = null;
+          later(() => this.end());
+        }
         if (message.type === 'hold') {
           const { mode, level } = message;
           const check = checkCommand(view, { mode, intensity: level, durationMs: HEARTBEAT_MS }, Date.now(), null);
           const sent = check.allowed && check.clamped.mode !== 'stop' ? check.clamped.intensity : 0;
           const at = Date.now();
-          later(() => this.run(mode, effectiveLevel({ requestedLevel: sent, lastHeartbeatAt: at }, Date.now()), HEARTBEAT_MS));
+          const now = held ?? begin(mode, sent, message);
+          now.play = () => {
+            const left = now.to - Date.now();
+            if (left <= 0) this.end();
+            else this.run(mode, effectiveLevel({ requestedLevel: sent, lastHeartbeatAt: at }, Date.now()), Math.min(HEARTBEAT_MS, left));
+          };
+          // During a warning every message is still answered.
+          later(() => (Date.now() < now.from ? this.publish({}) : held === now && now.play()));
         }
         return true;
       },

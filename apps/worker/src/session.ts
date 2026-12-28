@@ -4,6 +4,10 @@ import {
   HEARTBEAT_MS,
   LiveMessageSchema,
   longestMs,
+  MAX_WARN,
+  ONE_SHOCK_MS,
+  WARNING,
+  warningLevel,
   type Command,
   type DeviceDriver,
   type DriverCommand,
@@ -42,6 +46,8 @@ type Output = {
   mode: DriverCommand['mode'];
   /** The level asked for. At 0 the output rests: the device is quiet, and heartbeats and limits go on. */
   intensity: number;
+  /** The vibration before a shock that whoever sends it chose. */
+  warn: number | undefined;
   startedAt: number;
   /** The clock starts with the first pulse, not while waiting for a stop or the database. */
   askedAt: number;
@@ -57,6 +63,12 @@ type Output = {
   playing: Pick<DriverCommand, 'mode' | 'intensity'> | null;
   /** When the last pulse left. */
   sentAt: number;
+  /** Between the warning of a shock and the shock. */
+  warning: boolean;
+  /** The warning that arrived, until something else goes. */
+  warned: { at: number; intensity: number; spaceId: string } | null;
+  /** Until then a shock belongs to the one before, or to its warning, and needs no other. */
+  clearUntil: number;
   /** What the history says of it now. Null until something reached the device. */
   use: Use | null;
   /** The driver that sent the last pulse. Lost in a restart. */
@@ -65,8 +77,8 @@ type Output = {
   logged?: Promise<void>;
 };
 /** A start waiting for its permission check. Removing it from `starting` cancels it. */
-type Start = { client: Client; mode: DriverCommand['mode']; intensity: number; durationMs: number };
-type Saved = { output: Output | null; shown: Omit<StateFrame, 'type' | 'simulated' | 'busy'>; lastCommandAt: number | null; simulated: boolean };
+type Start = { client: Client; mode: DriverCommand['mode']; intensity: number; durationMs: number; warn?: number };
+type Saved = { output: Output | null; shown: Omit<StateFrame, 'type' | 'simulated' | 'busy' | 'warning'>; lastCommandAt: number | null; simulated: boolean };
 type Failure = { error: string; detail?: string };
 export type Reply = { ok: true; state: StateFrame } | ({ ok: false } & Failure);
 
@@ -89,6 +101,8 @@ const who = ({ actor }: Client) =>
     : actor.kind === 'guest'
       ? `guest:${actor.id}:${actor.visitor}`
       : actor.kind + ':' + actor.id;
+/** Whose warnings count together. A public link is one, whoever opens it, so there are never more than the owner made. */
+const warnedAs = (client: Client) => (client.actor.kind === 'guest' ? 'guest:' + client.actor.id : who(client));
 const auditActor = (client: Client) =>
   client.actor.kind === 'device_key'
     ? 'device_key:' + client.actor.id + ':' + client.actor.userId
@@ -114,6 +128,8 @@ export class DeviceSession extends DurableObject<Env> {
     stopUnconfirmed: false,
   };
   private lastCommandAt: number | null = null;
+  /** When each person last sent a shock that had a warning. */
+  private warned = new Map<string, number>();
   private simulated = true;
   /** What was running before a restart. It is ended, not taken up again. */
   private interrupted: Output | null = null;
@@ -142,13 +158,15 @@ export class DeviceSession extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
-      const [saved, pause, awake] = await Promise.all([
+      const [saved, pause, awake, warned] = await Promise.all([
         ctx.storage.get<Saved>('state'),
         ctx.storage.get<typeof this.pause>('pause'),
         ctx.storage.get<typeof this.awake>('awake'),
+        ctx.storage.get<typeof this.warned>('warned'),
       ]);
       this.pause = pause ?? null;
       this.awake = awake ?? null;
+      if (warned) this.warned = warned;
       if (saved) ({ output: this.output, shown: this.shown, lastCommandAt: this.lastCommandAt, simulated: this.simulated } = saved);
       if (!this.output) return;
       this.interrupted = this.output;
@@ -316,6 +334,7 @@ export class DeviceSession extends DurableObject<Env> {
       client,
       mode,
       intensity,
+      warn: start.warn,
       // Starting again from another tab does not restart the time a member has left.
       startedAt: mine ? active.startedAt : now,
       askedAt: now,
@@ -326,6 +345,9 @@ export class DeviceSession extends DurableObject<Env> {
       sent: false,
       playing: null,
       sentAt: 0,
+      warning: false,
+      warned: null,
+      clearUntil: 0,
       use: null,
     };
     this.output = out;
@@ -422,28 +444,41 @@ export class DeviceSession extends DurableObject<Env> {
       out.endsAt = Math.min(out.endsAt + now - out.askedAt, NEVER);
       if (out.startedAt === out.askedAt) out.startedAt = now;
     }
+    const shock = mode === 'shock' && intensity > 0;
+    const { warning, warned } = out;
+    out.warning = false;
+    if (warning && warned) {
+      // The time that was asked for begins after the warning.
+      const waited = now - warned.at;
+      out.endsAt = Math.min(out.endsAt + waited, NEVER);
+      out.startedAt += waited;
+    }
+    if (warned && intensity > 0) {
+      out.warned = null;
+      if (shock && now < out.clearUntil) this.remember(client, now);
+    }
     const left = this.endOf(out, permission) - now;
     if (left < driver.timing.minMs)
       return this.finish(out, out.sent ? null : { error: 'duration_too_short', detail: `${driver.timing.minMs} ms` });
     out.driver = driver;
     if (intensity === 0) {
       this.plan(out, now + Math.min(driver.timing.renewMs, left));
+      if (warning) this.shown = { ...this.shown, mode: null };
       await this.keep();
+      if (warning) await this.broadcast(client.device);
       return null;
     }
-    out.sent = true;
+    if (shock) {
+      const level = now < out.clearUntil ? null : warningLevel(permission, out.warn, now - (this.warned.get(warnedAs(client)) ?? -Infinity));
+      if (level !== null) return this.warn(out, driver, permission.spaceId, level, command.intensity);
+      out.clearUntil = now + ONE_SHOCK_MS;
+    }
     out.playing = { mode, intensity };
     out.sentAt = now;
-    this.spend(driver);
     this.shown = { ...this.shown, mode, requestedLevel: command.intensity, stopUnconfirmed: false };
-    const sending = driver
-      .send({ ...command, durationMs: Math.min(driver.timing.pulseMs, left) })
-      .catch((): DriverResult => ({ ok: false, error: 'The provider did not answer' }));
-    this.sending = sending;
-    const sent = await sending;
-    if (this.sending === sending) this.sending = null;
-    // Also when the output ended meanwhile: it was felt.
-    if (sent.ok) this.note(out, permission.spaceId, command, left);
+    if (warning) this.answer(out);
+    const { spaceId } = permission;
+    const sent = await this.transmit(out, driver, { ...command, durationMs: Math.min(driver.timing.pulseMs, left) }, () => this.note(out, spaceId, command, left));
     if (this.output !== out) return null;
     if (!sent.ok && out.playing) return this.finish(out, { error: 'send_failed', detail: sent.error });
     this.plan(out, now + Math.min(driver.timing.renewMs, left));
@@ -457,6 +492,62 @@ export class DeviceSession extends DurableObject<Env> {
     }
     await this.broadcast(client.device);
     return null;
+  }
+
+  /** `felt` runs when it arrived, also when the output ended meanwhile, and before anyone who waits for `sending` goes on. */
+  private async transmit(out: Output, driver: DeviceDriver, command: DriverCommand, felt: () => void): Promise<DriverResult> {
+    out.sent = true;
+    this.spend(driver);
+    const sending = driver
+      .send(command)
+      .catch((): DriverResult => ({ ok: false, error: 'The provider did not answer' }))
+      .then((result) => {
+        if (result.ok) felt();
+        return result;
+      });
+    this.sending = sending;
+    const sent = await sending;
+    if (this.sending === sending) this.sending = null;
+    return sent;
+  }
+
+  /**
+   * Sends the vibration that goes before a shock and, after a moment, the shock. Whoever lets go or stops meanwhile
+   * sends none, and without a warning that arrived there is none either.
+   */
+  private async warn(out: Output, driver: DeviceDriver, spaceId: string, level: number, shock: number): Promise<Failure | null> {
+    const at = Date.now();
+    const vibrate = (intensity: number) =>
+      this.transmit(out, driver, { mode: 'vibrate', intensity, durationMs: WARNING.durationMs }, () => (out.warned = { at, intensity, spaceId }));
+    // It is short and ends by itself, so a rest has nothing to stop.
+    out.playing = null;
+    out.sentAt = at;
+    out.warning = true;
+    this.shown = { ...this.shown, mode: 'shock', requestedLevel: 0, acknowledgedLevel: 0, stopUnconfirmed: false };
+    this.answer(out);
+    let sent = await vibrate(level);
+    // The provider may have a lower limit of its own. The shock has to fit in it too.
+    if (!sent.ok && level > shock && this.output === out) sent = await vibrate(shock);
+    if (this.output !== out) return { error: 'cancelled' };
+    if (!sent.ok) return this.finish(out, { error: 'send_failed', detail: sent.error });
+    out.clearUntil = Date.now() + WARNING.leadMs + ONE_SHOCK_MS;
+    this.ctx.waitUntil(Promise.all([this.keep(), this.broadcast(out.client.device)]));
+    await wait(WARNING.leadMs);
+    return this.output === out ? this.pulse(out) : { error: 'cancelled' };
+  }
+
+  /** This person had a warning before the shock that goes now. */
+  private remember(client: Client, now: number) {
+    for (const [person, at] of this.warned) if (now - at >= MAX_WARN * 1000) this.warned.delete(person);
+    this.warned.set(warnedAs(client), now);
+    // Forgetting it in a restart only means one warning more.
+    void this.ctx.storage.put('warned', this.warned).catch((error) => console.error('warned', error));
+  }
+
+  /** Tells whoever sends `out` how it goes, without waiting for the provider: they count the time of a tap from here. */
+  private answer({ client }: Output) {
+    const socket = this.socketOf(client.socket);
+    if (socket) this.push(socket, this.frame(client));
   }
 
   private endOf(out: Output, permission: Access) {
@@ -595,7 +686,7 @@ export class DeviceSession extends DurableObject<Env> {
       this.mark(ws, { pressing: false, mustLift: false });
       return this.lift(ws);
     }
-    const { level, mode } = message.data;
+    const { level, mode, warn, forMs = NEVER } = message.data;
     const client = this.attachment(ws);
     if (level === 0 && this.output?.client.socket !== client.socket) return this.lift(ws);
     if (!client.pressing) this.mark(ws, { pressing: true });
@@ -610,6 +701,7 @@ export class DeviceSession extends DurableObject<Env> {
       }
       out.intensity = level;
       out.mode = mode;
+      out.warn = warn;
       // A pulse that is being checked or sent plans the next one itself.
       if (out.nextAt !== Infinity) this.plan(out, out.nextAt);
       return this.push(ws, this.frame(client));
@@ -619,11 +711,12 @@ export class DeviceSession extends DurableObject<Env> {
     if (waiting) {
       waiting.intensity = level;
       waiting.mode = mode;
+      waiting.warn = warn;
       return this.push(ws, this.frame(client));
     }
     if (client.actor.expires <= Date.now()) return this.close(ws, TOKEN_EXPIRED, 'Token expired');
     const person: Client = { device: client.device, actor: client.actor, socket: client.socket };
-    const failure = await this.start({ client: person, mode, intensity: level, durationMs: NEVER });
+    const failure = await this.start({ client: person, mode, intensity: level, durationMs: forMs, warn });
     // A refused hold must not begin by itself later, when the reason goes away under a finger still down.
     if (!failure || failure.error === 'cancelled') return;
     if (failure.error === 'device_not_found') return this.close(ws, ACCESS_ENDED, 'Access ended');
@@ -695,7 +788,7 @@ export class DeviceSession extends DurableObject<Env> {
   /** The state as `client` sees it. */
   private frame(client: Client): StateFrame {
     const busy = this.output !== null && who(this.output.client) !== who(client);
-    return { type: 'state', simulated: this.simulated, ...this.shown, busy };
+    return { type: 'state', simulated: this.simulated, ...this.shown, busy, warning: this.output?.warning ?? false };
   }
   private push(ws: WebSocket, frame: LiveFrame) {
     try {
@@ -782,9 +875,11 @@ export class DeviceSession extends DurableObject<Env> {
     // The answer to a pulse still on its way may begin the use, or raise it.
     await sending;
     await out.logged;
-    if (!out.use) return;
-    await this.endUse(out.use, ended);
-    if (out.use.peak > out.use.from) this.tellPhones(out.client.device);
+    const { use, warned } = out;
+    if (use) await this.endUse(use, warned?.at ?? ended);
+    // They let go before the shock, and what was felt last is the warning.
+    if (warned) await this.log(out.client, warned.spaceId, { mode: 'vibrate', intensity: warned.intensity, durationMs: WARNING.durationMs }, this.simulated ? 'simulated' : 'sent');
+    if (warned || (use && use.peak > use.from)) this.tellPhones(out.client.device);
   }
 
   /** Writes how high it went and how long it took. */

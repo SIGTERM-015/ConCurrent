@@ -23,7 +23,7 @@ const view: DeviceView = {
   owner: false,
   ownerName: 'Inés',
   linked: true,
-  worn: true, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null,
+  worn: true, warn: null, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null,
 };
 const state = {
   type: 'state' as const,
@@ -34,6 +34,7 @@ const state = {
   lastAckAt: 5,
   stopUnconfirmed: false,
   busy: false,
+  warning: false,
 };
 
 /** Answers in order and records what was asked. */

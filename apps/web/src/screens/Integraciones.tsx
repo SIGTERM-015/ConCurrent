@@ -93,7 +93,7 @@ function IntegrationSheet({ api, device, integration, onClose, onSaved }: SheetP
       <p class="says">{summary({ grant })}.</p>
       {device.owner &&
         (modes.length ? (
-          <GrantFields grant={grant} onChange={setGrant} asked={modes}>
+          <GrantFields grant={grant} onChange={setGrant} asked={modes} everyone={device.warn}>
             <Expiry grant={grant} onChange={setGrant} />
           </GrantFields>
         ) : (

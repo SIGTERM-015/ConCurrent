@@ -27,6 +27,14 @@ When creating a link, or when tapping any person or link later, you set their **
 
 Tap **Save** to apply changes. Reducing a permission stops any output that person is running right away.
 
+## Vibrate before a shock
+
+A short vibration can go one second before a shock, so that it does not come as a surprise. If the other person lets go in that second, there is no shock.
+
+- **Required for everyone.** Tap **Vibrate before a shock** on **Access** and pick **Before every shock**, or **Before the first shock in any 10 min** or another time, which is counted for each person. It applies to people, links, keys, webhooks and integrations, and never to you.
+- **Required for one person or link.** Open them and set **Vibrate before**, which appears under **Shock** once they may use it. It can be more often than for everyone, not less.
+- **Up to each person.** With **Optional**, each person decides on **Control** whether to use it.
+
 ## Pause one person or everyone
 
 - **Switch off one person, link or key.** Toggle the switch next to their name on **Access**. Nothing they send goes through while it is off, and their saved limits stay untouched.

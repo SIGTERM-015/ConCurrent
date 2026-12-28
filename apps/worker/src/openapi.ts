@@ -184,7 +184,7 @@ function document() {
   route('get', spaces + '/devices', 'List visible devices', 200, z.array(device), undefined, true);
   route('post', spaces + '/devices', 'Register device', 201, view, DeviceInput);
   route('get', devices, 'Read device', 200, view, undefined, true, true);
-  route('patch', devices, 'Change a device: its name, whether it is worn, and its pause', 200, view, DeviceUpdate, false, true);
+  route('patch', devices, 'Change a device: its name, whether it is worn, its pause, and the vibration before the shocks of the others', 200, view, DeviceUpdate, false, true);
   route('delete', devices, 'Delete device', 204);
   route('get', devices + '/history', 'Read what reached a device in the last 30 days, newest first. Owner only', 200, HistoryViewSchema);
   route('get', members, 'List members', 200, z.array(member));

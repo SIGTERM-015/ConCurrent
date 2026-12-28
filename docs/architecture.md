@@ -16,6 +16,7 @@ The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBL
 | `games`, `webhooks` | `games` is checked by the web client before it offers the mini-games; `webhooks` is reserved in the grant schema |
 | `expiresAt` | End of access |
 | `paused` | Held back by the owner. Nothing can be sent, and the rest of the grant stays as it was |
+| `warn` | A short vibration goes before a shock, at most once every this many seconds. `0` is before every shock, and without the field there is none |
 
 An **integration** is a program that a person authorised with OAuth. The Worker is the authorization server (`src/oauth.ts`), and Clerk only says who the person is. Clerk can be an OAuth provider too, but its tokens carry scopes, not a grant for each device. `oauth_grants` keeps one grant per device and integration, and `access()` answers with the meeting of that grant and what the person may do at that moment. So whatever ends or limits the person does the same to the integration. The tables hold only hashes of codes, tokens and secrets, and go away with the person or the space. The consent screen is a page of the app that refuses to be framed, and it answers with the session token of the person in a header, so no other site can answer for them.
 
@@ -41,9 +42,19 @@ A `hold` with level 0 during an output is a **rest**. The device is stopped at o
 
 A hold ends on release, after 1500 ms without a heartbeat, on loss of access, or when the total duration cap is reached. Every output, timed commands included, also ends when the device session restarts, for example during a deploy: it is stopped and never taken up again. Durable Object alarms can fire late, so renewal checks elapsed time and shortens or ends output accordingly. On an explicit stop, the session retries provider stop up to three times; if the provider still refuses or cannot be reached, the session reports `stop_failed` (`502`) and keeps `stopUnconfirmed: true` in state frames until a later stop succeeds. An accepted stop is a provider API acknowledgement. The application has no independent sensor for physical output. The PiShock driver is used with real hardware. OpenShock support is experimental and has only been tested against a stand-in of its API.
 
+## The vibration before a shock
+
+A shock can have a vibration before it, so that it does not come as a surprise: 500 ms at 50, and the shock 1000 ms after it began (`WARNING` in `packages/core`). `DeviceSession` sends both, so it is the same from the web app, a widget, the API, MCP or a webhook. It never goes before a vibration or a sound.
+
+Three places can ask for it, and the one that wants it most often wins: the device for everyone but its owner (`devices.warn`), the grant of one person, link, key, webhook or integration (`warn`), and whoever sends it (`warn` in the command, in the `hold` or in the shot of a per-device key). Nobody can make rarer what the owner asked for. `access()` puts the first two together, so `grant.warn` is what holds for that person. The owner's own shocks have one only when they ask for it.
+
+The time since the last one is counted for each person, and for each public link as a whole, from the shock that followed it. It survives a restart. Shocks of one output less than 3 seconds apart, such as those of a rhythm, are one shock. After a longer rest, the next one may need another vibration.
+
+Between the vibration and the shock the state has `warning: true`. A release, a stop, a rest, a pause or lost access in that second means no shock. If the vibration does not reach the device, the shock is not sent either. When the vibration is refused and the shock is weaker than it, it is tried once more at the level of the shock, because the provider may have a lower limit of its own. A vibration that somebody asks for stays under their `maxIntensity`, and one that the owner asks for does not, so that it is always felt. The time asked for, `maxDuration` included, begins with the shock.
+
 ## History
 
-`audit_log` has a row for every command, refused ones and stops included, and keeps it for 30 days. The owner reads the ones that reached the device as its history. A row is written when the first pulse arrives, with who sent it as the owner knew them then (`who`, `name`, `app`), so a name does not change later or go away when the owner removes the person. Someone who deletes their account takes their rows with them. When the output ends, the row gets the highest level and the real duration. A new mode during a hold is a new row, so a shock never hides behind the vibration it began as. A restart between the first pulse and the next save leaves a row without a duration.
+`audit_log` has a row for every command, refused ones and stops included, and keeps it for 30 days. The owner reads the ones that reached the device as its history. A row is written when the first pulse arrives, with who sent it as the owner knew them then (`who`, `name`, `app`), so a name does not change later or go away when the owner removes the person. Someone who deletes their account takes their rows with them. When the output ends, the row gets the highest level and the real duration. A new mode during a hold is a new row, so a shock never hides behind the vibration it began as. The vibration before a shock has no row, unless the shock never came. A restart between the first pulse and the next save leaves a row without a duration.
 
 Each use also wakes the phones that show the owner's notification: at once for the first, and then at most every 10 seconds, because each phone reads the device and that also asks the provider. A hold that went higher than it began wakes them again when it ends.
 

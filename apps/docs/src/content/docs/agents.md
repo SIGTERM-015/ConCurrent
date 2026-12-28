@@ -48,6 +48,7 @@ curl https://<your server>/api/v1/devices/$DEVICE_ID/commands \
 - `intensity` goes from 0 to 100. `durationMs` is in milliseconds. In a grant, `maxDuration` and `cooldown` are in seconds.
 - `GET /api/v1/devices` includes your `grant` for each device. Read it to know what you may do before you try.
 - What goes over the grant is lowered to its limit and still succeeds. Tell the person what was sent, not what you asked for: `requestedLevel` in the answer has it.
+- `warn` in a shock sends a short vibration a second before it: `0` always, or at most once every that many seconds. When your `grant` has `warn`, the owner already asks for it and you do not have to do anything. The answer comes after the shock.
 - Something that changes all the time, such as a game, uses the [live socket](../api/#websocket) instead of many commands.
 
 To stop, call the `stop` tool or `POST /api/v1/devices/{deviceId}/stop`. It works during a cooldown and while someone else is using the device.

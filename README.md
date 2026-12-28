@@ -42,6 +42,7 @@ The demo needs no account and no device.
 
 - **Invite people** with an account, or send a public link that needs none.
 - **Limits for each person.** Modes, intensity, continuous time, wait between uses, weekly schedule and expiry. Or no limits at all.
+- **A vibration before a shock**, every time or only before the first in a while. The owner can require it from everyone, or from one person, or leave it up to each.
 - **A switch for each person**, and a pause for everyone.
 - **Worn or not.** Nothing is sent while you are not wearing it, and you choose who gets a notification when you put it on.
 - **History.** Who used your device in the last 30 days, with what, how strong and for how long.

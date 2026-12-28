@@ -6,7 +6,7 @@ import { clerkIssuer, createVerifier } from './auth';
 import { GUEST_PREFIX, sessionOf, verifyGuest, type AppEnv } from './access';
 import type { Client } from './session';
 import { body, reply } from './http';
-import { allowedForDeviceKey, commandMatchesShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
+import { allowedForDeviceKey, commandOfShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
 import { previewInvitation, resources } from './resources';
 import { llms } from './llms';
 import { openapi } from './openapi';
@@ -95,10 +95,10 @@ export function createApp(fetcher: typeof fetch = fetch) {
     reply(c, await sessionOf(c.env, c.req.param('deviceId')).state(client(c))),
   );
   api.post('/devices/:deviceId/commands', async (c) => {
-    const command = await body(c, CommandSchema);
+    const asked = await body(c, CommandSchema);
     const actor = c.get('actor');
-    if (actor.kind === 'device_key' && !commandMatchesShot(actor.shot, command))
-      return c.json({ error: 'shot_mismatch' }, 403);
+    const command = actor.kind === 'device_key' ? commandOfShot(actor.shot, asked) : asked;
+    if (!command) return c.json({ error: 'shot_mismatch' }, 403);
     return reply(c, await sessionOf(c.env, c.req.param('deviceId')).command(client(c), command));
   });
   api.post('/devices/:deviceId/stop', async (c) =>

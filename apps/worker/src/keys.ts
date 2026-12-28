@@ -4,6 +4,7 @@ import {
   DeviceKeyInputSchema,
   DeviceKeyShotSchema,
   longestMs,
+  strictestWarn,
   type Command,
   type DeviceKeyCreated,
   type DeviceKeyShot,
@@ -83,16 +84,16 @@ export function allowedForDeviceKey(
 }
 
 /** A notification holds the others back, lets them go on, or takes the device off. It never puts it on. */
-export const allowedForNotice = (change: { name?: string; worn?: boolean }) => change.name === undefined && change.worn !== true;
-/** Checks that a command sent with a per-device key fits the key's shot (one of its modes, not above intensity/duration). */
-export function commandMatchesShot(shot: DeviceKeyShot | null, command: Command): boolean {
-  if (!shot || command.mode === 'stop') return false;
-  return (
+export const allowedForNotice = (change: { name?: string; worn?: boolean; warn?: number | null }) => change.name === undefined && change.worn !== true && change.warn === undefined;
+/** What a per-device key sends for a command: the same, with the warning of its shot. Null when it does not fit the shot (one of its modes, not above intensity/duration). */
+export function commandOfShot(shot: DeviceKeyShot | null, command: Command): Command | null {
+  if (!shot || command.mode === 'stop') return null;
+  const fits =
     (command.mode === shot.mode || !!shot.otherModes?.includes(command.mode)) &&
     command.intensity >= 1 &&
     command.intensity <= shot.intensity &&
-    command.durationMs <= shot.durationMs
-  );
+    command.durationMs <= shot.durationMs;
+  return fits ? { ...command, warn: strictestWarn(command.warn, shot.warn) } : null;
 }
 
 export async function verifyDeviceKey(

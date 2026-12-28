@@ -29,7 +29,7 @@ Each channel has its own server, accounts and devices.
 Add a widget from your launcher's widget picker under **ConCurrent**. You can place several widgets for the same device or different devices.
 
 1. Dropping the widget on your home screen opens the setup page inside ConCurrent.
-2. Pick the **Device**, **Mode**, starting **Level** and **Lasts** (duration), then tap **Save widget**.
+2. Pick the **Device**, **Mode**, starting **Level** and **Lasts** (duration), then tap **Save widget**. If you may use **Shock**, you can also have it [vibrate before a shock](../using/control/#vibrate-before-a-shock).
 3. Long-press the widget later to change its setup.
 
 On the home screen:

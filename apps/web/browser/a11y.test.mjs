@@ -41,6 +41,7 @@ for (const [size, options, nightly] of [
     const close = () => page.getByRole('button', { name: 'Cerrar', exact: true }).click();
     const button = (name) => page.getByRole('button', { name, exact: true });
     await visit('Electro', () => button('Electro').click());
+    await visit('Vibrar antes', () => page.getByLabel('Vibrar antes').selectOption('Antes de cada descarga'));
     for (const touch of ['Anillos', 'Toque', 'Azar', 'Ritmo']) await visit(touch, () => button(touch).click());
     await visit('Cuenta', () => button('Tu cuenta').click());
     await close();
