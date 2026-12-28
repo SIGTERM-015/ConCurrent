@@ -9,6 +9,8 @@ androidBrowserHelper = "2.6.2"
 coreSplashscreen = "1.2.0"
 glance = "1.1.1"
 work = "2.10.2"
+webkit = "1.14.0"
+usbSerial = "3.12.0"
 okhttp = "4.12.0"
 coroutines = "1.10.2"
 junit = "4.13.2"
@@ -32,6 +34,8 @@ androidx-glance-appwidget = { group = "androidx.glance", name = "glance-appwidge
 androidx-glance-appwidget-testing = { group = "androidx.glance", name = "glance-appwidget-testing", version.ref = "glance" }
 androidx-glance-testing = { group = "androidx.glance", name = "glance-testing", version.ref = "glance" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
+usb-serial = { group = "com.github.mik3y", name = "usb-serial-for-android", version.ref = "usbSerial" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }

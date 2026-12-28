@@ -220,9 +220,14 @@ export class ControlSession {
     if (code === 'release_required' && this.timed?.begun) return this.finish();
     this.release();
     if (code === 'busy') return this.set({ busy: true });
-    // On the live link this only means that the device was linked to another shocker meanwhile.
-    this.set({ notice: code === 'cancelled' ? t('El aparato se ha vuelto a conectar. Toca otra vez.', 'The device was connected again. Touch again.') : explainCode(code, detail) });
+    // On the live link this only means that the device goes another way now: another shocker, or on or off a cable.
+    this.set({ notice: code === 'cancelled' ? t('La conexión del aparato ha cambiado. Toca otra vez.', 'The connection of the device changed. Touch again.') : explainCode(code, detail) });
     if (['paused', 'not_worn', 'mode_denied', 'expired', 'device_not_found', 'view_required'].includes(code)) this.onAccessChange();
+  }
+
+  /** The device is back, so why the last hold ended is old news. */
+  forget() {
+    if (this._state.notice) this.set({ notice: null });
   }
 
   /** The link is gone: end the hold and try again. Coming back never brings a hold back with it. */

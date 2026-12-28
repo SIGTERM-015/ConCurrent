@@ -60,6 +60,12 @@ export const FEATURES: Feature[] = [
 		page: 'android-widgets',
 	},
 	{
+		name: 'Hub on a USB cable',
+		summary: 'An Android phone drives a PiShock hub over USB with the screen off, passes on what the server sends, and opens the full Control panel without internet.',
+		status: 'built',
+		page: 'android-widgets',
+	},
+	{
 		name: 'Heart-rate rules',
 		summary: 'A Bluetooth heart-rate band drives the print: with each beat, growing with it, or past a limit. Tested with a simulated band only.',
 		status: 'built',

@@ -51,6 +51,11 @@
     <string name="worn_take_off">Quitármelo</string>
     <string name="worn_failed">No ha llegado. Vuelve a tocar.</string>
 
+    <string name="cable_connected">Conectado</string>
+    <string name="cable_out">Sin cable</string>
+    <string name="cable_turn_off">Desactivar</string>
+    <string name="old_webview">Actualiza Android System WebView</string>
+
     <string name="who_owner">Tú</string>
     <string name="who_unnamed">Sin nombre</string>
     <string name="who_guest">Enlace público</string>

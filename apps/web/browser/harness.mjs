@@ -95,3 +95,30 @@ export async function holding(page) {
   await until(() => holds().length > 0);
   return { touch, at };
 }
+
+export const HUB_VIEW = {
+  id: 'd1', name: 'Collar', spaceId: 's1', kind: 'pishock', owner: true, ownerName: 'Ada', linked: true, cable: true, shocker: 420, worn: true, warn: null, told: false, takes: null,
+  paused: false, pausedUntil: null, online: true, lastUse: null,
+  grant: { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: null, cooldown: 0, games: true, webhooks: true },
+};
+/** The Android app around the offline panel: it puts the hub in the page, keeps what the page says and answers every order. */
+export const hubApp = (devices = [HUB_VIEW]) => `(() => {
+  if (self !== top) return;
+  const said = (window.__said = []);
+  let devices = ${JSON.stringify(devices)};
+  const say = (message) => hub.onmessage?.({ data: JSON.stringify(message) });
+  window.__takes = true;
+  window.__online = (online) => say({ devices: (devices = devices.map((d) => ({ ...d, online }))) });
+  const hub = (window.concurrentHub = {
+    onmessage: null,
+    postMessage(text) {
+      const { hello, device, order, change } = JSON.parse(text);
+      said.push({ t: Date.now(), hello, device, order, change });
+      if (hello) setTimeout(() => say({ devices }), 20);
+      if (change) devices = devices.map((d) => (d.id === device ? { ...d, ...change } : d));
+      if (order) setTimeout(() => say({ device, answer: { n: order.n, ok: window.__takes } }), 20);
+    },
+  });
+  // A phone that could use a band.
+  Object.defineProperty(navigator, 'bluetooth', { value: {}, configurable: true });
+})();`;

@@ -1,13 +1,15 @@
 import { render } from 'preact';
 import { ApiError, HttpClient, loadConfig, loadInvitation } from './api/client';
 import { DemoClient } from './api/demo';
+import { OfflineClient } from './api/offline';
 import { explain } from './api/errors';
-import { demoAuth, guestAuth, invitationIn, type Auth } from './auth';
+import { demoAuth, guestAuth, invitationIn, offlineAuth, type Auth } from './auth';
 import { startClerk } from './auth/clerk';
 import { App, Entry, Failed, SignIn } from './App';
 import { noteApp, tellLanguage } from './control/notice';
 import { Legal, legalPage } from './screens/Legal';
 import { Autorizar } from './screens/Autorizar';
+import { Cable, cableRequest } from './screens/Cable';
 import { widgetRequest, Widget } from './screens/Widget';
 import { applyGrain } from './ui/ink';
 import { language, t } from './ui/language';
@@ -21,6 +23,8 @@ const consent = location.pathname === '/oauth/authorize';
 const open = (auth: Auth, joined?: string) => {
   const api = new HttpClient(auth.token);
   if (consent) return render(<Autorizar api={api} search={location.search} />, root);
+  const cable = auth.kind === 'clerk' ? cableRequest(location.search) : null;
+  if (cable) return render(<Cable api={api} request={cable} />, root);
   const widget = auth.kind === 'clerk' ? widgetRequest(location.search) : null;
   const button = auth.kind === 'clerk' && new URLSearchParams(location.search).has('boton');
   render(widget || button ? <Widget api={api} request={widget} /> : <App api={api} auth={auth} joined={joined} />, root);
@@ -86,13 +90,16 @@ async function start() {
 }
 
 document.documentElement.lang = language;
-noteApp();
-void tellLanguage().catch(console.error);
 startTheme();
 startSky();
 applyGrain();
-void start();
-
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'));
+// The page that the app carries for when there is no network. It asks nobody for anything.
+if (window.concurrentHub) render(<App api={new OfflineClient(window.concurrentHub)} auth={offlineAuth} />, root);
+else {
+  noteApp();
+  void tellLanguage().catch(console.error);
+  void start();
+  if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'));
+  }
 }

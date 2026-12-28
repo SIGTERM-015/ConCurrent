@@ -112,6 +112,13 @@ export function createApp(fetcher: typeof fetch = fetch) {
     if (offered.includes('concurrent.v1')) headers.set('Sec-WebSocket-Protocol', 'concurrent.v1');
     return sessionOf(c.env, c.req.param('deviceId')).fetch('https://session.internal/', { headers });
   });
+  // For the key of a phone that has the hub on its cable. Any other per-device key was refused above.
+  api.get('/devices/:deviceId/cable', async (c) => {
+    if (c.get('actor').kind !== 'device_key') return c.json({ error: 'forbidden' }, 403);
+    if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'websocket_required' }, 426);
+    const headers = { Upgrade: 'websocket', 'x-session-client': JSON.stringify(client(c)) };
+    return sessionOf(c.env, c.req.param('deviceId')).fetch('https://session.internal/', { headers });
+  });
   app.route('/api/v1', api);
   // The whole button in one address, for programs that can only call one, such as Apple's Shortcuts. Only a POST
   // counts: apps that show a preview of an address read it with GET.
@@ -120,6 +127,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
     if (c.req.method !== 'POST') return c.json({ error: 'post_required' }, 405, { Allow: 'POST' });
     const actor = await verifyDeviceKey(c.env.DB, c.req.param('key'));
     if (!actor) return c.json({ error: 'unauthorized' }, 401);
+    if (actor.cable) return c.json({ error: 'forbidden' }, 403);
     const client = { device: actor.deviceId, actor, socket: null };
     return reply(c, await sessionOf(c.env, actor.deviceId).command(client, actor.shot ?? { mode: 'stop' }));
   });

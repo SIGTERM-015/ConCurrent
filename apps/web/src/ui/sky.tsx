@@ -2,7 +2,7 @@
 // the clouds. Doing it again brings the first one back, and from then on the account lets them choose too. The icon of
 // the app goes with it.
 import { useRef } from 'preact/hooks';
-import { inNightlyApp } from '../control/notice';
+import { appIntent, inNightlyApp } from '../control/notice';
 
 const KEY = 'concurrent-sky';
 export const SKIES = ['dusk', 'aurora'] as const;
@@ -36,7 +36,7 @@ export function setSky(next: Sky) {
   }
   apply(next);
   // The app changes its icon and shows nothing: IconActivity.
-  if (inNightlyApp()) location.href = `intent://icon/${next}#Intent;scheme=concurrent;package=app.concurrent.android.nightly;end`;
+  if (inNightlyApp()) location.href = appIntent(`icon/${next}`, true, {});
 }
 
 /** Before the first paint. */

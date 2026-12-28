@@ -37,6 +37,11 @@ export class DeviceSession extends Base {
     p.arrivals.push({ at: Date.now(), mode: command.mode });
     return super.command(client, command);
   }
+  /** Another number after a restart, and after it slept. */
+  born = Math.random();
+  instance() {
+    return this.born;
+  }
   crash() {
     (this as any).ctx.abort('injected restart');
   }
@@ -46,10 +51,10 @@ export default {
   async fetch(req: Request, env: any, ctx: any) {
     const url = new URL(req.url);
     if (url.pathname !== '/__faults') return (worker as any).fetch(req, env, ctx);
-    const { set, crash } = (await req.json()) as any;
+    const { set, crash, instance } = (await req.json()) as any;
     if (set) Object.assign(p, set);
     const of = (id: string) => env.SESSIONS.get(env.SESSIONS.idFromName(id));
     if (crash) await of(crash).crash().catch(() => {});
-    return Response.json({ arrivals: p.arrivals });
+    return Response.json({ arrivals: p.arrivals, instance: instance && (await of(instance).instance()) });
   },
 };

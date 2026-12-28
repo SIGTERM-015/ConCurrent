@@ -24,10 +24,10 @@ import {
   UseViewSchema,
 } from '@concurrent/core';
 import { z } from 'zod';
-import { connectedDriver, linkDevice, shockersOf } from './connections';
+import { driverOf, linkDevice, shockerOf, shockersOf, wayOf } from './connections';
 import { body } from './http';
 import { seal } from './credentials';
-import { allowedForNotice } from './keys';
+import { allowedToChange } from './keys';
 import { phonesOf, pushKey, tell, wake } from './push';
 import { access, canView, held, isPaused, ownerGrant, guestInvitation, refreshAll, sessionOf, type AppEnv, type Held } from './access';
 import {
@@ -232,13 +232,15 @@ async function usesOf(db: D1Database, deviceId: string, before: number, limit: n
 }
 type Visible = { device: DeviceRow; grant: Grant; owner: boolean } & ReturnType<typeof answerOf>;
 async function deviceView(c: Context<AppEnv>, { device, grant, owner, told, takes }: Visible): Promise<DeviceView> {
-  const [ownerName, [lastUse = null]] = await Promise.all([ownerNameOf(c.env.DB, device.spaceId), owner ? usesOf(c.env.DB, device.id, Number.MAX_SAFE_INTEGER, 1) : []]);
+  const [ownerName, way, [lastUse = null]] = await Promise.all([ownerNameOf(c.env.DB, device.spaceId), wayOf(c.env.DB, device.id), owner ? usesOf(c.env.DB, device.id, Number.MAX_SAFE_INTEGER, 1) : []]);
   const { id, name, spaceId, kind } = device;
   const paused = isPaused(device);
-  const view = { id, name, spaceId, kind, grant, owner, ownerName, told, takes, lastUse, worn: device.worn === 1, warn: device.warn, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
+  const shocker = owner && way ? await shockerOf(c.env, id, way).catch(() => null) : null;
+  const view = { id, name, spaceId, kind, grant, owner, ownerName, cable: way?.cable === 1, shocker, told, takes, lastUse, worn: device.worn === 1, warn: device.warn, paused, pausedUntil: paused && device.pausedUntil !== null ? new Date(device.pausedUntil).toISOString() : null };
   try {
-    const driver = await connectedDriver(c.env, id);
-    return { ...view, linked: driver !== null, online: driver ? (await driver.status()).online : null };
+    if (!way) return { ...view, linked: false, online: null };
+    if (way.cable) return { ...view, linked: true, online: await sessionOf(c.env, id).plugged(way.link) };
+    return { ...view, linked: true, online: (await (await driverOf(c.env, id, way)).status()).online };
   } catch {
     // Unreadable credentials must not hide the device: its owner has to be able to link it again.
     return { ...view, linked: true, online: false };
@@ -285,7 +287,7 @@ resources.patch('/devices/:deviceId', async (c) => {
   const change = await body(c, DeviceUpdate);
   const actor = c.get('actor');
   const key = actor.kind === 'device_key' ? actor : null;
-  if (key && !allowedForNotice(change)) throw new HTTPException(403, { message: 'forbidden' });
+  if (key && !allowedToChange(key, change)) throw new HTTPException(403, { message: 'forbidden' });
   const { name = null, worn, paused, pausedUntil, warn } = change;
   const flag = (value: boolean | undefined) => (value === undefined ? null : Number(value));
   // One statement, so two changes at once both count. Taking it off also ends a pause that had an end.
@@ -319,6 +321,8 @@ resources.delete('/devices/:deviceId', async (c) => {
 resources.put('/devices/:deviceId/link', async (c) => {
   const row = await oneDevice(c, true);
   const link = await body(c, DeviceLinkSchema);
+  // The phone would go on with the shocker that it has.
+  if ((await wayOf(c.env.DB, row.device.id))?.cable) throw new HTTPException(409, { message: 'cable_mode' });
   await stopFirst(c, [row.device.id]);
   await linkDevice(c.env, row.device, link);
   await sessionOf(c.env, row.device.id).refresh(row.device.id);

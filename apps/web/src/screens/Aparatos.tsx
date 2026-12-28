@@ -1,6 +1,6 @@
 import type { ConnectionView } from '@concurrent/core';
 import { useEffect, useState } from 'preact/hooks';
-import type { ApiClient, Device } from '../api/client';
+import { cableKey, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
 import { useKept } from '../api/kept';
 import { listText, providerName } from '../ui/format';
@@ -25,6 +25,8 @@ type Props = {
 export function Aparatos({ api, devices, onAdd, onInvited, onLink, onChange }: Props) {
   const { toast } = useShell();
   const [accounts, setAccounts] = useKept<Account[]>(api, 'accounts');
+  /** For each device on a cable, the phone that has it. */
+  const [phones, setPhones] = useKept<Record<string, string | undefined>>(api, 'phones');
   const [error, setError] = useState('');
   const [open, setOpen] = useState<Device | null>(null);
   const [removing, setRemoving] = useState<Removal | null>(null);
@@ -43,12 +45,28 @@ export function Aparatos({ api, devices, onAdd, onInvited, onLink, onChange }: P
     }
   };
   useEffect(() => void load(), [api]);
+  const onCable = devices.filter((d) => d.cable).map((d) => d.id);
+  useEffect(() => {
+    void Promise.all(onCable.map(async (id) => [id, (await cableKey(api, id))?.name])).then((all) => setPhones(Object.fromEntries(all)), (e) => toast(explain(e)));
+  }, [api, onCable.join()]);
+  const unplug = async ({ id }: Device) => {
+    setOpen(null);
+    try {
+      const key = await cableKey(api, id);
+      if (key) await api.revokeKey(id, key.id);
+      toast(t('Hecho', 'Done'));
+    } catch (e) {
+      toast(explain(e));
+    }
+    await onChange();
+  };
 
   const accountOf = (device: Device) => accounts?.find((a) => a.account.deviceIds.includes(device.id))?.account.label;
   const namesOn = (account: ConnectionView) => devices.filter((d) => account.deviceIds.includes(d.id)).map((d) => d.name);
 
+  const cableText = (d: Device) => ['Cable', phones?.[d.id], d.online === false && t('Móvil sin conexión', 'Phone offline')].filter(Boolean).join(' · ');
   const status = (d: Device) =>
-    d.linked ? `${accountOf(d) ?? providerName[d.kind]}${d.online === false ? t(' · Apagado o sin red', ' · Off or without network') : ''}` : t('Simulador, sin conectar', 'Simulator, not connected');
+    d.cable ? cableText(d) : d.linked ? `${accountOf(d) ?? providerName[d.kind]}${d.online === false ? t(' · Apagado o sin red', ' · Off or without network') : ''}` : t('Simulador, sin conectar', 'Simulator, not connected');
   const remove = (removal: Removal) => {
     setOpen(null);
     setRemoving(removal);
@@ -119,13 +137,19 @@ export function Aparatos({ api, devices, onAdd, onInvited, onLink, onChange }: P
         <Sheet title={open.name} onClose={() => setOpen(null)}>
           <p>{status(open)}</p>
           <div class="rows">
-            <button class="row" onClick={() => onLink(open)}>
-              <span class="text">
-                <strong>{open.linked ? t('Cambiar de aparato', 'Switch device') : t('Conectar', 'Connect')}</strong>
-                <small>{open.linked ? t('Los permisos que has dado no cambian.', 'The permissions you gave stay the same.') : t('Con tu cuenta de PiShock u OpenShock.', 'With your PiShock or OpenShock account.')}</small>
-              </span>
-            </button>
-            {open.linked && (
+            {open.cable ? (
+              <button class="row" onClick={() => void unplug(open)}>
+                <strong class="text">{t('Desactivar el modo cable', 'Turn cable mode off')}</strong>
+              </button>
+            ) : (
+              <button class="row" onClick={() => onLink(open)}>
+                <span class="text">
+                  <strong>{open.linked ? t('Cambiar de aparato', 'Switch device') : t('Conectar', 'Connect')}</strong>
+                  <small>{open.linked ? t('Los permisos que has dado no cambian.', 'The permissions you gave stay the same.') : t('Con tu cuenta de PiShock u OpenShock.', 'With your PiShock or OpenShock account.')}</small>
+                </span>
+              </button>
+            )}
+            {open.linked && !open.cable && (
               <button class="row" onClick={() => remove({ kind: 'link', device: open })}>
                 <span class="text">
                   <strong>{t('Desconectar', 'Disconnect')}</strong>

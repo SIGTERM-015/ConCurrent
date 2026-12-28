@@ -23,6 +23,8 @@ const view: DeviceView = {
   owner: false,
   ownerName: 'Inés',
   linked: true,
+  cable: false,
+  shocker: null,
   worn: true, warn: null, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null,
 };
 const state = {

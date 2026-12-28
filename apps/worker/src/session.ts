@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {
+  CableAnswerSchema,
   checkCommand,
   HEARTBEAT_MS,
   LiveMessageSchema,
@@ -8,6 +9,7 @@ import {
   ONE_SHOCK_MS,
   WARNING,
   warningLevel,
+  type CableClock,
   type Command,
   type DeviceDriver,
   type DriverCommand,
@@ -17,7 +19,8 @@ import {
 } from '@concurrent/core';
 import { access, canView, type Access, type Env } from './access';
 import { createVerifier, type Actor } from './auth';
-import { connectedDriver, isLinked, linkOf, type LinkedDriver } from './connections';
+import { Cable, CABLE, NOT_CONNECTED, phoneOn, type Phone } from './cable';
+import { driverOf, linkOf, wayOf, type LinkedDriver } from './connections';
 import { TOKEN_PREFIX, verifyIntegration } from './oauth';
 import { phonesOf, wake } from './push';
 import { simulator } from './simulator';
@@ -83,6 +86,8 @@ type Failure = { error: string; detail?: string };
 export type Reply = { ok: true; state: StateFrame } | ({ ok: false } & Failure);
 
 const NEVER = Number.MAX_SAFE_INTEGER;
+/** The tag of the sockets of people. The phone with the hub on its cable has another. */
+const LIVE = 'live';
 const STOP_RETRY_MS = [150, 400];
 const FALLBACK_ALARM_MS = 5000;
 /** The connection to PiShock closes after 30 s without use. */
@@ -138,6 +143,8 @@ export class DeviceSession extends DurableObject<Env> {
   private stopping: Promise<DriverResult> | null = null;
   /** Kept between outputs, with its connection to the provider. */
   private hardware: LinkedDriver | null = null;
+  /** By their key. An output may still have to end on the one before. */
+  private readonly cables = new Map<string, Cable>();
   /** Requests not yet paid off, as counted at `at`. One is paid off every `changeMs`. */
   private debt = { requests: 0, at: 0 };
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -183,7 +190,7 @@ export class DeviceSession extends DurableObject<Env> {
     if (!permission) return { ok: false, error: 'device_not_found' };
     if (!canView(permission)) return { ok: false, error: 'view_required' };
     try {
-      this.simulated = !(await isLinked(this.env.DB, client.device));
+      this.simulated = (await linkOf(this.env.DB, client.device)) === null;
     } catch {
       /* Keep the last known answer. */
     }
@@ -233,19 +240,32 @@ export class DeviceSession extends DurableObject<Env> {
   }
 
   /**
-   * After a link, a grant or a pause changed, or the device was put on or taken off: ends an output that is no longer allowed without waiting for its next
-   * pulse, closes the sockets of people who lost access, and tells the rest to read the device again.
+   * After a link, a grant or a pause changed, the device was put on or taken off, or its hub went on or off a cable: ends an
+   * output that is no longer allowed or goes another way without waiting for its next pulse, closes the sockets of people
+   * and phones that lost access, and tells the rest to read the device again.
    */
   async refresh(device: string) {
     const out = this.output;
-    if (out) {
-      const permission = await this.permissionOf(out.client).catch(() => undefined);
+    // Only the ones that are here before the database is read. A later one may have a newer key than the answer.
+    const phones = this.ctx.getWebSockets(CABLE);
+    const [permission, link] = await Promise.all([
+      out ? this.permissionOf(out.client).catch(() => undefined) : undefined,
+      linkOf(this.env.DB, device).catch(() => undefined),
+    ]);
+    if (out && this.output === out) {
       const { mode, intensity } = out;
       const check = permission && checkCommand(permission, { mode, intensity, durationMs: 1 }, Date.now(), null);
-      const error = permission === null ? 'device_not_found' : check && !check.allowed ? check.reason : null;
-      if (error && this.output === out) await this.finish(out, { error });
+      const moved = link !== undefined && link !== out.link;
+      const error = permission === null ? 'device_not_found' : check && !check.allowed ? check.reason : moved ? 'cancelled' : null;
+      if (error) await this.finish(out, { error });
     }
-    for (const ws of this.ctx.getWebSockets()) this.push(ws, { type: 'access' });
+    for (const ws of phones) {
+      // A phone that is still the one opens another.
+      if (link === undefined) this.close(ws, 1011, 'State unavailable');
+      else if (phoneOn(ws).link !== link) this.close(ws, ACCESS_ENDED, 'Access ended');
+      else this.push(ws, { type: 'access' });
+    }
+    for (const ws of this.ctx.getWebSockets(LIVE)) this.push(ws, { type: 'access' });
     await this.broadcast(device);
   }
 
@@ -295,7 +315,7 @@ export class DeviceSession extends DurableObject<Env> {
   /** Cancels everything received so far, makes everyone lift, and stops the device. */
   private cut(device: string, kind: DeviceDriver['kind']): Promise<DriverResult> {
     this.starting.clear();
-    for (const ws of this.ctx.getWebSockets()) if (this.attachment(ws).pressing) this.mark(ws, { mustLift: true });
+    for (const ws of this.ctx.getWebSockets(LIVE)) if (this.attachment(ws).pressing) this.mark(ws, { mustLift: true });
     return this.halt(device, kind, this.take()?.driver);
   }
 
@@ -366,7 +386,9 @@ export class DeviceSession extends DurableObject<Env> {
   // Output
 
   private async connected(device: string) {
-    const found = await connectedDriver(this.env, device, this.hardware);
+    const way = await wayOf(this.env.DB, device);
+    if (way?.cable) return (this.hardware = this.cableOf(way.link));
+    const found = way && (await driverOf(this.env, device, way, this.hardware));
     const kept = this.hardware;
     // Two calls at once must end up with one driver, and one connection.
     if (found && kept?.link === found.link && kept.sealedAccount === found.sealedAccount) return kept;
@@ -468,9 +490,11 @@ export class DeviceSession extends DurableObject<Env> {
       if (warning) await this.broadcast(client.device);
       return null;
     }
+    // Before anything counts as sent, so there is nothing to stop.
+    if (driver instanceof Cable && !driver.phone) return this.finish(out, { error: 'send_failed', detail: NOT_CONNECTED });
     if (shock) {
       const level = now < out.clearUntil ? null : warningLevel(permission, out.warn, now - (this.warned.get(warnedAs(client)) ?? -Infinity));
-      if (level !== null) return this.warn(out, driver, permission.spaceId, level, command.intensity);
+      if (level !== null) return this.warn(out, driver, permission.spaceId, level, command.intensity, now);
       out.clearUntil = now + ONE_SHOCK_MS;
     }
     out.playing = { mode, intensity };
@@ -515,8 +539,7 @@ export class DeviceSession extends DurableObject<Env> {
    * Sends the vibration that goes before a shock and, after a moment, the shock. Whoever lets go or stops meanwhile
    * sends none, and without a warning that arrived there is none either.
    */
-  private async warn(out: Output, driver: DeviceDriver, spaceId: string, level: number, shock: number): Promise<Failure | null> {
-    const at = Date.now();
+  private async warn(out: Output, driver: DeviceDriver, spaceId: string, level: number, shock: number, at: number): Promise<Failure | null> {
     const vibrate = (intensity: number) =>
       this.transmit(out, driver, { mode: 'vibrate', intensity, durationMs: WARNING.durationMs }, () => (out.warned = { at, intensity, spaceId }));
     // It is short and ends by itself, so a rest has nothing to stop.
@@ -657,9 +680,11 @@ export class DeviceSession extends DurableObject<Env> {
     const permission = await access(this.env.DB, client.actor, client.device);
     if (!permission) return Response.json({ error: 'device_not_found' }, { status: 404 });
     if (!canView(permission)) return Response.json({ error: 'view_required' }, { status: 403 });
-    this.simulated = !(await isLinked(this.env.DB, client.device));
+    // The only per-device key that gets here is the one of a cable.
+    if (client.actor.kind === 'device_key') return this.plug(client);
+    this.simulated = (await linkOf(this.env.DB, client.device)) === null;
     const pair = new WebSocketPair();
-    this.ctx.acceptWebSocket(pair[1]);
+    this.ctx.acceptWebSocket(pair[1], [LIVE]);
     pair[1].serializeAttachment({ ...client, socket: crypto.randomUUID(), pressing: false, mustLift: false } satisfies Attachment);
     this.push(pair[1], this.frame(client));
     this.ctx.waitUntil(this.warm(client.device));
@@ -677,6 +702,13 @@ export class DeviceSession extends DurableObject<Env> {
       if (typeof data === 'string' && data.length <= 20_000) raw = JSON.parse(data);
     } catch {
       /* Rejected below. */
+    }
+    if (this.isPhone(ws)) {
+      const answer = CableAnswerSchema.safeParse(raw);
+      if (!answer.success) return this.unplug(ws, 1008, 'Invalid message');
+      // One that another replaced counts its orders from 1 too.
+      if (ws.readyState === WebSocket.OPEN) this.cableOf(phoneOn(ws).link).answer(answer.data);
+      return;
     }
     const message = LiveMessageSchema.safeParse(raw);
     if (!message.success) return this.close(ws, 1008, 'Invalid message');
@@ -755,12 +787,59 @@ export class DeviceSession extends DurableObject<Env> {
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string) {
-    await this.lift(ws);
     // 1005 and 1006 are only ever reported, never sent.
-    this.close(ws, code === 1005 || code === 1006 || code === 1015 ? 1000 : code, reason);
+    const answer = code === 1005 || code === 1006 || code === 1015 ? 1000 : code;
+    if (this.isPhone(ws)) return this.unplug(ws, answer, reason);
+    await this.lift(ws);
+    this.close(ws, answer, reason);
   }
   async webSocketError(ws: WebSocket) {
+    if (this.isPhone(ws)) return this.unplug(ws, 1011, 'Broken');
     await this.lift(ws);
+  }
+
+  // The phone with the hub on its cable
+
+  private isPhone(ws: WebSocket) {
+    return this.ctx.getTags(ws).includes(CABLE);
+  }
+  private cableOf(link: string) {
+    const known = this.cables.get(link);
+    if (known) return known;
+    const cable = new Cable(link, this.ctx, (phone) => this.ctx.waitUntil(this.unplug(phone, 1011, 'No answer')));
+    this.cables.set(link, cable);
+    return cable;
+  }
+  /** Whether the phone with this key is there, and the hub with it. */
+  async plugged(link: string) {
+    return this.cableOf(link).phone !== undefined;
+  }
+  /** The phone has the hub ready. Its last socket is the one that counts. */
+  private plug({ device, actor }: Client): Response {
+    const cable = this.cableOf(actor.id);
+    if (cable.phone) this.close(cable.phone, 1000, 'Another one opened');
+    cable.drop();
+    const pair = new WebSocketPair();
+    this.ctx.acceptWebSocket(pair[1], [CABLE]);
+    pair[1].serializeAttachment({ device, link: actor.id, n: 0, heardAt: 0 } satisfies Phone);
+    pair[1].send(JSON.stringify({ type: 'clock', at: Date.now() } satisfies CableClock));
+    // It also closes this one, when its key went while it was being checked.
+    this.ctx.waitUntil(this.refresh(device));
+    // The one before may have gone without hearing the last stop.
+    if (this.shown.stopUnconfirmed) this.ctx.waitUntil(this.release(device));
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+  /** The socket of the phone is over. A running output ends now, unless the phone already has another. */
+  private async unplug(ws: WebSocket, code: number, reason: string) {
+    this.close(ws, code, reason);
+    const { device, link } = phoneOn(ws);
+    const cable = this.cableOf(link);
+    if (cable.phone) return;
+    cable.drop();
+    const out = this.output;
+    // A pulse that is being checked or sent finds out by itself, and its sender is told.
+    const ends = out?.link === link && out.nextAt !== Infinity;
+    await Promise.all([ends && this.finish(out, { error: 'send_failed', detail: NOT_CONNECTED }), this.refresh(device)]);
   }
 
   // Helpers
@@ -779,7 +858,7 @@ export class DeviceSession extends DurableObject<Env> {
     ws.serializeAttachment({ ...this.attachment(ws), ...change });
   }
   private socketOf(socket: string | null) {
-    return socket === null ? undefined : this.ctx.getWebSockets().find((ws) => this.attachment(ws).socket === socket);
+    return socket === null ? undefined : this.ctx.getWebSockets(LIVE).find((ws) => this.attachment(ws).socket === socket);
   }
   private markSocket(socket: string | null, change: Partial<Attachment>) {
     const ws = this.socketOf(socket);
@@ -805,10 +884,10 @@ export class DeviceSession extends DurableObject<Env> {
     }
   }
   private async broadcast(device: string) {
-    const sockets = this.ctx.getWebSockets();
+    const sockets = this.ctx.getWebSockets(LIVE);
     if (!sockets.length) return;
     try {
-      this.simulated = !(await isLinked(this.env.DB, device));
+      this.simulated = (await linkOf(this.env.DB, device)) === null;
     } catch {
       /* Keep the last known answer. */
     }

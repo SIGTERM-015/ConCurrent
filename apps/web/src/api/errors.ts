@@ -27,6 +27,7 @@ const CODES: Record<string, string> = {
   invalid_redirect_uri: t('La integración quiere volver a una dirección que no ha registrado. Avisa a quien la hizo.', 'The integration wants to go back to an address it did not register. Tell whoever made it.'),
   integration_not_found: t('Esta integración ya no tiene acceso.', 'This integration no longer has access.'),
   not_found: t('Ya no existe. Recarga la página.', 'It no longer exists. Reload the page.'),
+  cable_mode: t('Desactiva antes el modo cable.', 'Turn cable mode off first.'),
   invalid_link: t('Ese aparato no es de la cuenta elegida.', 'That device does not belong to the chosen account.'),
   credentials_unavailable: t('Los datos guardados de la cuenta no se pueden leer. Escríbelos otra vez.', 'The saved account details cannot be read. Enter them again.'),
   rate_limited: t('Demasiadas peticiones seguidas. Espera un momento.', 'Too many requests. Wait a moment.'),
@@ -57,6 +58,9 @@ const REASONS: ReadonlyArray<readonly [string, (provider: string) => string]> = 
   ['shocker not found', (p) => t(`${p} no encuentra ese aparato.`, `${p} cannot find that device.`)],
   ['rate limited', (p) => t(`Demasiadas peticiones a ${p}. Espera un momento.`, `Too many requests to ${p}. Wait a moment.`)],
   ['server error', (p) => t(`${p} está fallando ahora mismo.`, `${p} is having problems right now.`)],
+  ['cable phone is not connected', () => t('El móvil del cable no está conectado.', 'The phone on the cable is not connected.')],
+  ['cable phone did not answer', () => t('El móvil del cable no responde.', 'The phone on the cable is not answering.')],
+  ['hub did not take the order', () => t('El hub no ha recibido la orden.', 'The hub did not get the command.')],
   ['did not answer', (p) => t(`${p} no responde.`, `${p} is not answering.`)],
   ['unexpected answer', (p) => t(`${p} ha dado una respuesta inesperada.`, `${p} gave an unexpected answer.`)],
 ];

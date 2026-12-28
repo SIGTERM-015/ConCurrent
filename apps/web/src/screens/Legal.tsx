@@ -30,7 +30,7 @@ export function Legal({ page }: { page: Page }) {
       <Brand />
       <h1>{title}</h1>
       <p class="sub">
-        {t('27 de diciembre de 2026', '27 December 2026')} · <a href="/">{t('Abrir ConCurrent', 'Open ConCurrent')}</a> ·{' '}
+        {t('28 de diciembre de 2026', '28 December 2026')} · <a href="/">{t('Abrir ConCurrent', 'Open ConCurrent')}</a> ·{' '}
         <button class="quiet" lang={other} onClick={() => setLanguage(other)}>
           {LANGUAGES[other]}
         </button>
@@ -57,7 +57,7 @@ const Privacy = ({ mail }: Text) =>
       <List
         items={[
           <><b>Tu cuenta.</b> Tu correo y, si entras con Discord, tu identificador, tu nombre y tu foto de allí. Si pones una contraseña, se guarda de forma que nadie la puede leer. También desde dónde y con qué navegador entras.</>,
-          <><b>Tus aparatos.</b> Su nombre, si lo llevas puesto, las pausas, y tus claves de PiShock u OpenShock, cifradas.</>,
+          <><b>Tus aparatos.</b> Su nombre, si lo llevas puesto, las pausas, el modelo del móvil que tiene el hub por cable, y tus claves de PiShock u OpenShock, cifradas.</>,
           <><b>Con quién compartes.</b> Los nombres que pones, los permisos, los enlaces, las claves de API y los botones.</>,
           <><b>Los avisos.</b> La dirección que da tu navegador para recibirlos, y tu idioma.</>,
           <><b>El uso.</b> Quién usó qué aparato, cuándo, con qué modo, intensidad y duración. Se borra a los 30 días.</>,
@@ -90,7 +90,7 @@ const Privacy = ({ mail }: Text) =>
       <List
         items={[
           <><b>Your account.</b> Your email and, if you sign in with Discord, your ID, name and picture there. If you set a password, it is kept in a form that nobody can read. Also where you sign in from, and with which browser.</>,
-          <><b>Your devices.</b> Their name, whether you wear them, pauses, and your PiShock or OpenShock keys, encrypted.</>,
+          <><b>Your devices.</b> Their name, whether you wear them, pauses, the model of the phone that has the hub on a cable, and your PiShock or OpenShock keys, encrypted.</>,
           <><b>Who you share with.</b> The names you write, permissions, links, API keys and buttons.</>,
           <><b>Notifications.</b> The address your browser gives to receive them, and your language.</>,
           <><b>Use.</b> Who used which device, when, and with what mode, intensity and duration. It is deleted after 30 days.</>,

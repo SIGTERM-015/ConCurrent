@@ -6,6 +6,18 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- One like this lets that service start at a moment when the cable is out. Nothing else needs it. -->
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- For the offline panel, as the web app does in the browser. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-feature
+        android:name="android.hardware.usb.host"
+        android:required="false" />
 
     <queries>
         <intent>
@@ -88,6 +100,57 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/Theme.ConCurrent.Invisible" />
+
+        <!-- Nothing is known of what was plugged in until it answers: its chip is also in many other things. -->
+        <activity
+            android:name=".cable.PlugActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.ConCurrent.Invisible">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/hub" />
+        </activity>
+
+        <activity
+            android:name=".cable.CableReturnActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@style/Theme.ConCurrent.Invisible">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="cable"
+                    android:scheme="concurrent" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".cable.OfflineActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.ConCurrent">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="offline"
+                    android:scheme="concurrent" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".cable.CableService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Asks for the permission when the page does. -->
         <activity

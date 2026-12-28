@@ -10,7 +10,7 @@ import { useShell } from '../ui/shell';
 import { iconOf, isNightly, setSky, SKIES, sky, type Sky } from '../ui/sky';
 import { setTheme, theme, THEMES, type Theme } from '../ui/theme';
 
-const TITLE = { clerk: t('Tu cuenta', 'Your account'), guest: t('Tu invitación', 'Your invitation'), demo: 'Demo' };
+const TITLE = { clerk: t('Tu cuenta', 'Your account'), guest: t('Tu invitación', 'Your invitation'), demo: 'Demo', offline: t('Ajustes', 'Settings') };
 const ABOUT = {
   guest: t('Has entrado con un enlace, sin cuenta. Guárdalo para volver.', 'You came in with a link, without an account. Keep it to come back.'),
   demo: t('Sin cuenta y sin aparato.', 'No account and no device.'),
@@ -36,6 +36,15 @@ type Props = {
 
 export function Cuenta({ auth, name, update, onRename, onLeave, onDelete, onClose }: Props) {
   const { toast } = useShell();
+  if (auth.kind === 'offline')
+    return (
+      <Sheet title={TITLE.offline} onClose={onClose}>
+        <Looks />
+        <div class="rows">
+          <Languages />
+        </div>
+      </Sheet>
+    );
   const about = auth.kind === 'clerk' ? auth.name : ABOUT[auth.kind];
   return (
     <Sheet title={TITLE[auth.kind]} onClose={onClose}>

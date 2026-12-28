@@ -1,6 +1,6 @@
 ---
 title: Android app and phone buttons
-description: Install the Android app, add home-screen widgets, use the worn notification, update the app, and make an iPhone button with Shortcuts.
+description: Install the Android app, add home-screen widgets, use the worn notification, control a hub over a USB cable, update the app, and make an iPhone button with Shortcuts.
 ---
 
 ConCurrent works as an installable web app in any modern browser, in English and Spanish. On Android there is also a native app with home-screen widgets and a persistent notification while you wear a device.
@@ -51,6 +51,24 @@ If you own the device, the Android app can keep a notification on your phone whi
 - Tap **Pause 10 min** or **Take it off** directly on the notification.
 - During a pause, the buttons change to **+10 min**, **Resume** and **Take it off**.
 - The app offers to turn it on via a strip under the header while worn and the first time you tap **I'm wearing it**. You can turn it on or off any time by tapping the **Worn** light on **Control** and choosing **Notification on this phone** or **Remove the notification**.
+
+## Hub on a USB cable
+
+If you own a PiShock hub, you can plug it into your Android phone with a USB cable. Everything ConCurrent sends to that hub then goes through your phone, also with the screen off, and nothing goes through PiShock.
+
+1. Plug the hub into the phone and allow ConCurrent to use it. You may need a USB-C adapter.
+2. ConCurrent opens by itself. Check that each shocker is paired with the right device, and tap **Turn cable mode on**. To pair another shocker later, tap the notification.
+
+The people you share the device with keep using ConCurrent as before. Your phone receives what they send from the server and passes it to the hub, inside the same limits.
+
+- The notification has a button to stop the device and another to turn cable mode off. You can also turn it off from any browser, in **Devices**.
+- Cable mode stays on when you unplug the hub or the phone loses its connection. Until the phone is back nobody can send anything, and ConCurrent does not go back to PiShock by itself.
+- A share you made on PiShock's own website does not go through ConCurrent. It can still reach the hub while the hub has Wi-Fi, so pause or remove it there.
+- The limits you set on PiShock's own website do not apply over the cable. The ones in ConCurrent do.
+
+### Without internet
+
+On the phone that has the hub, the app opens **Control** in **Offline mode** when there is no connection. If the connection is lost while you are using it, tap **Offline mode**. It has the same modes, rhythms and games, except for the heart-rate band. Only you can use the device meanwhile, and what you send is not added to its history. If you take the device off or pause it there, the others find it like that when the connection is back. If you put it on there, put it on again in ConCurrent afterwards.
 
 ## Updates
 

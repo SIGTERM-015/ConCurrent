@@ -34,10 +34,10 @@ Shared wire schemas live in `packages/core/src/contracts.ts`.
 - `GET /me` returns `{ actor, spaces }` (`MeView`). `actor.expires` is an epoch timestamp in milliseconds.
 - `GET /spaces` lists accessible spaces (`Space[]`). `POST /spaces` creates a space (`{ name }`).
 - `GET /spaces/{spaceId}`, `PATCH /spaces/{spaceId}` (`{ name }`) and `DELETE /spaces/{spaceId}` read, rename and delete a space.
-- `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `owner`, `ownerName`, `linked`, `paused`, `pausedUntil`, `worn`, `warn`, `told`, `takes`, `online`, `lastUse` and `grant`. `warn` is what the owner asks of everyone else, and `grant.warn` what holds for the caller. `lastUse` is the newest entry of the history below, and `null` for anyone but the owner. Unlinked devices (simulator) and linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true` or `false`), and shared OpenShock shockers report `null`.
+- `GET /devices` lists every device the actor can view across their spaces (`DeviceView[]`): `id`, `name`, `kind`, `spaceId`, `owner`, `ownerName`, `linked`, `cable`, `shocker`, `paused`, `pausedUntil`, `worn`, `warn`, `told`, `takes`, `online`, `lastUse` and `grant`. `warn` is what the owner asks of everyone else, and `grant.warn` what holds for the caller. `lastUse` is the newest entry of the history below, and `null` for anyone but the owner. Unlinked devices (simulator) and linked PiShock devices report `online: null` (PiShock's HTTP API has no online check); linked owned OpenShock devices report the gateway status (`true` or `false`), and shared OpenShock shockers report `null`. `cable` is `true` while the hub is [on the USB cable of a phone](#hub-on-a-usb-cable). Then `linked` is `true` also without an account, and `online` says whether that phone and its hub are there. `shocker` is the number PiShock gave the shocker, for the owner only, and `null` for a share or without a link.
 - `GET /spaces/{spaceId}/devices` lists visible devices in one space (`Device[]`: `id`, `name`, `spaceId`, `kind`).
 - `POST /spaces/{spaceId}/devices` registers a new device (`{ name, kind }`, where `kind` is `"pishock"` or `"openshock"`) and returns a `DeviceView`.
-- `GET /devices/{deviceId}` returns one `DeviceView` (accepted for members, guests with `view`, and notification per-device keys for that device).
+- `GET /devices/{deviceId}` returns one `DeviceView` (accepted for members, guests with `view`, and the per-device keys of a notification or a cable for that device).
 - `PATCH /devices/{deviceId}` changes any of `name`, `worn`, `paused`, `pausedUntil` and `warn`. `paused` holds back everyone but the owner until it is set to `false`, and `pausedUntil` (ISO 8601 with offset) holds them back until that time; `paused: false` cannot be sent together with `pausedUntil`. With `worn: false`, every command gets `409 not_worn`. `warn` (0 to 86400 seconds, or `null` for none) puts a [short vibration](architecture.md#the-vibration-before-a-shock) before the shocks of everyone but the owner, at most once every that many seconds, and `0` is before every shock.
 - `DELETE /devices/{deviceId}` deletes a device.
 - `GET /devices/{deviceId}/history` returns what reached the device in the last 30 days, newest first: `{ uses, next }` (`HistoryView`), 50 at a time. Send `next` as `?before=` to read on; it is `null` at the end. Owner only. Each use has `id`, `at`, `who` (`"owner"`, `"member"`, `"guest"` for a public link or `"key"` for an API key), `name` (what the owner called them at that moment, or `null`), `app` (the integration it came through, or `null`), `mode`, `intensity` (the highest it went) and `durationMs` (`null` while it is still held). Refused commands and stops are not in it.
@@ -82,7 +82,7 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 - `GET /spaces/{spaceId}/connections` lists `{ id, kind, label, createdAt, deviceIds }` (`ConnectionView[]`). Credentials are write-only and never returned.
 - `DELETE /spaces/{spaceId}/connections/{connectionId}` deletes a connection and unlinks its devices back to the simulator.
 - `GET /spaces/{spaceId}/connections/{connectionId}/shockers` lists the shockers visible to that stored connection (`ShockerOption[]`, with `remoteId`, `name`, `shared`, and any `problem` such as `old_firmware` or `paused`).
-- `PUT /devices/{deviceId}/link` links a device with `{ connectionId, remoteId }` (`DeviceLink`: `shocker:<id>` or `share:<code>` for PiShock; shocker UUID for OpenShock). `DELETE /devices/{deviceId}/link` unlinks it back to the simulator.
+- `PUT /devices/{deviceId}/link` links a device with `{ connectionId, remoteId }` (`DeviceLink`: `shocker:<id>` or `share:<code>` for PiShock; shocker UUID for OpenShock). In cable mode it answers `409` with `cable_mode`. `DELETE /devices/{deviceId}/link` unlinks it back to the simulator.
 - Unlinking a device, deleting a connection, deleting a device or deleting a space attempts to stop active output first; if the provider does not confirm the stop, the endpoint returns `409` with `{ "error": "stop_unconfirmed" }` unless `?force=true` is passed.
 
 ## Webhooks and MCP
@@ -103,12 +103,13 @@ Per-device keys (`ck_...`) are managed by signed-in members with access to the d
 
 - `POST /devices/{deviceId}/keys` accepts `{ name, shot? }` (`shot`: `{ mode, intensity: 1..100, durationMs: 300..15000, otherModes?, warn? } | null`) and returns the plaintext secret once. Creating a key with a shot the creator may not send is refused. Only a SHA-256 hash of the 32-byte random secret is stored in D1.
 - With `notice: { push }` instead of a `shot`, the owner makes a key for the notification of a phone. `push` is the endpoint of a Web Push subscription made with the public key of `GET /push-key`. That key may also `GET /devices/{deviceId}` and `PATCH /devices/{deviceId}` to change its pause or set `worn: false`, never `worn: true`, `name` or `warn`. Whenever `PATCH` changes the device, a pause ends, the key is revoked or the device is deleted, the Worker sends an empty push to every phone but the one that asked. It also sends one when somebody uses the device, at most every 10 seconds. Only the push services of browsers are accepted.
+- With `cable: { shocker }` instead, the owner makes the key of the phone that has the hub on its [USB cable](#hub-on-a-usb-cable). `shocker` is the number of the shocker in that hub. It replaces any other such key of the device.
 - `GET /devices/{deviceId}/keys` lists the caller's own keys for the device, or everybody's keys when the caller is the device owner.
 - `DELETE /devices/{deviceId}/keys/{keyId}` revokes a key (allowed for its creator or the device owner).
 - `DELETE /devices/{deviceId}/keys/self`, with the per-device key itself, revokes that key. It is how a widget that is removed takes its key with it.
-- `POST /b/{key}` (outside `/api/v1`, no `Authorization` header) triggers the fixed `shot` of a per-device key, or sends a stop when the key has no `shot`. Any other HTTP method returns `405` (`Allow: POST`).
+- `POST /b/{key}` (outside `/api/v1`, no `Authorization` header) triggers the fixed `shot` of a per-device key, or sends a stop when the key has no `shot`. The key of a cable gets `403`. Any other HTTP method returns `405` (`Allow: POST`).
 
-A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop`, `DELETE /devices/{deviceId}/keys/self` and (only when created with a `shot`) `POST /devices/{deviceId}/commands` inside that shot (its `mode` or one of its `otherModes`, with intensity and duration not above it). Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
+A per-device key is allowlisted to `GET /devices/{deviceId}/state`, `POST /devices/{deviceId}/stop`, `DELETE /devices/{deviceId}/keys/self` and (only when created with a `shot`) `POST /devices/{deviceId}/commands` inside that shot (its `mode` or one of its `otherModes`, with intensity and duration not above it). The keys of a notification and of a cable have the extra routes described here, and never `/commands`. Every command runs as the creator through `DeviceSession`, enforcing their current grant, cap, cooldown and schedule, and is recorded in `audit_log`. Keys stop working immediately on revocation or when their creator loses access.
 
 ## Notifications while worn
 
@@ -153,6 +154,23 @@ Emergency stops are sent over HTTP with `POST /api/v1/devices/{deviceId}/stop`, 
 Holds end on release, after 1500 ms without a heartbeat, on loss of access, or when the grant's `maxDuration` is reached. A hold interrupted by the server requires `release` before the next `hold` on that socket. The server closes the socket with `4401` when the token expires and `4403` when access is revoked.
 
 Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`, `requestedLevel`, `acknowledgedLevel`, `lastAckAt` (epoch ms or `null`), `stopUnconfirmed`, `busy` and `warning`. `busy` is true while someone else is using the device. The owner may still take over; anyone else is refused with `busy`. `warning` is true from the vibration that goes before a shock until the shock, with both levels at 0.
+
+## Hub on a USB cable
+
+A device is in cable mode exactly while it has a key made with `cable`. Everything for it goes through the phone with that key and nothing through PiShock, also while the phone is out of reach: then a command gets `502 send_failed`. Making the key or revoking it ends what is running, whether or not the stop is confirmed.
+
+That key may do what every per-device key may, and also `GET /devices/{deviceId}`, `PATCH /devices/{deviceId}` with `worn`, `paused` and `pausedUntil`, and upgrade `GET /devices/{deviceId}/cable`. Every other key and person gets `403` there. The token goes in `Authorization`, not in a subprotocol.
+
+The phone keeps the socket open for as long as the hub is ready, so an open socket is what `online: true` means. A second one replaces the first (`1000`).
+
+- The server sends orders (`CableOrder`): `{"type":"pulse","n":7,"mode":"vibrate","intensity":20,"ms":1000,"at":1767225600000}` and `{"type":"stop","n":8}`. `n` counts the orders of that socket, `ms` is never above 1000, and `at` is the clock of the server. A pulse replaces the one before. A stop does not wait for the answer to anything.
+- The first message on each socket is `{"type":"clock","at":1767225600000}`, which has no answer. A pulse that took over 1500 ms longer than the quickest message was held back by the network, and the phone refuses it. The opening counts too: when it took that long, the phone opens another socket. So a pulse is never more than about 3 seconds old, and not more than 1.5 once a message arrived quickly.
+- `{"type":"access"}` tells the phone to read the device again. It has no answer.
+- The phone answers each order with `{"n":7,"ok":true}` (`CableAnswer`), `ok: false` when the hub did not take it. Any other message closes the socket (`1008`).
+- An order without an answer in 1500 ms fails and closes the socket (`1011`). The phone opens another one if it is still there. If the last stop was not confirmed, the first order on it is a stop.
+- When the key is revoked or replaced, or the device is deleted, the socket closes with `4403`, and a later upgrade gets `401`.
+
+People on the live sockets get `{"type":"access"}` when the phone comes or goes, which means to read the device again.
 
 ## Verification
 

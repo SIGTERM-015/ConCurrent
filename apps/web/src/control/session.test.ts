@@ -66,6 +66,8 @@ function setup({ owner = false, warn = undefined as number | undefined, id = 'd1
     owner,
     ownerName: 'Inés',
     linked: true,
+    cable: false,
+    shocker: null,
     worn: true,
     warn: null,
     told: false,
@@ -336,7 +338,7 @@ describe('when the Worker ends a hold', () => {
   it('needs a new touch after a server failure or a relink', () => {
     for (const [error, notice] of [
       ['state_unavailable', 'El servidor no ha podido comprobar el estado y se ha parado. Toca otra vez.'],
-      ['cancelled', 'El aparato se ha vuelto a conectar. Toca otra vez.'],
+      ['cancelled', 'La conexión del aparato ha cambiado. Toca otra vez.'],
     ] as const) {
       const { session, sent, links } = setup();
       session.press(1);
@@ -345,6 +347,20 @@ describe('when the Worker ends a hold', () => {
       vi.advanceTimersByTime(2000);
       expect(levels(sent)).toEqual([20, 'release']);
     }
+  });
+
+  it('ends once when the phone of a cable is lost, and says why although that comes late', () => {
+    const { session, sent, links } = setup();
+    session.press(1);
+    links[0]!.onFrame({ type: 'error', error: 'release_required' });
+    vi.advanceTimersByTime(500);
+    links[0]!.onFrame({ type: 'error', error: 'send_failed', detail: 'The cable phone is not connected' });
+    links[0]!.onFrame({ type: 'error', error: 'release_required' });
+    expect(session.state).toMatchObject({ holding: false, notice: 'El móvil del cable no está conectado.' });
+    vi.advanceTimersByTime(2000);
+    expect(levels(sent)).toEqual([20, 'release']);
+    session.forget();
+    expect(session.state.notice).toBe(null);
   });
 
   it('shows the reason of the provider', () => {

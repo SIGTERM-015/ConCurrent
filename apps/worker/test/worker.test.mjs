@@ -225,7 +225,7 @@ it('discovers spaces, visible devices and effective grants, and scopes aliases t
     },
     spaces: [{ id: spaceId, name: 'Local', ownerId: 'owner' }],
   });
-  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, online: null, ownerName: null, told: false, takes: null, worn: true, warn: null, paused: false, pausedUntil: null, lastUse: null };
+  const entry = { id: f.id, name: 'Test', kind: 'openshock', spaceId, linked: false, cable: false, shocker: null, online: null, ownerName: null, told: false, takes: null, worn: true, warn: null, paused: false, pausedUntil: null, lastUse: null };
   expect(await json('/devices', jwt)).toEqual([{ ...entry, owner: false, grant: policy }]);
   expect((await json('/devices')).find((d) => d.id === f.id)).toMatchObject({ ...entry, owner: true });
   expect(await json(f.device + '/members')).toEqual([
@@ -379,6 +379,7 @@ it('documents all public operations and their successful responses', async () =>
     '/devices/{deviceId}/keys/{keyId}': 'delete:204',
     '/devices/{deviceId}/keys/self': 'delete:204',
     '/devices/{deviceId}/live': 'get:101',
+    '/devices/{deviceId}/cable': 'get:101',
     '/spaces/{spaceId}/members': 'get:200 post:201',
     '/spaces/{spaceId}/members/{userId}': 'delete:204 get:200 patch:200',
     '/devices/{deviceId}/grants': 'get:200',

@@ -5,7 +5,7 @@ import { ApiError, type ApiClient, type Device, type DeviceChange } from './api/
 import { explain, unreachable } from './api/errors';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
-import { endNotice, noticeUndecided, permission, refuseNotice, renewNotice, startNotice } from './control/notice';
+import { endNotice, noticeUndecided, offlineLink, permission, refuseNotice, renewNotice, startNotice } from './control/notice';
 import { canTake, forget, given, leaveOut, needsHomeScreen, renewTaking, take, takingOf, type Taking } from './control/told';
 import { findUpdate, postpone, postponed, type Update } from './control/update';
 import { ControlSession, type ControlState } from './control/session';
@@ -38,8 +38,8 @@ function pageInHash(): Page | undefined {
 
 const buzz = (p: Haptic) => navigator.vibrate?.(p);
 
-/** Everything about a device that changes what its control may do. */
-const accessKey = ({ online: _, paused: __, pausedUntil: ___, lastUse: ____, ...rest }: Device) => JSON.stringify(rest);
+/** Everything about a device that changes what its control may do. The way to it does not. */
+const accessKey = ({ online: _, paused: __, pausedUntil: ___, lastUse: ____, cable: _____, shocker: ______, ...rest }: Device) => JSON.stringify(rest);
 
 const CHOSEN_KEY = 'concurrent-aparatos';
 function savedChoice(): string[] {
@@ -50,6 +50,8 @@ function savedChoice(): string[] {
     return [];
   }
 }
+
+const OFFLINE = t('Modo offline', 'Offline mode');
 
 /** The connection to PiShock closes after 30 s without use. */
 const WARM_MS = 20_000;
@@ -63,7 +65,8 @@ function attach(session: ControlSession, onState: (state: ControlState) => void)
   const wake = () => session.wake();
   // While it is worn, out of view too: a phone or a router drops a connection that says nothing.
   const warm = setInterval(() => (document.hidden && !session.device.worn) || session.warm(), WARM_MS);
-  const lose = () => session.lose();
+  // The network has nothing to do with a hub on a cable.
+  const lose = () => window.concurrentHub || session.lose();
   // Every way of leaving, hiding or turning the screen lifts the finger.
   const leaving = ['blur', 'pagehide', 'hashchange', 'resize', 'orientationchange'] as const;
   for (const event of leaving) addEventListener(event, release);
@@ -186,6 +189,10 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       for (const end of ends) end();
     };
   }, [session, others]);
+  const there = (devices ?? []).filter((d) => d.online).map((d) => d.id);
+  useEffect(() => {
+    for (const s of [session, ...others]) if (s && there.includes(s.device.id)) s.forget();
+  }, [there.join()]);
   /** The one whose stop needs a word, if any. */
   const unstopped = others.find(({ state }) => state.stop !== 'idle' || state.stopUnconfirmed);
   const troubled = live && (live.stop !== 'idle' || live.stopUnconfirmed) ? session : (unstopped ?? session);
@@ -273,13 +280,16 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
   const mine = device?.owner ? device : devices?.find((d) => d.owner);
-  // Only the owner manages people, others see who shared with them, and a guest has no account to connect anything with.
-  const pages = PAGES.filter((p) => (p === 'Acceso' ? device?.owner || (auth.kind !== 'guest' && theirs.length > 0) : p === 'Aparatos' ? auth.kind !== 'guest' : true));
+  const offline = api.kind === 'offline';
+  // Offline there is only the control. Only the owner manages people, others see who shared with them, and a guest has no account to connect anything with.
+  const pages = PAGES.filter((p) => (offline ? p === 'Control' : p === 'Acceso' ? device?.owner || (auth.kind !== 'guest' && theirs.length > 0) : p === 'Aparatos' ? auth.kind !== 'guest' : true));
   const page = pages.includes(asked) ? asked : 'Control';
   useEffect(() => void (document.title = `${pageLabel[page]} · ConCurrent`), [page]);
   const sharedWithMe = <Compartido devices={theirs} here={taking === 'on'} onTake={answer} />;
-  const firstTime = auth.kind !== 'guest' && devices?.length === 0;
+  const firstTime = auth.kind !== 'guest' && !offline && devices?.length === 0;
   const setup = !loadError && draft;
+  /** The hub is on the cable of this phone, and the server is out of reach. */
+  const wayOffline = live?.link === 'lost' ? offlineLink() : null;
   const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
 
   return (
@@ -301,17 +311,26 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           </nav>
         )}
         <div class="top-end">
-          <button class="account" aria-label={t('Tu cuenta', 'Your account')} onClick={() => setSheet('account')}>
+          <button class="account" aria-label={offline ? t('Ajustes', 'Settings') : t('Tu cuenta', 'Your account')} onClick={() => setSheet('account')}>
             <Icon name="cuenta" />
           </button>
         </div>
       </header>
       <StopFailed />
-      {api.kind === 'demo' && !(device?.owner && device.paused && device.worn) ? (
+      {offline ? (
+        <aside class="strip offline-mode">
+          <i class="dot" />
+          {OFFLINE}
+        </aside>
+      ) : api.kind === 'demo' && !(device?.owner && device.paused && device.worn) ? (
         <p class="strip">
           <b>Demo.</b> {t('No hay ningún aparato conectado.', 'No device is connected.')}
         </p>
-      ) : !device || setup || loadError ? null : device.owner && device.paused && device.worn ? (
+      ) : !device || setup || loadError ? null : wayOffline ? (
+        <aside class="strip">
+          <a href={wayOffline}>{OFFLINE}</a>
+        </aside>
+      ) : device.owner && device.paused && device.worn ? (
         <aside class="strip" aria-label={t('Pausa', 'Pause')}>
           <span>
             {device.pausedUntil ? (
@@ -389,7 +408,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         ) : firstTime ? (
           <Bienvenida onAdd={() => setDraft({})} />
         ) : !device || !session || !live ? (
-          <Entry title={t('Sin aparatos', 'No devices')} text={t('Esta invitación ya no tiene ningún aparato.', 'This invitation no longer has any device.')} retry={() => void load()} />
+          <Entry title={t('Sin aparatos', 'No devices')} text={offline ? '' : t('Esta invitación ya no tiene ningún aparato.', 'This invitation no longer has any device.')} retry={() => void load()} />
         ) : page === 'Control' ? (
           <Control
             session={session}
@@ -472,8 +491,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   );
 }
 
-/** A page with nothing but a sentence, and maybe one way on. */
-export function Entry({ title, text, retry, home }: { title: ComponentChildren; text: string; retry?: () => void; home?: boolean }) {
+/** A page with nothing but a sentence, and maybe one way on. `offline` leads to the panel that needs no server. */
+export function Entry({ title, text, retry, offline, home }: { title: ComponentChildren; text: string; retry?: () => void; offline?: string | null; home?: boolean }) {
   return (
     <section class="side entry">
       <h1>{title}</h1>
@@ -483,6 +502,11 @@ export function Entry({ title, text, retry, home }: { title: ComponentChildren; 
           <button class="action" onClick={retry}>
             {t('Reintentar', 'Try again')}
           </button>
+          {offline && (
+            <a class="plain link" href={offline}>
+              {OFFLINE}
+            </a>
+          )}
         </div>
       )}
       {home && (
@@ -520,7 +544,7 @@ export function Failed({ title, error, retry }: { title: string; error: unknown;
     };
   }, [waiting]);
   return waiting ? (
-    <Entry title={t('Sin conexión', 'Offline')} text={t('Se abrirá en cuanto vuelva.', 'It will open as soon as you are back online.')} retry={go} />
+    <Entry title={t('Sin conexión', 'Offline')} text={t('Se abrirá en cuanto vuelva.', 'It will open as soon as you are back online.')} retry={go} offline={offlineLink()} />
   ) : (
     <Entry title={title} text={explain(error)} retry={go} />
   );

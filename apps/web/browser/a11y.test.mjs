@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, w, open, linked, shot, until } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, hubApp, linked, shot, until } from './harness.mjs';
 
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 /** What the WCAG 2.2 AA rules and axe's best practices find on the page as it is now, one line each. */
@@ -76,12 +76,29 @@ for (const [size, options, nightly] of [
       await page.getByRole('button', { name: /^Me lo quito/ }).click();
     });
     await visit('Botón', () => page.goto(w.origin + '/?boton'));
+    await visit('Cable', async () => {
+      await page.goto(w.origin + '/?cable=nonce-of-the-cable&hub=Next&shockers=420,421&phone=Pixel');
+      await page.getByLabel('Shocker 420').waitFor();
+    });
     const nobody = await open(options, { user: 'leo' });
     await nobody.getByRole('heading', { level: 1 }).waitFor();
     found.push(...(await problems(nobody, 'Bienvenida')));
+    await nobody.goto(w.origin + '/?cable=nonce-of-the-cable&hub=Next&shockers=420&phone=Pixel');
+    await nobody.getByRole('heading', { name: 'No tienes ningún PiShock' }).waitFor();
+    found.push(...(await problems(nobody, 'Cable, sin aparatos')));
     const out = await open(options, { user: null });
     await out.getByRole('heading', { name: 'Entra' }).waitFor();
     found.push(...(await problems(out, 'Entrar')));
+    const offline = await open(options, { user: null, init: hubApp() });
+    await linked(offline);
+    found.push(...(await problems(offline, 'Modo offline')));
+    await offline.getByRole('button', { name: 'Ajustes' }).click();
+    await offline.waitForTimeout(150);
+    found.push(...(await problems(offline, 'Modo offline, ajustes')));
+    await offline.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await offline.evaluate(() => window.__online(false));
+    await offline.locator('.link', { hasText: 'Aparato apagado' }).waitFor();
+    found.push(...(await problems(offline, 'Modo offline, sin el hub')));
     expect([...new Set(found)]).toEqual([]);
   }, 60_000);
 

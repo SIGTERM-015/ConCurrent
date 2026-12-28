@@ -15,6 +15,11 @@ describe('what went wrong, in words', () => {
     );
     expect(explainReason('PiShock did not answer')).toBe('PiShock no responde.');
   });
+  it('says what is wrong with the cable, which is not of the provider', () => {
+    expect(explainCode('send_failed', 'The cable phone is not connected')).toBe('El móvil del cable no está conectado.');
+    expect(explainCode('send_failed', 'The cable phone did not answer')).toBe('El móvil del cable no responde.');
+    expect(explainCode('stop_failed', 'The hub did not take the order')).toBe('El aparato no ha confirmado la parada. El hub no ha recibido la orden.');
+  });
   it('shows a reason it does not know as it came', () => {
     expect(explainReason('PiShock request failed (HTTP 418)')).toBe('El proveedor dice: PiShock request failed (HTTP 418)');
   });
