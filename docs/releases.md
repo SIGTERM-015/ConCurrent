@@ -59,6 +59,8 @@ A nightly shows a dusk sky in the header, a badge and another icon. The Worker a
 
 No branch tracks what is released: the tags do. Nobody tags by hand.
 
+A squash merge leaves on `main` the files the PR already tested. When the PR was up to date with `main` and passed, `ci-ok` passes there without running the tests again, so a nightly can go out right after the merge. Otherwise, and when the change touches CI or the dependencies, everything runs. `scripts/ci-plan.sh` decides it.
+
 ## Publish a nightly
 
 Nothing to do. To publish one now:

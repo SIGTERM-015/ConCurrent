@@ -17,6 +17,8 @@ For local development with a seeded D1 database and `.dev.vars`, run `pnpm setup
 
 The test suite (`pnpm test`) covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider and Clerk harness in `e2e/`, and this docs site (both versions, plus an internal link check). `pnpm test:browser` needs Chromium (`pnpm --filter @concurrent/e2e exec playwright install chromium`). It drives the web app on its own (including accessibility checks), and then the built Worker and web app together with fake providers: sign in, link, hold, stop and invite. The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing. When `apps/android` changes, CI also runs Gradle lint, unit tests, APK builds and Android emulator instrumented tests.
 
+CI splits the slow suites over several machines. When a new test file takes more than some 20 seconds, add it to the list in `apps/worker/vitest.config.ts` or `apps/web/vite.config.ts`, so that it starts first.
+
 ## Edit the docs
 
 Edit `docs/deploy.md`, `docs/architecture.md`, `docs/api.md` and `docs/releases.md` in the root `docs/` directory. The docs build (`apps/docs/scripts/sync-docs.mjs`) copies them into the site and extracts the grant table for the concepts page. Edit `docs/android.md` in `docs/` for Android build and signing details, and other site pages under `apps/docs/src/content/docs/`.

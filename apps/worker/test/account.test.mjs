@@ -31,9 +31,11 @@ it('deletes everything of an owner, ends what others were doing there, and leave
   await json(f.device + '/webhooks', owner, 'POST', { name: 'Stream', rules }, 201);
   await json('/push', owner, 'PUT', push('owner'), 204);
   await json(f.device + '/commands', owner, 'POST', vibrate);
+  // While it lasts the device is busy for everybody else.
+  await expect.poll(async () => (await json(f.device + '/state')).mode, { timeout: 3000 }).toBe(null);
   const live = await w.live(f, vera);
-  live.hold(10);
-  await expect.poll(() => live.last()?.acknowledgedLevel).toBe(10);
+  live.hold(15);
+  await expect.poll(() => live.last()?.acknowledgedLevel, { timeout: 3000 }).toBe(15);
 
   await json('/me', owner, 'DELETE', undefined, 204);
   await expect.poll(() => live.closed()).toBe(4403);

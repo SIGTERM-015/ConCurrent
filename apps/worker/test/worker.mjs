@@ -70,6 +70,8 @@ export async function startWorker(extraBindings = {}) {
     const known = url.searchParams.get('Username') === 'ada' && url.searchParams.get('ApiKey') === 'key';
     server.addEventListener('close', () => provider.brokers.delete(socket));
     server.addEventListener('message', ({ data }) => {
+      // Sent before the other side knew that this one closed, so it never arrived.
+      if (!provider.brokers.has(socket)) return;
       const message = JSON.parse(data);
       if (!known) return answer(true, 'Not authorized for ' + url.search);
       if (message.Operation === 'PING') return answer(false, 'PONG');

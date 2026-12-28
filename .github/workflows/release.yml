@@ -1,4 +1,6 @@
 name: release
+# deploy-docs reads it, to run only after a stable one.
+run-name: release ${{ inputs.channel || 'nightly' }}
 
 # Publishes ConCurrent and deploys it. One Worker bundle, two channels and one plan, scripts/release.mjs:
 #

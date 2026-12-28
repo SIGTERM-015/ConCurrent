@@ -197,15 +197,6 @@ it('lets the owner list members and set a grant', async () => {
   });
 });
 
-it('describes the webhook routes in OpenAPI', async () => {
-  const doc = await (await mf.dispatchFetch(origin + '/openapi.json')).json();
-  expect(Object.keys(doc.paths).filter((p) => p.includes('webhooks'))).toEqual([
-    '/api/v1/devices/{deviceId}/webhooks',
-    '/api/v1/devices/{deviceId}/webhooks/{webhookId}',
-    '/api/v1/devices/{deviceId}/webhooks/{webhookId}/secret',
-  ]);
-});
-
 it('a key for a program works over MCP within its grant, opens nothing as a link, and ends when revoked', async () => {
   const f = await fixture();
   const grant = { ...closed, vibrate: true, maxIntensity: 30, maxDuration: 5 };

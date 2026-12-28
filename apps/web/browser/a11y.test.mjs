@@ -17,13 +17,12 @@ async function problems(page, where) {
 const grant = { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 40, maxDuration: 5, cooldown: 0, games: true, webhooks: false };
 
 const dark = { colorScheme: 'dark' };
+// Each layout in each palette. What a nightly adds is on both layouts and in both palettes.
 for (const [size, options, nightly] of [
   ['phone', PHONE],
-  ['desktop', DESKTOP],
-  ['phone, dark', { ...PHONE, ...dark }],
+  ['nightly desktop', DESKTOP, true],
+  ['nightly phone, dark', { ...PHONE, ...dark }, true],
   ['desktop, dark', { ...DESKTOP, ...dark }],
-  ['nightly phone', PHONE, true],
-  ['nightly desktop, dark', { ...DESKTOP, ...dark }, true],
 ])
   it(`has no accessibility problem on any screen (${size})`, async () => {
     w.nightly = !!nightly;

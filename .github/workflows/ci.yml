@@ -11,83 +11,111 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR makes the run of the one before useless. On a branch every commit keeps its own.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      - run: pnpm build
-
-  # The built app in Chromium: the web app alone, then the whole app with fake providers.
-  browser:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @concurrent/e2e exec playwright install --with-deps chromium
-      - run: pnpm build
-      - run: pnpm test:browser
-
-  # Building and testing the Android app takes the longest, and most changes do not touch it.
-  changes:
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
     outputs:
-      android: ${{ steps.diff.outputs.android }}
+      tested: ${{ steps.plan.outputs.tested }}
+      android: ${{ steps.plan.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: diff
+      - id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          # Three dots: what this branch changed, not what `main` did meanwhile. When git cannot tell, it runs.
-          if git diff --quiet "$BASE...HEAD" -- apps/android .github/workflows/ci.yml; then android=false; else android=true; fi
-          echo "android=$android" | tee -a "$GITHUB_OUTPUT"
+        # `shell: bash` turns on pipefail.
+        shell: bash
+        run: bash scripts/ci-plan.sh | tee -a "$GITHUB_OUTPUT"
 
-  android:
-    needs: changes
-    if: needs.changes.outputs.android == 'true'
+  check:
+    needs: plan
+    if: needs.plan.outputs.tested != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 14
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The app carries the web app, for its offline panel.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+      - run: pnpm test:quick
+
+  # These wait for real seconds to pass, so they take minutes with the processor idle.
+  worker:
+    needs: plan
+    if: needs.plan.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @concurrent/web build
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @concurrent/worker test --shard=${{ matrix.shard }}/3
+
+  # The web app alone, in Chromium.
+  web:
+    needs: plan
+    if: needs.plan.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          distribution: temurin
-          java-version: "17"
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @concurrent/web exec playwright install chromium
+      - run: pnpm --filter @concurrent/web test:browser --shard=${{ matrix.shard }}/2
+
+  # The build that ships, in Chromium with fake providers.
+  e2e:
+    needs: plan
+    if: needs.plan.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm --filter @concurrent/e2e exec playwright install chromium
+      - run: pnpm build
+      - run: pnpm --filter @concurrent/e2e test:browser
+
+  # The Android app takes the longest, and most changes do not touch it.
+  android:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          android: true
       # Maven Central answers 429 to busy runners, and Gradle does not try again after that.
       - name: Download Android for the unit tests
         working-directory: apps/android
@@ -97,12 +125,46 @@ jobs:
             sleep "$pause"
           done
           exit 1
-      - name: Lint, unit test and assemble APK
+      # Not `test`, which runs the same tests again on the release variant, where none of them does anything else.
+      - name: Lint and unit test
         working-directory: apps/android
-        run: ./gradlew lint test assembleDebug assembleRelease
-      - name: Assemble the nightly app
+        run: ./gradlew lint testDebugUnitTest
+
+  # The two apps as they ship. Each has a manifest and icons of its own for R8 to shrink.
+  android-release:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, nightly]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          android: true
+      - working-directory: apps/android
+        run: ./gradlew assembleRelease -PconcurrentChannel=${{ matrix.channel }}
+
+  android-emulator:
+    needs: plan
+    if: needs.plan.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          android: true
+      - name: Build the app and its tests
         working-directory: apps/android
-        run: ./gradlew assembleRelease -PconcurrentChannel=nightly
+        run: ./gradlew assembleDebug assembleDebugAndroidTest
       - name: Enable KVM for Android emulator
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -128,12 +190,21 @@ jobs:
             apps/android/app/build/reports/androidTests/
           if-no-files-found: ignore
 
-  # The one check the release plan and branch protection look at.
+  # The one check the release plan and branch protection look at. A job may only be skipped when the plan says so.
   ci-ok:
     if: always()
-    needs: [check, browser, changes, android]
+    needs: [plan, check, worker, web, e2e, android, android-release, android-emulator]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - run: test "${{ needs.check.result }} ${{ needs.browser.result }} ${{ needs.changes.result }}" = "success success success"
-      - run: test "${{ needs.android.result }}" = "${{ needs.changes.outputs.android == 'true' && 'success' || 'skipped' }}"
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '
+            .plan as $plan
+            | $plan.result == "success" and all(del(.plan) | to_entries[];
+                .value.result == (
+                  if (if .key | startswith("android") then $plan.outputs.android != "false" else $plan.outputs.tested != "true" end)
+                  then "success" else "skipped" end))
+          ' <<< "$NEEDS"
