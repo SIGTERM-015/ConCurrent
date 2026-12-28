@@ -2,6 +2,9 @@ import type { Account, DeviceDriver, DriverDependencies, DriverKind, PulseTiming
 import { listOpenShockShockers, OPENSHOCK_TIMING, OpenShockDriver } from './openshock.ts';
 import { listPiShockShockers, PISHOCK_LIVE_TIMING, PiShockDriver } from './pishock.ts';
 
+/** How `keepAwake()` of PiShock does it, for whoever else has one of its shockers. */
+export { NUDGE_MS, SILENCE_MS } from './pishock.ts';
+
 /** The pace of a provider at its best. */
 export const timingFor = (kind: DriverKind): PulseTiming => (kind === 'pishock' ? PISHOCK_LIVE_TIMING : OPENSHOCK_TIMING);
 

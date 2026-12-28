@@ -60,6 +60,7 @@ The demo needs no account and no device.
 </p>
 
 - **Android app** with a home-screen widget that sends without opening the app, and a notification to pause or take it off that says who used it last. [Download the APK](https://github.com/SIGTERM-015/ConCurrent/releases) or read [how it works](docs/android.md).
+- **Hub on a USB cable.** Plug a PiShock hub into your Android phone and it runs through the phone, with the screen off and without internet too. [How it works](https://docs.concurrent.sigterm.vodka/android-widgets/).
 - **iPhone button** through Apple's Shortcuts, for the home screen, the Action button or Siri.
 - **Installable web app**, light and dark.
 

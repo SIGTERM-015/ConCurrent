@@ -10,7 +10,7 @@ import { useShell } from '../ui/shell';
 export function Botones({ api, device, whose }: { api: ApiClient; device: Device; whose?: (userId: string) => string | undefined }) {
   const { toast } = useShell();
   const [keys, setKeys] = useState<DeviceKeyView[]>([]);
-  const load = () => api.keys(device.id).then(setKeys, (error) => toast(explain(error)));
+  const load = () => api.keys(device.id).then((all) => setKeys(all.filter((key) => !key.cable)), (error) => toast(explain(error)));
   useEffect(() => void load(), [device]);
   const revoke = async (key: DeviceKeyView) => {
     try {

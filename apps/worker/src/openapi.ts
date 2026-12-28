@@ -48,7 +48,7 @@ function document() {
   for (const [name, description, bearerFormat] of [
     ['ClerkBearer', 'Clerk session JWT', 'JWT'],
     ['GuestToken', 'cg_ and the code of an API key or a public link. Make a key in the app, under Access, Advanced, API', 'opaque'],
-    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, revoking itself, and optionally sending one fixed shot on one device. One made for a notification also reads the device, pauses it and takes it off', 'opaque'],
+    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, revoking itself, and optionally sending one fixed shot on one device. One made for a notification also reads the device, pauses it and takes it off. One made for a cable also puts it on, and takes the orders for the hub', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {
       type: 'http',
@@ -99,7 +99,7 @@ function document() {
     const params = Object.fromEntries(
       [...path.matchAll(/\{(\w+)\}/g)].map((m) => [m[1]!, z.string().min(1)]),
     );
-    const security: Array<Record<string, string[]>> = path.endsWith('/keys/self') ? [] : [{ ClerkBearer: [] }];
+    const security: Array<Record<string, string[]>> = /\/(?:keys\/self|cable)$/.test(path) ? [] : [{ ClerkBearer: [] }];
     if (guest) security.push({ GuestToken: [] });
     if (path.endsWith('/live')) security.push({ LiveProtocol: [] });
     if (deviceKey) security.push({ DeviceKey: [] });
@@ -227,6 +227,7 @@ function document() {
     undefined,
     true,
   );
+  route('get', devices + '/cable', 'WebSocket upgrade for the phone that has the hub on its cable, with its key. It takes the orders for the hub and answers each', 101, undefined, undefined, false, true);
   for (const [path, summary, schema] of [
     [
       '/healthz',

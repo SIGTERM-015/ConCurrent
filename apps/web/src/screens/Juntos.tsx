@@ -4,14 +4,14 @@ import { modeLabel, percent } from '../ui/format';
 import { t } from '../ui/language';
 import { Sheet } from '../ui/sheet';
 
-/** Why a device that goes along is not doing its part, or null. */
-export function troubleOf({ state, device, modes }: ControlSession, online: boolean | null, mode: Mode | null): string | null {
+/** Why a device that goes along is not doing its part, or null. `now` is the device as it is now. */
+export function troubleOf({ state, device, modes }: ControlSession, { online, cable }: Device = device, mode: Mode | null): string | null {
   if (state.link === 'ended') return t('ya no tienes acceso.', 'you no longer have access.');
   if (state.link === 'lost') return t('sin conexión.', 'no connection.');
   if (!device.worn) return t('nadie lo lleva puesto.', 'nobody is wearing it.');
   if (device.grant.paused) return t('en pausa.', 'paused.');
   if (mode && !modes.includes(mode)) return t(`no puedes usar ${modeLabel[mode]}.`, `you can't use ${modeLabel[mode]}.`);
-  if (online === false && !state.simulated) return t('está apagado.', 'is off.');
+  if (online === false && !state.simulated) return cable ? t('el móvil del cable no está conectado.', 'the phone on the cable is not connected.') : t('está apagado.', 'is off.');
   if (state.busy && !device.owner) return t('ocupado.', 'busy.');
   return state.notice;
 }
@@ -36,7 +36,7 @@ export function Juntos({ device, devices, others, mode, onChoose, onClose }: Pro
         .filter((d) => d.id !== device.id)
         .map((d) => {
           const session = others.find((o) => o.device.id === d.id);
-          const trouble = session && troubleOf(session, d.online, mode);
+          const trouble = session && troubleOf(session, d, mode);
           const detail = trouble ? trouble[0]!.toUpperCase() + trouble.slice(1) : d.owner ? t('Tuyo', 'Yours') : `${d.ownerName ? t(`De ${d.ownerName} · `, `From ${d.ownerName} · `) : ''}${t('Hasta', 'Up to')} ${percent(d.cap)}`;
           return (
             <label class="together" key={d.id}>

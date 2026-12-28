@@ -2,7 +2,7 @@
 import { invitationCode } from '@concurrent/core';
 
 export interface Auth {
-  readonly kind: 'clerk' | 'guest' | 'demo';
+  readonly kind: 'clerk' | 'guest' | 'demo' | 'offline';
   /** What the person knows the account by. */
   readonly name?: string | undefined;
   signedIn(): boolean;
@@ -35,6 +35,9 @@ export const demoAuth: Auth = {
   token: async () => null,
   signOut: leave,
 };
+
+/** The owner, on the phone that has the hub on its cable. Nobody else gets to that page. */
+export const offlineAuth: Auth = { ...demoAuth, kind: 'offline' };
 
 /** Everyone with a public link has the same code, so each browser adds an id of its own. */
 export const guestAuth = (code: string, token = `cg_${code}_${crypto.randomUUID()}`): Auth => ({

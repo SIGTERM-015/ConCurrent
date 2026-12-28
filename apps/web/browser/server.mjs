@@ -90,10 +90,10 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     },
     token: (sub) => jwt(sub, w.tokenLife),
     hits: (method, path) => w.requests.filter((r) => r.method === method && path.test(r.path)),
-    /** A person with a linked device, ready to use. */
-    seed({ linked = true, kind = 'pishock', online = null } = {}) {
+    /** A person with a linked device, ready to use. `shocker` is the number PiShock gave it. */
+    seed({ linked = true, kind = 'pishock', online = null, shocker = null } = {}) {
       const space = { id: randomUUID(), name: 'Mi espacio', ownerId: 'ada' };
-      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online, worn: true, warn: null, paused: false, pausedUntil: null };
+      const device = { id: randomUUID(), name: 'Collar', spaceId: space.id, kind, online, shocker, worn: true, warn: null, paused: false, pausedUntil: null };
       w.spaces.push(space);
       w.devices.push(device);
       w.members.push({ spaceId: space.id, userId: 'ada', name: 'Ada', grants: {} });
@@ -119,7 +119,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     if (!result.success) w.violations.push(`${where}: ${result.error.message}`);
     return value;
   };
-  const isLinked = (id) => w.connections.some((c) => c.deviceIds.includes(id));
+  /** The hub is on the cable of a phone, which has a key for it. */
+  const onCable = (id) => w.keys.some((k) => k.deviceId === id && k.cable);
+  const isLinked = (id) => onCable(id) || w.connections.some((c) => c.deviceIds.includes(id));
   const outputOf = (id) => {
     if (!w.outputs.has(id)) w.outputs.set(id, { mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: null, stopUnconfirmed: false });
     return w.outputs.get(id);
@@ -184,9 +186,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
   const toldOf = (member, id) => ({ told: !!member?.told?.[id], takes: member?.takes?.[id] ?? null });
   const viewOf = ({ device, owner, grant, actor }) => {
     const space = w.spaces.find((s) => s.id === device.spaceId);
-    const { id, name, spaceId, kind, online } = device;
+    const { id, name, spaceId, kind, online, shocker = null } = device;
     const ownerName = w.members.find((m) => m.spaceId === spaceId && m.userId === space.ownerId)?.name ?? null;
-    return { id, name, spaceId, kind, owner, grant, ownerName, ...(owner ? { told: false, takes: null } : toldOf(w.members.find((m) => m.userId === actor.id), id)), worn: device.worn, warn: device.warn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), online: isLinked(id) ? online : null, lastUse: (owner && w.uses[0]) || null };
+    return { id, name, spaceId, kind, owner, grant, ownerName, ...(owner ? { told: false, takes: null } : toldOf(w.members.find((m) => m.userId === actor.id), id)), worn: device.worn, warn: device.warn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), cable: onCable(id), shocker: owner ? shocker : null, online: isLinked(id) ? online : null, lastUse: (owner && w.uses[0]) || null };
   };
 
   const linkView = (id) => {
@@ -354,10 +356,13 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(StateFrameSchema, frameOf(id, actor));
       }
       case 'POST devices/:id/keys': {
-        const { name, shot = null, notice } = read(DeviceKeyInputSchema);
+        const { name, shot = null, notice, cable } = read(DeviceKeyInputSchema);
+        if (cable && !access.owner) return fail(403, 'owner_required');
         const secret = 'ck_' + randomUUID().replaceAll('-', '').padEnd(43, 'x');
-        const key = { id: randomUUID(), deviceId: id, userId: actor.id, name, shot, notice: !!notice, createdAt: new Date().toISOString() };
+        const key = { id: randomUUID(), deviceId: id, userId: actor.id, name, shot, notice: !!notice, cable: !!cable, createdAt: new Date().toISOString() };
+        if (cable) w.keys = w.keys.filter((k) => k.deviceId !== id || !k.cable);
         w.keys.push(key);
+        if (cable) changedOn(id);
         return ok(DeviceKeyCreatedSchema, { ...key, secret }, 201);
       }
       case 'GET oauth/:id':
@@ -400,9 +405,12 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(PushKeyViewSchema, { publicKey: 'BPush---' });
       case 'GET devices/:id/keys':
         return ok(z.array(DeviceKeyViewSchema), w.keys.filter((k) => k.deviceId === id));
-      case 'DELETE devices/:id/keys/:id':
+      case 'DELETE devices/:id/keys/:id': {
+        const cable = onCable(id);
         w.keys = w.keys.filter((k) => k.id !== subId);
+        if (cable && !onCable(id)) changedOn(id);
         return none;
+      }
       case 'POST devices/:id/stop':
         return stop(id) ? ok(StateFrameSchema, frameOf(id, actor)) : fail(502, 'stop_failed', w.stopRefused);
     }

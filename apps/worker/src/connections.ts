@@ -34,37 +34,46 @@ export async function linkDevice(env: Env, device: Device, link: DeviceLink) {
     .run();
 }
 
-export async function isLinked(db: D1Database, deviceId: string) {
-  return (await db.prepare('SELECT 1 FROM device_connections WHERE deviceId=?').bind(deviceId).first()) !== null;
-}
-
-/** Changes whenever the device is linked again. Null without an account. */
-export async function linkOf(db: D1Database, deviceId: string) {
-  return db
-    .prepare("SELECT connectionId || '/' || remoteCiphertext AS link FROM device_connections WHERE deviceId=?")
-    .bind(deviceId)
-    .first<string>('link');
-}
-
-export type LinkedDriver = DeviceDriver & { link: string; sealedAccount: string };
+type Linked = { id: string; ciphertext: string; remoteCiphertext: string };
+/** `link` changes whenever the device is linked again, and whenever its hub goes on or off a cable. */
+type Way = { link: string } & (({ cable: 0 } & Linked) | ({ cable: 1 } & (Linked | { id: null })));
 
 /**
- * The provider driver of a linked device, or null when it has no account. `known` is returned again while the link
- * and the account are the same, because a driver may hold a connection to the provider.
+ * Where everything for a device goes: to the phone that has its hub on a cable, or else to its provider account. Null
+ * without either. It is one read, so nobody sees half of a change.
  */
-export async function connectedDriver(env: Env, deviceId: string, known: LinkedDriver | null = null): Promise<LinkedDriver | null> {
-  const row = await env.DB.prepare(
-    `SELECT c.id,c.ciphertext,l.remoteCiphertext FROM device_connections l
-    JOIN connections c ON c.id=l.connectionId WHERE l.deviceId=?`,
-  )
+export async function wayOf(db: D1Database, deviceId: string) {
+  return db
+    .prepare(
+      `SELECT COALESCE(k.id,c.id || '/' || l.remoteCiphertext) AS link,k.id IS NOT NULL AS cable,c.id,c.ciphertext,l.remoteCiphertext
+      FROM devices d LEFT JOIN device_keys k ON k.deviceId=d.id AND k.cable IS NOT NULL
+      LEFT JOIN device_connections l ON l.deviceId=d.id LEFT JOIN connections c ON c.id=l.connectionId
+      WHERE d.id=? AND COALESCE(k.id,c.id) IS NOT NULL`,
+    )
     .bind(deviceId)
-    .first<{ id: string; ciphertext: string; remoteCiphertext: string }>();
-  if (!row) return null;
-  const link = row.id + '/' + row.remoteCiphertext;
-  if (known?.link === link && known.sealedAccount === row.ciphertext) return known;
-  const account = await accountOf(env, row);
-  const remoteId = await unseal(env.CREDENTIALS_KEY, deviceId + '/' + row.id, row.remoteCiphertext);
-  return Object.assign(createDriver(account, remoteId, deps(env, account.kind)), { link, sealedAccount: row.ciphertext });
+    .first<Way>();
+}
+export const linkOf = async (db: D1Database, deviceId: string) => (await wayOf(db, deviceId))?.link ?? null;
+
+const remoteIdOf = (env: Env, deviceId: string, { id, remoteCiphertext }: Linked) =>
+  unseal(env.CREDENTIALS_KEY, deviceId + '/' + id, remoteCiphertext);
+/** The number of the shocker in the hub of its owner. Null for a share, and without an account. */
+export async function shockerOf(env: Env, deviceId: string, way: Way) {
+  const number = way.id !== null && /^shocker:(\d+)$/.exec(await remoteIdOf(env, deviceId, way))?.[1];
+  return number ? Number(number) : null;
+}
+
+export type LinkedDriver = DeviceDriver & { link: string; sealedAccount?: string };
+
+/**
+ * The provider driver of a linked device. `known` is returned again while the link and the account are the same,
+ * because a driver may hold a connection to the provider.
+ */
+export async function driverOf(env: Env, deviceId: string, way: Extract<Way, { cable: 0 }>, known: LinkedDriver | null = null): Promise<LinkedDriver> {
+  const { link, ciphertext } = way;
+  if (known?.link === link && known.sealedAccount === ciphertext) return known;
+  const [account, remoteId] = await Promise.all([accountOf(env, way), remoteIdOf(env, deviceId, way)]);
+  return Object.assign(createDriver(account, remoteId, deps(env, account.kind)), { link, sealedAccount: ciphertext });
 }
 
 export async function shockersOf(env: Env, spaceId: string, connectionId: string) {

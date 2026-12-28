@@ -53,6 +53,12 @@
     <string name="worn_take_off">Take it off</string>
     <string name="worn_failed">That did not get through. Tap again.</string>
 
+    <string name="cable_channel" translatable="false">Cable</string>
+    <string name="cable_connected">Connected</string>
+    <string name="cable_out">No cable</string>
+    <string name="cable_turn_off">Turn off</string>
+    <string name="old_webview">Update Android System WebView</string>
+
     <string name="who_owner">You</string>
     <string name="who_unnamed">No name</string>
     <string name="who_guest">Public link</string>

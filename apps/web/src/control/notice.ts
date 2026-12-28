@@ -2,12 +2,15 @@
 // page only gives it a key, over the channel that Chrome keeps between a site and its own verified app.
 import type { ApiClient, Device } from '../api/client';
 import { language, t } from '../ui/language';
+import { theme } from '../ui/theme';
 import { installedIn, noteInstalled } from './update';
 
 const APP_KEY = 'concurrent-app';
 /** The language the app draws in. Only an app that can change it says so. */
 const LANGUAGE_KEY = 'concurrent-app-language';
 const NOTICES_KEY = 'concurrent-notices';
+/** This phone has a hub on its cable, so the app has a panel that needs no server. */
+const OFFLINE_KEY = 'concurrent-app-offline';
 
 /** An app that can show it opens the page with `?android` and how many it has. Older ones do not, and neither does a browser. */
 export function noteApp() {
@@ -19,7 +22,9 @@ export function noteApp() {
   if (app) noteInstalled(app);
   const speaks = url.searchParams.get('language');
   if (speaks) sessionStorage.setItem(LANGUAGE_KEY, speaks);
-  for (const name of ['android', 'app', 'version', 'revision', 'language']) url.searchParams.delete(name);
+  if (url.searchParams.get('offline') === '1') sessionStorage.setItem(OFFLINE_KEY, '1');
+  else sessionStorage.removeItem(OFFLINE_KEY);
+  for (const name of ['android', 'app', 'version', 'revision', 'language', 'offline']) url.searchParams.delete(name);
   history.replaceState(null, '', url);
   sessionStorage.setItem(APP_KEY, nightly ? 'nightly' : '1');
   // Installed again: what the last one had is gone.
@@ -39,6 +44,14 @@ export async function tellLanguage() {
 }
 export const inNightlyApp = () => sessionStorage.getItem(APP_KEY) === 'nightly';
 export const inApp = () => sessionStorage.getItem(APP_KEY) !== null && 'PushManager' in window;
+
+/** A link that only our own app can take. */
+export const appIntent = (to: string, nightly: boolean, extras: Record<string, string | number>) => {
+  const all = Object.entries(extras).map(([name, value]) => `${typeof value === 'number' ? 'i' : 'S'}.${name}=${encodeURIComponent(value)};`);
+  return `intent://${to}#Intent;scheme=concurrent;package=app.concurrent.android${nightly ? '.nightly' : ''};${all.join('')}end`;
+};
+/** The way into the offline panel, or null without one. Chrome only opens an app from a tap, so it is always a link. */
+export const offlineLink = () => (sessionStorage.getItem(OFFLINE_KEY) ? appIntent('offline', inNightlyApp(), { language, theme: theme() }) : null);
 
 /** For each device, the key this phone has and where it takes pushes, empty when the app lost it. Null when the person said no. */
 type Notices = Record<string, { key: string; push: string } | null>;

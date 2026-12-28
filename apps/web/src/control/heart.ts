@@ -56,8 +56,8 @@ interface BandDevice extends EventTarget {
 }
 type Bluetooth = { requestDevice(options: { filters: Array<{ services: string[] }> }): Promise<BandDevice> };
 const bluetooth = () => (navigator as Navigator & { bluetooth?: Bluetooth }).bluetooth;
-/** Chrome and Edge, on Android and on computers. Not Safari nor Firefox. */
-export const canUseBand = () => bluetooth() !== undefined;
+/** Chrome and Edge, on Android and on computers. Not Safari nor Firefox, and not the offline panel. */
+export const canUseBand = () => bluetooth() !== undefined && !window.concurrentHub;
 
 const SILENT_MS = 5000;
 const RETRY_MS = [500, 2000, 5000, 10_000];

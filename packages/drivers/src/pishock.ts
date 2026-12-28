@@ -27,8 +27,8 @@ const LOOK_MS = 30_000;
 const STOP_ANSWER_MS = 250;
 const MAX_MS = 15_000;
 /** A shocker that hears nothing falls asleep. This is how often OpenShock's hubs speak to theirs, and for how long. */
-const SILENCE_MS = 60_000;
-const NUDGE_MS = 300;
+export const SILENCE_MS = 60_000;
+export const NUDGE_MS = 300;
 
 type PiShockAccount = Extract<Account, { kind: 'pishock' }>;
 const OPERATION: Record<DriverMode, 0 | 1 | 2> = { shock: 0, vibrate: 1, sound: 2 };

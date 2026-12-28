@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a PiShock hub is on a cable. The maker is 0x1A86, and its chips 0x7523 in the Next and 0x55D4 in the Lite. -->
+<resources>
+    <usb-device
+        product-id="29987"
+        vendor-id="6790" />
+    <usb-device
+        product-id="21972"
+        vendor-id="6790" />
+</resources>

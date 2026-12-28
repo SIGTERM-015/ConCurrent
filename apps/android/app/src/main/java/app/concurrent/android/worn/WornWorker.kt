@@ -12,6 +12,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.concurrent.android.cable.CableKeyStore
+import app.concurrent.android.cable.CableService
 import java.util.concurrent.TimeUnit
 
 /** Reads the devices again: a push can be lost, and a phone that restarts forgets its notifications. */
@@ -50,6 +52,7 @@ class WornWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 class WornStartReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (CableKeyStore(context).all().isNotEmpty()) CableService.start(context)
         if (WornKeyStore(context).all().isEmpty()) return
         WornWorker.schedule(context)
         WornWorker.runNow(context)

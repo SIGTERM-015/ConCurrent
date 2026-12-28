@@ -23,7 +23,7 @@ import {
   type UseView,
 } from '@concurrent/core';
 import { t } from '../ui/language';
-import { ApiError, toDevice, type ApiClient, type DeviceChange, type InvitationInput, type LiveHandlers, type LiveLink } from './client';
+import { ApiError, changed, toDevice, type ApiClient, type DeviceChange, type InvitationInput, type LiveHandlers, type LiveLink } from './client';
 
 const ME = 'tu';
 const OWNER_GRANT: Grant = {
@@ -83,6 +83,8 @@ export class DemoClient implements ApiClient {
       owner: false,
       ownerName: 'Inés',
       linked: false,
+      cable: false,
+      shocker: null,
       worn: true,
       warn: null,
       told: false,
@@ -101,6 +103,8 @@ export class DemoClient implements ApiClient {
       owner: true,
       ownerName: t('Tú', 'You'),
       linked: false,
+      cable: false,
+      shocker: null,
       worn: true,
       warn: null,
       told: false,
@@ -153,16 +157,14 @@ export class DemoClient implements ApiClient {
     return toDevice(this.view(deviceId));
   }
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
-    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, worn: true, warn: null, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null, grant: OWNER_GRANT };
+    const view: DeviceView = { id: id(), spaceId, ...input, owner: true, ownerName: t('Tú', 'You'), linked: false, cable: false, shocker: null, worn: true, warn: null, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null, grant: OWNER_GRANT };
     this.views.push(view);
     this.people.set(view.id, [{ userId: ME, name: t('Tú', 'You'), kind: 'owner', told: false, takes: null, reachable: false, grant: OWNER_GRANT }]);
     return toDevice(view);
   }
   async updateDevice(deviceId: string, change: DeviceChange) {
     const view = this.view(deviceId);
-    if ('pausedUntil' in change) Object.assign(view, { paused: true, ...change });
-    else if ('paused' in change || ('worn' in change && !change.worn && view.pausedUntil)) Object.assign(view, { paused: false, pausedUntil: null }, change);
-    else Object.assign(view, change);
+    Object.assign(view, changed(view, change));
     if (!view.worn) this.output(deviceId).end();
     return this.device(deviceId);
   }

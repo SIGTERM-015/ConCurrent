@@ -26,6 +26,8 @@ export type Actor =
       shot: DeviceKeyShot | null;
       /** Made for the notification of a phone, so it may pause the device and take it off. */
       notice: boolean;
+      /** Made for the phone that has the hub on its cable, so it may also put the device on, and it takes the orders. */
+      cable: boolean;
       expires: number;
     }
   /** A program that a person authorised. `session` is the one place it is connected from. */

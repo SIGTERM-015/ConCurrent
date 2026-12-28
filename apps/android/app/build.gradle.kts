@@ -1,4 +1,5 @@
 import java.io.File
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.android.application)
@@ -56,6 +57,32 @@ val robolectricJars = tasks.register<Sync>("robolectricJars") {
     from(robolectricAndroid)
     into(layout.buildDirectory.dir("robolectric"))
 }
+
+/** The web app goes in the app for the offline panel, without what is only for a browser or for a nightly. */
+abstract class WebAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val dist: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @get:Inject
+    abstract val files: FileSystemOperations
+
+    @TaskAction
+    fun write() {
+        if (dist.none { it.name == "index.html" }) throw GradleException("The web app is not built. Run `pnpm build` first.")
+        files.sync {
+            from(dist)
+            into(assets.dir("web"))
+        }
+    }
+}
+val webAssets = tasks.register<WebAssets>("webAssets") {
+    dist.from(fileTree("../../web/dist") { exclude("sw.js", "og.jpg", "**/manifest.webmanifest", if (nightly) "nightly/**/*.png" else "nightly/**") })
+}
+androidComponents.onVariants { it.sources.assets?.addGeneratedSourceDirectory(webAssets, WebAssets::assets) }
 
 android {
     namespace = "app.concurrent.android"
@@ -152,6 +179,8 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.webkit)
+    implementation(libs.usb.serial)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
 

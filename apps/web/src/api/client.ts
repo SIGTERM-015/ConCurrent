@@ -73,6 +73,13 @@ export function toDevice(view: DeviceView): Device {
   return { ...view, cap, start: Math.min(20, cap) };
 }
 
+/** A device after its owner changed it. Whoever has no server to ask does as it does. */
+export function changed(view: DeviceView, change: DeviceChange): DeviceView {
+  if ('pausedUntil' in change) return { ...view, paused: true, ...change };
+  const resumed = 'paused' in change || ('worn' in change && !change.worn && view.pausedUntil !== null);
+  return { ...view, ...(resumed && { paused: false, pausedUntil: null }), ...change };
+}
+
 export const MODES: readonly Mode[] = ['vibrate', 'sound', 'shock'];
 export function allowedModes({ grant, owner }: Pick<DeviceView, 'grant' | 'owner'>): Mode[] {
   return MODES.filter((mode) => owner || (grant[mode] && grant.maxIntensity > 0));
@@ -101,7 +108,7 @@ export interface LiveLink {
 }
 
 export interface ApiClient {
-  readonly kind: 'http' | 'demo';
+  readonly kind: 'http' | 'demo' | 'offline';
   me(): Promise<MeView>;
   /** Everything of this person on the server. */
   deleteMe(force?: boolean): Promise<void>;
@@ -169,6 +176,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The key of the phone that has this device on its cable. Its name is the one of the phone. */
+export const cableKey = async (api: ApiClient, deviceId: string) => (await api.keys(deviceId)).find((key) => key.cable);
+
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 /** `fresh` skips any cached token. */
 export type TokenSource = (fresh?: boolean) => Promise<string | null>;
@@ -195,7 +205,7 @@ export async function loadInvitation(id: string, fetcher: Fetcher = browserFetch
 }
 
 export class HttpClient implements ApiClient {
-  readonly kind = 'http';
+  readonly kind: ApiClient['kind'] = 'http';
   private commands = new AbortController();
 
   constructor(

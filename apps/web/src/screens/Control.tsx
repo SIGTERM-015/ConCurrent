@@ -36,14 +36,14 @@ type Props = {
 const capName = (device: Device) => (device.ownerName ? t(`Límite de ${device.ownerName}`, `${device.ownerName}'s limit`) : t('Tu límite', 'Your limit'));
 
 /** What the light says. The first that is true wins, for everyone alike. Green is that an order would be felt. */
-function lightOf(state: ControlState, { worn, paused, online }: Device): [string, string] {
+function lightOf(state: ControlState, { worn, paused, online, cable }: Device): [string, string] {
   if (state.link === 'ended') return ['bad', t('Sin acceso', 'No access')];
   if (state.link === 'lost') return ['bad', t('Sin conexión', 'Offline')];
   if (!worn) return ['', t('Quitado', 'Not worn')];
   if (state.link === 'connecting') return ['', t('Conectando', 'Connecting')];
   if (paused) return ['half', t('En pausa', 'Paused')];
   if (state.simulated) return ['', t('Simulador', 'Simulator')];
-  if (online === false) return ['bad', t('Aparato apagado', 'Device off')];
+  if (online === false) return ['bad', cable ? t('Móvil sin conexión', 'Phone offline') : t('Aparato apagado', 'Device off')];
   return state.busy ? ['busy', t('Ocupado', 'Busy')] : ['good', t('Puesto', 'Worn')];
 }
 
@@ -99,12 +99,14 @@ function captionOf(state: ControlState, device: Device, online: boolean | null, 
         ? t('Lo está usando otra persona. Si tocas, tomas el control.', 'Someone else is using it. Touch to take over.')
         : t('Lo está usando otra persona.', 'Someone else is using it.'),
     ];
+  // Whatever the last hold ended with, this is why, and it is said once.
+  if (online === false && device.cable) return [t('El móvil del cable no está conectado', 'The phone on the cable is not connected'), ''];
   if (state.notice) return [t('No se envía nada', 'Nothing is being sent'), state.notice];
   if (state.mode === null)
     return device.grant.shock
       ? [t('Elige un modo', 'Pick a mode'), t('Aquí solo puedes usar Electro.', 'You can only use Shock here.')]
       : [t('Solo puedes mirar', 'You can only watch'), t(`${host} decide qué puedes usar.`, `${host} decides what you can use.`)];
-  if (online === false && !state.simulated) return [t('El aparato está apagado', 'The device is off'), t('O no tiene red.', 'Or it has no network.')];
+  if (online === false && !state.simulated) return [t('El aparato está apagado', 'The device is off'), window.concurrentHub ? '' : t('O no tiene red.', 'Or it has no network.')];
   if (how.touch === 'juegos') return table.caption;
   if (how.touch === 'toque') return [ONCE, t(`Envía ${percent(state.level)} durante ${secondsText(how.ms)}.`, `Sends ${percent(state.level)} for ${secondsText(how.ms)}.`)];
   if (how.touch === 'azar') return [
@@ -189,6 +191,8 @@ export function Control({ session, state, online, devices, others, onChoose, onC
   /** Nobody wears it, so there is nothing to choose or to touch. */
   const away = !device.worn && !frozen;
   const off = online === false && !state.simulated && !frozen && !away;
+  /** The hub is not on the cable, so there is nothing to touch until the app says that it is back. */
+  const gone = off && !!window.concurrentHub;
   const table = useGame(session, state, how);
   const game = how.touch === 'juegos' && !frozen && !away ? table : null;
   const secret = game?.secret ?? false;
@@ -206,7 +210,7 @@ export function Control({ session, state, online, devices, others, onChoose, onC
   const Light = canChange ? 'button' : 'p';
   const names = others.map((o) => o.device.name);
   const troubles = others.flatMap((o) => {
-    const trouble = troubleOf(o, devices.find((d) => d.id === o.device.id)?.online ?? null, state.mode);
+    const trouble = troubleOf(o, devices.find((d) => d.id === o.device.id), state.mode);
     return trouble ? [`${o.device.name}: ${trouble}`] : [];
   });
 
@@ -313,14 +317,14 @@ export function Control({ session, state, online, devices, others, onChoose, onC
         )}
       </div>
       <div class="plate">
-        <Print session={session} state={state} how={how} tune={tune} table={game} away={away} />
+        <Print session={session} state={state} how={how} tune={tune} table={game} away={away} gone={gone} />
         <div class={'caption' + (away || now.grant.paused ? ' told' : '')} role={away ? 'status' : state.notice ? 'alert' : undefined}>
           <strong>{caption}</strong>
           <span>{(!state.notice && !away && troubles[0]) || hint}</span>
         </div>
         {away ? (
           device.owner && <PutOn onPutOn={onPutOn} />
-        ) : off ? (
+        ) : gone ? null : off ? (
           <button class="plain spaced" onClick={onCheck}>
             {t('Comprobar otra vez', 'Check again')}
           </button>
@@ -439,14 +443,14 @@ const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').match
 const RIPPLE_MS = 700;
 
 /** The print itself, the thing to touch and the gauge of what is being sent. Space and Enter hold it, the arrows move it. */
-function Print({ session, state, how, tune, table, away }: { session: ControlSession; state: ControlState; how: How; tune: (change: Partial<How>) => void; table: Table | null; away: boolean }) {
+function Print({ session, state, how, tune, table, away, gone }: { session: ControlSession; state: ControlState; how: How; tune: (change: Partial<How>) => void; table: Table | null; away: boolean; gone: boolean }) {
   const { device } = session;
   const canvas = useRef<HTMLCanvasElement>(null);
   const finger = useRef({ id: -1, startY: 0, start: 0, x: 0.5, y: 0.57 });
   const settings = useRef(how);
   settings.current = how;
   const ring = useRef<number | undefined>(undefined);
-  const hold = useHold(session, (grip) => begin(session, settings, grip, ring.current, table));
+  const hold = useHold(session, (grip) => !gone && begin(session, settings, grip, ring.current, table));
   /** A secret level would show in the ink. */
   const inkLevel = useRef<number | null>(null);
   inkLevel.current = table?.secret ? (table.marked ?? 50) : null;
@@ -517,7 +521,7 @@ function Print({ session, state, how, tune, table, away }: { session: ControlSes
           `Print. ${touchLabel[how.touch]}${state.simulated ? ', on the simulator' : ''}. With a keyboard, use space and the up and down arrows.`,
         )}
         aria-pressed={state.holding}
-        aria-disabled={!state.holding && !session.ready()}
+        aria-disabled={!state.holding && (gone || !session.ready())}
         onPointerDown={(e) => {
           place(e);
           e.preventDefault();

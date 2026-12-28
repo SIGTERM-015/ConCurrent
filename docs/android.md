@@ -62,15 +62,42 @@ Before the app could show notifications, Chrome asked for the permission itself.
 
 A notification with a message, such as somebody else putting their device on, is drawn again by the app with its own icon. The browser cannot read a vector icon from the app and would use its own. Where the browser shows it, `badge` in `sw.js` gives it the icon.
 
+## Hub on a USB cable
+
+A PiShock hub (Next or Lite) can hang from the USB port of its owner's phone. While **cable mode** is on for a device, everything ConCurrent sends to it goes through that phone, also with the screen off, and nothing goes through PiShock. It is on while the device has a key with `cable` ([Worker API](api.md)).
+
+1. When the hub is plugged in, Android offers to open ConCurrent, and saying yes also gives it the permission for the port. The chips of the hub (`1A86:7523` in the Next, `1A86:55D4` in the Lite) are also in many other gadgets, so until it answers `info` the app does not call it a hub. After 30 seconds without an answer it closes the port and leaves. Android forgets the permission when the phone starts again, unless the app was chosen for always, and then it asks when the app is opened.
+2. The first time, the app opens `https://<host>/?cable=<state>&hub=<Next|Lite|Hub>&shockers=<id,id>&phone=<model>`. The page pairs each shocker with a device, creates a key for each and returns via `intent://cable#Intent;scheme=concurrent;...;S.keys=<JSON>;end`. Later, tapping the notification opens it while a shocker of the hub has no key.
+3. The app checks `S.server` and `S.state` as for a widget, encrypts the keys in the same way, and asks for the permission to show notifications. When `S.state` is late or of another set-up, it gives the keys back to the server and opens the set-up again. Without it everything works the same, and no notification is seen.
+4. With the hub ready, the app opens a WebSocket for each device, `GET /api/v1/devices/:id/cable`. An open socket means that the hub is there. It closes when the hub restarts, does not answer or is unplugged. After a cut it tries again within 10 seconds, and at once when the network comes back.
+
+- The hub gets one order at a time. Only the newest pulse of each shocker waits, a stop goes before all of them, and no pulse is longer than a second. When a socket closes, its shocker is stopped.
+- The first message on a socket is the clock of the server. A pulse that took over 1.5 seconds longer to arrive than the quickest message of its socket is dropped, and no pulse is taken before that clock. After an hour without orders the app opens another socket, to compare the clocks again.
+- A hub that did not answer in time may still play what it had. When it is back, the shockers that took no stop get one first.
+- `CableService` is a foreground service that keeps the processor awake while the hub is plugged in. Without the cable it lets the phone sleep, and ends 10 to 18 minutes later, when Android is awake anyway. The mode stays on.
+- Its notification says `Connected`, `Offline` or `No cable`. **Stop** stops the hub at once and then tells the server. Until the server answers, for 5 seconds at most, what still arrives is dropped. **Turn off** ends the mode for the devices of that hub, and the server is told as soon as it can be reached.
+- The answer of the hub to `info` has Wi-Fi passwords in clear. The app keeps only the type of the hub, and the number and the pause of each shocker, and logs nothing of what the hub says.
+
+### Offline panel
+
+Without internet, and in cable mode, the app opens Control by itself (`OfflineActivity`). It is the same web app, copied from `apps/web/dist` into the APK, in a WebView at `https://appassets.androidplatform.net/` that can reach no other address. The rules run in the page, and it gives its orders to the app through `window.concurrentHub`.
+
+- While it is open the sockets are closed. When it goes out of sight, everything is stopped.
+- What is changed there (worn, paused) is kept on the phone. The server is told only what holds others back: that the device was taken off, or a longer pause than the one it has. Putting it on or ending a pause offline counts on that phone alone, because the server may hear of it much later. It is told as soon as there is a network, with or without the hub, and always before a socket opens.
+- When the server answers and nothing was sent for 3 seconds, the app goes back to the web app.
+- The page in the APK is as old as the APK. A change in `apps/web` alone does not publish a new one.
+- It needs a WebView that can talk to the page (`WEB_MESSAGE_LISTENER` and `DOCUMENT_START_SCRIPT`). With an older one it says so and closes.
+
 ## Updates
 
 The web app is always the one on the server, but the APK is installed by hand. The app opens the page with its version and `revision`, the number of commits that changed `apps/android` when it was built. The page reads the latest releases from the GitHub API, where the APK carries the label `Android app, revision <n>`, and offers a download when there is a higher one: on a strip under the header, until **Later**, and in **Your account**. Each app is only told of releases of its own channel, and an app you build yourself is told of none.
 
 ## Build with your own server host
 
-Requires JDK 17 and an Android SDK with API 36 (`ANDROID_HOME`).
+Requires JDK 17 and an Android SDK with API 36 (`ANDROID_HOME`). The app carries the web app, so build that first.
 
 ```sh
+pnpm install && pnpm build
 cd apps/android
 ./gradlew assembleRelease \
   -PconcurrentHost=concurrent.example.com \

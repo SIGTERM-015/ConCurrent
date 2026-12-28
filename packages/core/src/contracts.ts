@@ -44,6 +44,13 @@ export const DeviceViewSchema = DeviceSchema.extend({
   ownerName: z.string().nullable(),
   /** False when no provider account is linked and output goes to the simulator. */
   linked: z.boolean(),
+  /**
+   * The hub is on the USB cable of a phone of its owner, and everything goes through that phone. Nothing goes through
+   * the provider meanwhile, also while the phone is out of reach. Then `online` is false.
+   */
+  cable: z.boolean(),
+  /** The number PiShock gave the shocker, to find it in a hub on a cable. Only its owner is told. */
+  shocker: z.int().nullable(),
   /** The owner has paused everyone else. For them it also shows as `grant.paused`. */
   paused: z.boolean(),
   /** When that pause ends by itself. Null when it is not paused, or until the owner ends it. */
@@ -189,8 +196,10 @@ export const DeviceKeyInputSchema = z
     shot: DeviceKeyShotSchema.nullable().optional(),
     /** For the owner's notification: the key reads the device, pauses it and takes it off, and its phone is told of changes. */
     notice: z.strictObject({ push: PushEndpointSchema }).optional(),
+    /** For the phone of the owner that has the hub on its cable, and which of its shockers this device is. */
+    cable: z.strictObject({ shocker: z.int().nonnegative() }).optional(),
   })
-  .refine((key) => !(key.shot && key.notice), 'A notification sends nothing');
+  .refine((key) => [key.shot, key.notice, key.cable].filter(Boolean).length <= 1, 'A key is for one thing');
 /** PUT /api/v1/push. What a browser gives for a subscription, and the language of its messages. */
 export const PushSubscriptionSchema = z.strictObject({
   endpoint: PushEndpointSchema,
@@ -213,12 +222,35 @@ export const DeviceKeyViewSchema = z.object({
   shot: DeviceKeyShotSchema.nullable(),
   /** Whether it is for the notification of a phone. */
   notice: z.boolean(),
+  /** Whether it is for the phone that has the hub on its cable. */
+  cable: z.boolean(),
   createdAt: z.iso.datetime(),
 });
 /** Returned once from POST /api/v1/devices/:id/keys. */
 export const DeviceKeyCreatedSchema = DeviceKeyViewSchema.extend({
   secret: z.string().regex(/^ck_[A-Za-z0-9_-]{32,}$/),
 });
+
+/**
+ * What goes down GET /api/v1/devices/:id/cable, a WebSocket that the phone with the hub opens with its key. The offline
+ * panel says the same to the app it is in. `n` counts the orders and comes back in the answer. A pulse replaces the one before.
+ */
+export const CableOrderSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    type: z.literal('pulse'),
+    n: z.int(),
+    mode: z.enum(['vibrate', 'sound', 'shock']),
+    intensity: z.int().min(0).max(100),
+    ms: z.int().min(16).max(1000),
+    /** The clock of who sends it. The phone drops a pulse that took much longer to arrive than the quickest message. */
+    at: z.int(),
+  }),
+  z.strictObject({ type: z.literal('stop'), n: z.int() }),
+]);
+/** The first message of the server on each socket, so that also the first pulse can be too late. It has no answer. */
+export const CableClockSchema = z.strictObject({ type: z.literal('clock'), at: z.int() });
+/** Whether the hub took the order. A pulse that a newer one replaced before it reached the hub counts as taken. */
+export const CableAnswerSchema = z.strictObject({ n: z.int(), ok: z.boolean() });
 
 const ModesSchema = z.array(z.enum(['vibrate', 'sound', 'shock']));
 /** GET /api/v1/oauth/request, with the query of the authorization endpoint. What the consent screen shows. */
@@ -269,6 +301,9 @@ export type LiveMessage = z.infer<typeof LiveMessageSchema>;
 export type StateFrame = z.infer<typeof StateFrameSchema>;
 export type LiveFrame = z.infer<typeof LiveFrameSchema>;
 export type PushSubscriptionInput = z.infer<typeof PushSubscriptionSchema>;
+export type CableOrder = z.infer<typeof CableOrderSchema>;
+export type CableClock = z.infer<typeof CableClockSchema>;
+export type CableAnswer = z.infer<typeof CableAnswerSchema>;
 export type DeviceKeyShot = z.infer<typeof DeviceKeyShotSchema>;
 export type DeviceKeyInput = z.infer<typeof DeviceKeyInputSchema>;
 export type DeviceKeyView = z.infer<typeof DeviceKeyViewSchema>;

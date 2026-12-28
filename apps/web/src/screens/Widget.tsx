@@ -2,6 +2,7 @@ import { longestMs, type DeviceKeyCreated, type DeviceKeyShot } from '@concurren
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
+import { appIntent } from '../control/notice';
 import { steps, timeStops } from '../control/stops';
 import { Dial } from '../ui/dial';
 import { modeLabel, percent, secondsText, theirs } from '../ui/format';
@@ -22,10 +23,9 @@ export function widgetRequest(search: string): WidgetRequest | null {
 
 /** The way back into the app, with the key on board. Only our own app can take it. */
 export function returnIntent({ widget, state, nightly }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated, start: number) {
-  const extras = { widget, state, server, device: device.id, name: device.name, key: key.secret, language, ...(key.shot && { mode: key.shot.mode, modes: [key.shot.mode, ...(key.shot.otherModes ?? [])].join() }) };
-  const text = Object.entries(extras).map(([name, value]) => `S.${name}=${encodeURIComponent(value)};`);
-  const numbers = key.shot ? `i.intensity=${start};i.max=${key.shot.intensity};i.durationMs=${key.shot.durationMs};` : '';
-  return `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android${nightly ? '.nightly' : ''};${text.join('')}${numbers}end`;
+  const { mode, otherModes = [], intensity, durationMs } = key.shot ?? {};
+  const shot = mode && { mode, modes: [mode, ...otherModes].join(), intensity: start, max: intensity!, durationMs: durationMs! };
+  return appIntent('widget', nightly, { widget, state, server, device: device.id, name: device.name, key: key.secret, language, ...shot });
 }
 
 const MIN_MS = 300;
