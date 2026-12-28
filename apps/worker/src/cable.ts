@@ -18,6 +18,8 @@ export class Cable implements LinkedDriver {
   readonly timing = timingFor('pishock');
   /** The orders without an answer yet. */
   readonly #waiting = new Map<number, (result: DriverResult) => void>();
+  /** When the last order went to a phone that is gone. The next phone goes on from there. */
+  heardAt = 0;
 
   /** `link` is the key of the phone. `lost` closes a socket that does not answer. */
   constructor(readonly link: string, private readonly ctx: DurableObjectState, private readonly lost: (phone: WebSocket) => void) {}
@@ -58,7 +60,8 @@ export class Cable implements LinkedDriver {
     this.#waiting.get(n)?.(ok ? { ok } : { ok, error: 'The hub did not take the order' });
   }
   /** The socket is over, and no answer comes any more. */
-  drop() {
+  drop(phone?: WebSocket) {
+    if (phone) this.heardAt = Math.max(this.heardAt, phoneOn(phone).heardAt);
     for (const settle of [...this.#waiting.values()]) settle({ ok: false, error: 'The cable phone did not answer' });
   }
 

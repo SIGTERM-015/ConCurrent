@@ -817,11 +817,12 @@ export class DeviceSession extends DurableObject<Env> {
   /** The phone has the hub ready. Its last socket is the one that counts. */
   private plug({ device, actor }: Client): Response {
     const cable = this.cableOf(actor.id);
-    if (cable.phone) this.close(cable.phone, 1000, 'Another one opened');
-    cable.drop();
+    const before = cable.phone;
+    if (before) this.close(before, 1000, 'Another one opened');
+    cable.drop(before);
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [CABLE]);
-    pair[1].serializeAttachment({ device, link: actor.id, n: 0, heardAt: 0 } satisfies Phone);
+    pair[1].serializeAttachment({ device, link: actor.id, n: 0, heardAt: cable.heardAt } satisfies Phone);
     pair[1].send(JSON.stringify({ type: 'clock', at: Date.now() } satisfies CableClock));
     // It also closes this one, when its key went while it was being checked.
     this.ctx.waitUntil(this.refresh(device));
@@ -835,7 +836,7 @@ export class DeviceSession extends DurableObject<Env> {
     const { device, link } = phoneOn(ws);
     const cable = this.cableOf(link);
     if (cable.phone) return;
-    cable.drop();
+    cable.drop(ws);
     const out = this.output;
     // A pulse that is being checked or sent finds out by itself, and its sender is told.
     const ends = out?.link === link && out.nextAt !== Infinity;

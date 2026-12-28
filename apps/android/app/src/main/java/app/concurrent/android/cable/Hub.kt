@@ -16,13 +16,14 @@ data class Pulse(val mode: String, val level: Int, val ms: Int)
 
 /**
  * The PiShock hub at the other end of the cable. It gets one order at a time, and has taken it when it prints it back.
- * Nothing is sent before it says what it has: an order that finds it starting up would run later.
+ * It says what it has a second after it starts, and turns its radio on much later, after the Wi-Fi and PiShock. An order
+ * that comes in between makes it start again, or runs late. So nothing is sent before it is [ready].
  */
 class Hub(
     private val write: (String) -> Unit,
     /** Runs something after that many milliseconds, on the thread that everything here runs on. */
     private val later: (Long, () -> Unit) -> Unit,
-    /** What it has, or null when it is not there any more. */
+    /** What it has, or null when it is not there any more. Also when it gets [ready]. */
     private val onChange: (HubInfo?) -> Unit,
 ) {
     companion object {
@@ -31,10 +32,15 @@ class Hub(
         const val TAKEN_MS = 1000L
         private const val INFO = "TERMINALINFO: "
         private const val TAKEN = "Received JSON: "
+        /** Only a radio that is on says this: once when it starts, and each time it has nothing left to send. Letters get lost. */
+        private val RADIO = Regex("Transmitter loop starting|Transmitter task going|task going sleepy")
     }
 
     var info: HubInfo? = null
         private set
+    private var radio = false
+    /** It takes orders. */
+    val ready get() = radio && info != null
     private val text = StringBuilder()
     private var busy: Order? = null
     /** What waits, by shocker. */
@@ -52,7 +58,8 @@ class Hub(
 
     /** The newest pulse of a shocker takes the place of the one that waits, which counts as taken. */
     fun pulse(shocker: Int, pulse: Pulse, done: (Boolean) -> Unit) {
-        val known = info?.shockers?.find { it.id == shocker } ?: return done(false)
+        val known = info?.shockers?.find { it.id == shocker }
+        if (known == null || !ready) return done(false)
         if (known.paused) {
             // It may not be any more.
             ask()
@@ -68,7 +75,7 @@ class Hub(
 
     /** It goes before every pulse that waits, and throws away the one of its shocker. */
     fun stop(shocker: Int, done: (Boolean) -> Unit) {
-        if (info?.shockers?.any { it.id == shocker } != true) return done(false)
+        if (!ready || info?.shockers?.any { it.id == shocker } != true) return done(false)
         pulses.remove(shocker)?.settle(true)
         stops.getOrPut(shocker) { Order(end(shocker), mutableListOf()) }.done += done
         next()
@@ -78,6 +85,7 @@ class Hub(
     fun quit() {
         for (shocker in playing) if (busy?.value != end(shocker)) write(Order(end(shocker), mutableListOf()).line)
         playing.clear()
+        radio = false
     }
 
     private fun end(shocker: Int) = """"id":$shocker,"op":"end","duration":0"""
@@ -108,15 +116,8 @@ class Hub(
     private fun line(line: String) {
         val at = line.indexOf(INFO)
         when {
-            at >= 0 -> read(line.substring(at + INFO.length))?.let {
-                val was = info
-                if (it == was) return
-                info = it
-                for (gone in pulses.keys - it.shockers.map(Shocker::id).toSet()) pulses.remove(gone)!!.settle(false)
-                // It stopped answering for a while, and may still have played what it had.
-                if (was == null) for (shocker in playing.toList()) stop(shocker) {}
-                onChange(it)
-            }
+            // One that is connected got past its radio, maybe before this app was there to hear it.
+            at >= 0 -> read(line.substring(at + INFO.length))?.let { (has, connected) -> known(has, radio || connected) }
             TAKEN in line -> if ("\"operate\"" in line) {
                 val order = busy ?: return
                 busy = null
@@ -124,10 +125,23 @@ class Hub(
                 next()
             }
             "rst:0x" in line -> {
+                radio = false
                 lost()
                 playing.clear()
             }
+            RADIO.containsMatchIn(line) -> info.let { if (it == null) radio = true else known(it, true) }
         }
+    }
+
+    private fun known(has: HubInfo, on: Boolean) {
+        val was = ready
+        if (has == info && on == radio) return
+        info = has
+        radio = on
+        for (gone in pulses.keys - has.shockers.map(Shocker::id).toSet()) pulses.remove(gone)!!.settle(false)
+        // It stopped answering for a while, and may still have played what it had.
+        if (!was) for (shocker in playing.toList()) stop(shocker) {}
+        onChange(has)
     }
 
     /** The hub restarted, does not answer or went away. Whatever was on ends by itself, in a pulse. */
@@ -143,10 +157,11 @@ class Hub(
         onChange(null)
     }
 
-    private fun read(json: String): HubInfo? = try {
+    /** What it has, and whether it is connected to PiShock. */
+    private fun read(json: String): Pair<HubInfo, Boolean>? = try {
         val o = JSONObject(json)
         val list = o.getJSONArray("shockers")
-        HubInfo(o.getInt("type"), List(list.length()) { i -> list.getJSONObject(i).let { Shocker(it.getInt("id"), it.optBoolean("paused")) } })
+        HubInfo(o.getInt("type"), List(list.length()) { i -> list.getJSONObject(i).let { Shocker(it.getInt("id"), it.optBoolean("paused")) } }) to o.optBoolean("connected")
     } catch (_: JSONException) {
         // Its message has the whole line in it.
         null

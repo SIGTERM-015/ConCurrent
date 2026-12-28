@@ -147,11 +147,11 @@ class CableService : Service() {
         look.run()
     }
 
-    /** Opens the port and asks until the hub says what it has. What does not answer is no hub, and is left alone. */
+    /** Opens the port and asks until the hub is ready. What does not answer is no hub, and is left alone. */
     private val look = object : Runnable {
         override fun run() {
             handler.removeCallbacks(this)
-            if (relay.hub.info != null) return
+            if (relay.hub.ready) return
             if (!isHub && clock() >= lookUntil) return if (hadHub) close() else end()
             open()
             if (port != null) relay.hub.ask()
@@ -253,6 +253,7 @@ class CableService : Service() {
             when {
                 !on -> if (hub != null) words.getString(R.string.state_unconfigured) else "USB"
                 !isHub -> words.getString(R.string.cable_out)
+                hub != null && !relay.hub.ready -> words.getString(R.string.cable_starting)
                 relay.connected -> words.getString(R.string.cable_connected)
                 else -> words.getString(R.string.state_offline)
             },

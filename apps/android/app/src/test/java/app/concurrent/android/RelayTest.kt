@@ -118,8 +118,8 @@ class RelayTest {
 
     private fun secretOf(device: String) = "ck_" + device.last().toString().repeat(43)
     private fun say(line: String) = relay.hub.heard((line + "\n").toByteArray())
-    private fun plug(vararg shockers: Int) =
-        say("""TERMINALINFO: {"version":"3.1.4","type":3,"shockers":[${shockers.joinToString { """{"id":$it,"paused":false}""" }}],"networks":[{"password":"hunter2"}],"otk":"pairing"}""")
+    private fun plug(vararg shockers: Int, connected: Boolean = true) =
+        say("""TERMINALINFO: {"version":"3.1.4","type":3,"connected":$connected,"shockers":[${shockers.joinToString { """{"id":$it,"paused":false}""" }}],"networks":[{"password":"hunter2"}],"otk":"pairing"}""")
 
     /** Lets the app work, with its clock as fast as the real one, until something is true. */
     private fun until(what: String, seconds: Int = 5, true_: () -> Boolean) {
@@ -158,7 +158,12 @@ class RelayTest {
         relay.reload()
         pass(3_000)
         assertEquals(emptyList<String>(), cables())
-        plug(420)
+        // It says what it has long before its radio is on.
+        plug(420, connected = false)
+        pass(3_000)
+        assertEquals(emptyList<String>(), cables())
+        assertEquals(listOf("dev-1"), relay.these.map { it.device })
+        say("Transmitter task going sleepy sleep")
         until("connected") { relay.connected }
         pass(1_000)
         assertEquals(listOf("GET dev-1/cable"), cables())

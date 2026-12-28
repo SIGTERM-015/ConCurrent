@@ -21,10 +21,12 @@ class HubTest {
     private val planned = mutableListOf<Pair<Long, () -> Unit>>()
     private val hub = Hub({ sent += it }, { ms, what -> planned += now + ms to what }, { changes += it })
 
-    private val info = """{"version":"3.1.4","type":4,"shockers":[{"id":420,"type":1,"paused":false},{"id":421,"type":1,"paused":false},{"id":422,"type":1,"paused":true}],"networks":[{"ssid":"home","password":"hunter2"}],"otk":"pairing"}"""
+    private val info = """{"version":"3.1.4","type":4,"connected":true,"shockers":[{"id":420,"type":1,"paused":false},{"id":421,"type":1,"paused":false},{"id":422,"type":1,"paused":true}],"networks":[{"ssid":"home","password":"hunter2"}],"otk":"pairing"}"""
 
     private fun say(line: String) = hub.heard((line + "\r\n").toByteArray())
     private fun ready() = say("TERMINALINFO: $info")
+    /** What it says it has while its radio is still off. */
+    private fun starting() = say("TERMINALINFO: " + info.replace("\"connected\":true", "\"connected\":false"))
     private fun took() = say("Received JSON: ${sent.last()}")
     private fun pass(ms: Long) {
         now += ms
@@ -69,6 +71,54 @@ class HubTest {
         assertEquals(false, answers["999 at 20"])
         assertEquals(false, answers["999 stop"])
         assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test
+    fun `nothing is sent while the hub starts, until it says that its radio is on`() {
+        for (radio in listOf("Before Redis SetupTransmitter loop starting", "Transmitter task going sleepy sleep")) {
+            say("rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)")
+            sent.clear()
+            answers.clear()
+            starting()
+            // What it has is known by then, for the set-up.
+            assertEquals(listOf(420, 421, 422), hub.info!!.shockers.map { it.id })
+            assertFalse(hub.ready)
+            vibrate(420, 20)
+            stop(420)
+            assertEquals(mapOf("420 at 20" to false, "420 stop" to false), answers)
+            assertEquals(emptyList<String>(), sent)
+            say(radio)
+            assertTrue(hub.ready)
+            vibrate(420, 21)
+            assertEquals(listOf(order(420, "vibrate", 21)), sent)
+        }
+    }
+
+    @Test
+    fun `a hub that was already on is ready when it is connected, and after a restart it is not`() {
+        starting()
+        ready()
+        assertTrue(hub.ready)
+        // The error of an order that came too early has the name of the radio in it.
+        say("assert failed: bool Transmitter::is_on_task() const transmit.cpp:705 (m_task_handle != nullptr)")
+        say("rst:0xc (SW_CPU_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)")
+        starting()
+        assertFalse(hub.ready)
+    }
+
+    @Test
+    fun `one that only was slow to answer still has its radio on, and one that was unplugged does not`() {
+        starting()
+        say("Transmitter task going sleepy sleep")
+        vibrate(420, 20)
+        pass(1_000)
+        assertNull(hub.info)
+        starting()
+        assertTrue(hub.ready)
+        hub.quit()
+        hub.lost()
+        starting()
+        assertFalse(hub.ready)
     }
 
     @Test
