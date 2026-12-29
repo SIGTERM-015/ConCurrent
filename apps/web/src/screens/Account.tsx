@@ -8,6 +8,8 @@ import { language, LANGUAGES, setLanguage, t, type Language } from '../ui/langua
 import { Row } from '../ui/row';
 import { Sheet } from '../ui/sheet';
 import { LegalLinks } from './Legal';
+import { WHATS_NEW } from './News';
+import { hrefTo } from '../ui/screen';
 import { useShell } from '../ui/shell';
 import { iconOf, isNightly, setSky, SKIES, sky, type Sky } from '../ui/sky';
 import { isDark, onTheme, setTheme, setVision, theme, THEMES, vision, VISIONS, type Theme, type Vision } from '../ui/theme';
@@ -40,12 +42,14 @@ type Props = {
   warn: { value: number | null; onChange: (value: number | null) => void } | null;
   /** A newer Android app than the one this is open in. */
   update: Update | null;
+  /** What changed in ConCurrent, and whether this browser has shown the last of it. Null when nothing is known. */
+  news: 'read' | 'unread' | null;
   onLeave: () => Promise<void>;
   onDelete: () => void;
   onClose: () => void;
 };
 
-export function Account({ auth, name, warn, update, onRename, onLeave, onDelete, onClose }: Props) {
+export function Account({ auth, name, warn, update, news, onRename, onLeave, onDelete, onClose }: Props) {
   const { toast } = useShell();
   if (auth.kind === 'offline')
     return (
@@ -68,6 +72,7 @@ export function Account({ auth, name, warn, update, onRename, onLeave, onDelete,
       <div class="rows">
         {warn && <EveryoneWarn {...warn} />}
         <Languages />
+        {news && <Row title={WHATS_NEW} end={news === 'unread' && <i class="dot" />} opens onTap={() => (onClose(), (location.hash = hrefTo('control', 'news')))} />}
         {update && <Row title={t('Actualizar la app', 'Update the app')} note={t('Se descarga de GitHub y la instalas encima.', 'It downloads from GitHub, and you install it over this one.')} to={update.url} />}
         {auth.kind === 'clerk' && onApplePhone() && <Row title={t('Botón para el iPhone', 'iPhone button')} to="/?button" />}
         <Row title={auth.kind === 'clerk' ? t('Cerrar sesión', 'Sign out') : t('Salir', 'Leave')} onTap={() => void onLeave().then(() => auth.signOut()).catch((error) => toast(explain(error)))} />

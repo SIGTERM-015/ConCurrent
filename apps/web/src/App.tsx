@@ -7,6 +7,7 @@ import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { endNotice, noticeUndecided, offlineLink, permission, refuseNotice, renewNotice, startNotice } from './control/notice';
 import { canTake, forget, given, leaveOut, needsHomeScreen, renewTaking, take, takingOf, type Taking } from './control/told';
+import { markRead, readNews, unread, type News } from './control/news';
 import { findUpdate, postpone, postponed, type Update } from './control/update';
 import { ControlSession, type ControlState } from './control/session';
 import { Blocked } from './screens/Blocked';
@@ -20,6 +21,7 @@ import { Shared } from './screens/Shared';
 import { Control } from './screens/Control';
 import { later, Worn } from './screens/Worn';
 import { HISTORY, Uses } from './screens/History';
+import { WHATS_NEW, WhatsNew } from './screens/News';
 import { Account } from './screens/Account';
 import { Access } from './screens/Access';
 import { Integrations } from './screens/Integrations';
@@ -121,6 +123,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const [live, setLive] = useState<ControlState | null>(null);
   const [sheet, setSheet] = useState<'account' | 'delete' | 'worn' | 'blocked' | null>(null);
   const [message, setMessage] = useState('');
+  const [releases, setReleases] = useState<News | null>(null);
+  useEffect(() => void (api.kind !== 'offline' && readNews().then(setReleases)), []);
   const [update, setUpdate] = useState<Update | null>(null);
   const [hidden, setHidden] = useState(false);
   /** Whether this person takes notifications here. */
@@ -340,7 +344,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const { page, at } = pages.includes(asked.page) ? asked : HOME;
   /** Who used the device in use. It is for its owner, and the server has it. */
   const history = page === 'Control' && at[0] === 'history' && !offline && !!device?.owner;
-  const title = history ? HISTORY : pageLabel[page];
+  const news = page === 'Control' && at[0] === 'news' && !!releases?.length;
+  const title = history ? HISTORY : news ? WHATS_NEW : pageLabel[page];
   // Before the screens under it, which say their own.
   useLayoutEffect(() => void (document.title = `${title} · ConCurrent`), [title]);
   const sharedWithMe = theirs.length > 0 && <Shared devices={theirs} here={taking === 'on'} onTake={answer} />;
@@ -355,6 +360,9 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const steps = adding || (opened && at[2] === 'add');
   // A band may be all that there is.
   const firstTime = auth.kind !== 'guest' && !offline && devices?.length === 0 && !(page === 'Devices' && (adding || band.known.length > 0));
+  // To whoever begins now nothing is new.
+  useEffect(() => void (firstTime && releases && markRead(releases)), [firstTime, releases]);
+  const isNews = auth.kind === 'clerk' && !!devices?.length && !news && unread(releases ?? []);
   useEffect(() => void (canUseBand() && !offline && band.resume()), []);
   // What the steps made and never connected, when the page that did it is gone.
   useEffect(() => {
@@ -416,8 +424,9 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           </nav>
         )}
         <div class="top-end">
-          <button class="account" aria-label={offline ? t('Ajustes', 'Settings') : t('Tu cuenta', 'Your account')} onClick={() => setSheet('account')}>
+          <button class="account" aria-label={offline ? t('Ajustes', 'Settings') : isNews ? t('Tu cuenta, hay novedades', 'Your account, with news') : t('Tu cuenta', 'Your account')} onClick={() => setSheet('account')}>
             <Icon name="account" />
+            {isNews && <i class="dot" />}
           </button>
         </div>
       </header>
@@ -496,6 +505,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <Failed title={t('Tus aparatos no han cargado', 'Your devices did not load')} error={loadError} retry={() => load()} />
         ) : !devices ? (
           <Entry title={t('Cargando', 'Loading')} text="" />
+        ) : news ? (
+          <WhatsNew all={releases} />
         ) : firstTime ? (
           <Welcome />
         ) : adding && userId ? (
@@ -577,6 +588,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           name={mine?.ownerName ?? undefined}
           warn={mine && userId ? { value: general, onChange: (warn) => void changeGeneral(warn) } : null}
           update={update}
+          news={releases?.length ? (isNews ? 'unread' : 'read') : null}
           onRename={
             mine && userId
               ? async (name) => {

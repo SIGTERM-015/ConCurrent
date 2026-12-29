@@ -91,15 +91,20 @@ function baseOf(version) {
 	return `${major}.${minor}.${patch}`;
 }
 
-function notesFor(version, prevTag, subjects, app) {
-	const changes = prevTag
-		? [`Changes since ${prevTag}:`, '', ...(subjects.length > 0 ? subjects.map((s) => `- ${s}`) : ['- None.'])]
-		: ['First release.'];
+/** `news` is what scripts/news.mjs says to people. The list of changes folds under it, or stands alone without any. */
+export function notesFor({ version, prevTag, changes, appFrom }, news = []) {
+	const list = changes.length > 0 ? changes.map((change) => `- ${change}`) : ['- None.'];
 	return [
-		...changes,
+		...news.map(({ en }) => `- **${en.title}.** ${en.text}`),
+		...(news.length > 0 ? [''] : []),
+		...(!prevTag
+			? ['First release.']
+			: news.length > 0
+				? ['<details>', `<summary>Every change since ${prevTag}</summary>`, '', ...list, '', '</details>']
+				: [`Changes since ${prevTag}:`, '', ...list]),
 		'',
-		app.from
-			? `The Android app has not changed since [${app.from}](https://github.com/SIGTERM-015/ConCurrent/releases/tag/${app.from}), which has its APK.`
+		appFrom
+			? `The Android app has not changed since [${appFrom}](https://github.com/SIGTERM-015/ConCurrent/releases/tag/${appFrom}), which has its APK.`
 			: `Android: install \`concurrent-${version}.apk\`.`,
 		'',
 		`Deploy: download \`concurrent-${version}.tar.gz\`, verify it against \`SHA256SUMS\`, and follow \`docs/guide/deploy.md\` (prebuilt unpack + \`cf deploy --prebuilt --secrets-file ...\`).`,
@@ -131,7 +136,11 @@ function release({ version, sha, channel, prevTag, io }) {
 		tag,
 		sha,
 		title: `ConCurrent ${version}`,
-		notes: notesFor(version, prevTag, prevSha ? io.log(prevSha, sha, PATHS) : [], app),
+		prevTag,
+		/** The commits since then, by their subject. */
+		changes: prevSha ? io.log(prevSha, sha, PATHS) : [],
+		/** The release that has the Android app of this one, when it did not change. */
+		appFrom: app.from,
 		asset: `concurrent-${version}.tar.gz`,
 		/** Null when the app did not change, so there is nothing to build. */
 		apkAsset: app.from ? null : `concurrent-${version}.apk`,

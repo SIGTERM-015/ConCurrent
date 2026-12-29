@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { APP_PATHS, compareVersions, gitIo, nextBase, PATHS, plan, versionsOf } from '../release.mjs';
+import { APP_PATHS, compareVersions, gitIo, nextBase, notesFor, PATHS, plan, versionsOf } from '../release.mjs';
 
 const NOW = new Date('2026-12-13T03:17:00Z');
 
@@ -33,7 +33,7 @@ test('the first nightly previews 0.1.0 and has no previous tag', () => {
 	assert.equal(releases.length, 1);
 	assert.equal(releases[0].tag, 'v0.1.0-nightly.20261213.7');
 	assert.equal(releases[0].releaseFlag, '--prerelease');
-	assert.equal(releases[0].notes.split('\n')[0], 'First release.');
+	assert.equal(notesFor(releases[0]).split('\n')[0], 'First release.');
 });
 
 test('a nightly previews one minor above the last stable and lists the commits since the last nightly', () => {
@@ -41,7 +41,7 @@ test('a nightly previews one minor above the last stable and lists the commits s
 	assert.equal(nextBase(versionsOf(tags).filter((v) => !v.includes('-'))), '0.3.0');
 	const { releases } = plan({ ...base, io: io({ tags }) });
 	assert.equal(releases[0].version, '0.3.0-nightly.20261213.7');
-	assert.match(releases[0].notes, /Changes since v0\.3\.0-nightly\.20261201\.3:\n\n- feat\(worker\): add the thing\n- fix\(worker\): mend it/);
+	assert.match(notesFor(releases[0]), /Changes since v0\.3\.0-nightly\.20261201\.3:\n\n- feat\(worker\): add the thing\n- fix\(worker\): mend it/);
 });
 
 test('no nightly when ci-ok has not passed or nothing in the Worker changed', () => {
@@ -96,10 +96,10 @@ test('the Android app is built only when it is not in an earlier release of the 
 	const same = plan({ ...base, io: io({ tags, revisions }) }).releases[0];
 	assert.equal(same.apkAsset, null);
 	assert.equal(same.appRevision, 12);
-	assert.match(same.notes, /has not changed since \[v0\.1\.0-nightly\.20261205\.5\]/);
+	assert.match(notesFor(same), /has not changed since \[v0\.1\.0-nightly\.20261205\.5\]/);
 	const newer = plan({ ...base, io: io({ tags, revisions: { ...revisions, abcdef1234: 13 } }) }).releases[0];
 	assert.equal(newer.apkAsset, 'concurrent-0.1.0-nightly.20261213.7.apk');
-	assert.match(newer.notes, /install `concurrent-0\.1\.0-nightly\.20261213\.7\.apk`/);
+	assert.match(notesFor(newer), /install `concurrent-0\.1\.0-nightly\.20261213\.7\.apk`/);
 	// Whoever has a stable app is only told of stable ones, so the first stable release brings its own.
 	const stable = plan({ ...base, event: 'workflow_dispatch', channel: 'stable', io: io({ tags }) }).releases[0];
 	assert.equal(stable.apkAsset, 'concurrent-0.1.0.apk');

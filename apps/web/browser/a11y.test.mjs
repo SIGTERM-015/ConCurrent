@@ -43,6 +43,7 @@ for (const [size, look, nightly] of [
     const { space, device } = w.seed();
     w.lend(space, 'vera', { [device.id]: grant });
     w.uses = [{ id: 1, at: new Date().toISOString(), who: 'member', name: 'Vera', app: null, mode: 'shock', intensity: 30, durationMs: 1500 }];
+    w.news = [{ version: '1', on: '2026-12-29', news: [{ es: { title: 'USB o Wi-Fi', text: 'Elige por dónde va cada aparato.' }, en: { title: 'USB or Wi-Fi', text: 'Choose the way to each device.' } }] }];
     const page = await open(options);
     await linked(page);
     const found = await problems(page, 'Control');
@@ -58,8 +59,8 @@ for (const [size, look, nightly] of [
     await visit('Vibrar antes, la lista', () => page.getByRole('button', { name: /^Vibrar antes/ }).click());
     await page.keyboard.press('Escape');
     for (const touch of ['Anillos', 'Toque', 'Azar', 'Ritmo']) await visit(touch, () => button(touch).click());
-    await visit('Cuenta', () => button('Tu cuenta').click());
-    await close();
+    await visit('Cuenta', () => button('Tu cuenta, hay novedades').click());
+    await visit('Novedades', () => button('Novedades').click());
     await visit('Acceso', () => button('Acceso').click());
     const to = (name) => page.getByRole('link', { name }).first().click();
     await visit('Una persona', () => to(/^Vera/));

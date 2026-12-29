@@ -7,3 +7,7 @@ dist
 .DS_Store
 .cloudflare
 .kotlin
+# What scripts/news.mjs writes for a release.
+/notes.md
+/release
+/apps/web/public/news.json
