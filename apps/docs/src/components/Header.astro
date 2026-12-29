@@ -10,8 +10,10 @@ import VersionSelect from './VersionSelect.astro';
 
 {CHANNEL === 'nightly' && <Sky />}
 <div class="bar">
-	<SiteTitle />
-	<VersionSelect />
+	<div class="start">
+		<SiteTitle />
+		<VersionSelect />
+	</div>
 	<div class="search print:hidden"><Search /></div>
 	<div class="end sl-hidden md:sl-flex print:hidden">
 		<SocialIcons />
@@ -20,10 +22,14 @@ import VersionSelect from './VersionSelect.astro';
 </div>
 
 <style>
-	.bar {
+	.bar,
+	.start {
 		display: flex;
 		align-items: center;
 		gap: 0.75rem;
+		min-width: 0;
+	}
+	.bar {
 		height: 100%;
 	}
 	.search {
@@ -33,14 +39,21 @@ import VersionSelect from './VersionSelect.astro';
 	}
 	.end {
 		align-items: center;
+		justify-content: flex-end;
 		gap: 1rem;
 	}
 	@media (min-width: 50rem) {
+		/* The search is in the middle of the window, over the text, whatever the two sides measure. */
 		.bar {
+			display: grid;
+			grid-template-columns: 1fr minmax(0, 22rem) 1fr;
+		}
+		.bar,
+		.start {
 			gap: 1rem;
 		}
-		.search {
-			justify-content: center;
+		.start {
+			min-width: auto;
 		}
 	}
 	.end :global(a) {

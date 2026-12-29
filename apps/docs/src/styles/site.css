@@ -30,6 +30,33 @@ header.header {
 	background: var(--cc-bg);
 }
 
+/*
+	The text is halfway between the pages and the index of the page. Starlight puts the index right beside the text, with
+	all the room that is left on the other side. On a wide screen the three stay together in the middle, under the header.
+*/
+:root {
+	/* What is left on each side. It is a share of whatever it is used in, so only for what is as wide as the window. */
+	--cc-side: max(0rem, (100% - 96rem) / 2);
+}
+@media (min-width: 72rem) {
+	header.header {
+		padding-inline: calc(var(--cc-side) + var(--sl-nav-pad-x));
+	}
+	.sidebar-pane {
+		inset-inline-start: var(--cc-side);
+	}
+	[data-has-sidebar] .main-frame {
+		padding-inline: calc(var(--cc-side) + var(--sl-sidebar-width)) var(--cc-side);
+	}
+	.right-sidebar-container {
+		width: var(--sl-sidebar-width);
+	}
+	[data-has-sidebar][data-has-toc] .main-pane {
+		--sl-content-margin-inline: auto;
+		width: calc(100% - var(--sl-sidebar-width));
+	}
+}
+
 /* Reading column. */
 .sl-markdown-content {
 	font-size: 1.0625rem;
