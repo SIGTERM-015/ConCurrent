@@ -208,6 +208,9 @@ export class DemoClient implements ApiClient {
       for (const person of people) if (person.userId === userId && person.grant && !this.ownGrants.has(`${device}/${userId}`)) person.grant = { ...structuredClone(next), ...(person.grant.paused && { paused: true }) };
     return structuredClone(next);
   }
+  async pausePerson(userId: string, paused: boolean) {
+    for (const people of this.byDevice.values()) for (const p of people) if (p.userId === userId && p.grant) p.grant = { ...p.grant, paused: paused || undefined };
+  }
   async changeGrant(deviceId: string, userId: string, { own, paused }: GrantChange) {
     const person = this.byDevice.get(deviceId)?.find((m) => m.userId === userId);
     const next = own === false ? this.general.get(userId) : person?.grant;

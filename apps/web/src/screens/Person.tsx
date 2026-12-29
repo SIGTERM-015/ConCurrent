@@ -126,9 +126,9 @@ export function Person({ api, who, devices, at, fresh, onChanged, problem }: Pro
     );
   }
 
-  /** Off keeps what they may do as it is. On, where they had nothing, is the general permission. */
+  /** Off keeps what they may do as it is. On, where they had nothing, is the general permission, also while they are off everywhere else. */
   const turn = async (deviceId: string, on: boolean, had: boolean) => {
-    await api.changeGrant(deviceId, userId, had ? { paused: !on } : { own: false }).catch((e) => toast(explain(e)));
+    await api.changeGrant(deviceId, userId, had ? { paused: !on } : { own: false, paused: false }).catch((e) => toast(explain(e)));
     await onChanged();
   };
   const told = onOf(who).flatMap((one) => {

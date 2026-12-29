@@ -51,7 +51,8 @@ A short vibration can go one second before a shock, so that it does not come as 
 
 ## Pause one person or everyone
 
-- **One person on one device.** Tap the person and use the switch next to the device. Nothing they send to it goes through while it is off, and their limits stay as they are, also if you change the general permissions meanwhile.
+- **One person.** Use the switch next to them in **Access**. While it is off, nothing they send goes through on any of your devices, also on those you give them meanwhile, and their limits stay as they are. Turn it on again and they can use what they could before. If you had paused each of their devices one by one, it lets them back on all of them.
+- **One person on one device.** Tap the person and use the switch next to the device. It stays off when you change the general permissions, and when you turn the person off and on again. While the person is off, turning one device on lets them back on that one alone.
 - **A public link.** Use the switch next to it.
 - **Everyone.** Tap **Pause everyone**. Everyone else is held back on all your devices while you keep full control. Tap **Resume everyone**, or **Resume** in the bar at the top of the app, to let them back in.
 - **Remove someone.** Tap a person, then **Remove access** (and **Remove** to confirm). They lose access to all your devices and any running output stops at once.

@@ -1,4 +1,5 @@
 // Who and what may use the devices of this person, and how far they may go: people first, and then what is not a person.
+import { isOver } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { ApiError, type ApiClient, type Device } from '../api/client';
@@ -11,9 +12,11 @@ import { Failure, Loading, NotLoaded } from '../ui/notice';
 import { Row } from '../ui/row';
 import { ACCESS, Heading, hrefTo, Under } from '../ui/screen';
 import { useShell } from '../ui/shell';
+import { Switch } from '../ui/switch';
 import { Link, LinkRows, sentOf, type Sent } from './Link';
 import { Integrations } from './Integrations';
 import { forgetDraft, Invite } from './Invite';
+import { mayUse } from './Permissions';
 import { mayNow, nameOf, nowText, onOf, Person, whereText, type Who } from './Person';
 
 const INVITE = ['access', 'invite'];
@@ -125,6 +128,11 @@ export function Access({ api, userId, devices, all, at, shared: theirs, onChange
     if (!failed.length) toast(paused ? t('Todos en pausa', 'Everyone paused') : t('Todos reanudados', 'Everyone resumed'));
     await onChange();
   };
+  /** One person, on every device at once. */
+  const turn = async ({ userId }: Who, on: boolean) => {
+    await api.pausePerson(userId, !on).catch((e) => toast(explain(e)));
+    await load();
+  };
   /** Webhooks and keys count too: a pause holds everything back. */
   const nobody = !error && read?.people.length === 0 && read.links.length === 0;
   return (
@@ -159,6 +167,8 @@ export function Access({ api, userId, devices, all, at, shared: theirs, onChange
           ) : (
             people.map((who, i) => {
               const now = mayNow(onOf(who), devices);
+              // What has ended is renewed on the screen of the person.
+              const lasting = onOf(who).filter(({ grant }) => !isOver(grant));
               return (
                 <Row
                   key={who.userId}
@@ -168,6 +178,7 @@ export function Access({ api, userId, devices, all, at, shared: theirs, onChange
                   end={<May grants={now} says={nowText(now)} />}
                   off={!now.length}
                   to={hrefTo('access', 'person', who.userId)}
+                  control={lasting.length ? <Switch label={mayUse(nameOf(who))} on={lasting.some(({ grant }) => !grant.paused)} onTurn={(on) => turn(who, on)} /> : undefined}
                 />
               );
             })
