@@ -20,7 +20,9 @@ for (const [size, options] of [['phone', PHONE], ['320-dark', { ...PHONE, viewpo
     await shot(page, `news-account-${size}`);
     await row(page).click();
     await page.getByRole('heading', { name: 'Novedades', level: 1 }).waitFor();
-    expect([new URL(page.url()).hash, await page.title(), await row(page).count()]).toEqual(['#/account/news', 'Novedades · ConCurrent', 0]);
+    // The title comes just after the heading.
+    await expect.poll(() => page.title()).toBe('Novedades · ConCurrent');
+    expect([new URL(page.url()).hash, await row(page).count()]).toEqual(['#/account/news', 0]);
     expect(await page.locator('main h2').allInnerTexts()).toHaveLength(2);
     expect(await page.locator('main strong').allInnerTexts()).toEqual(['USB o Wi-Fi', 'Claves de API anuladas', 'Colores para daltonismo']);
     await fits(page);
