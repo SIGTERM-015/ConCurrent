@@ -111,6 +111,15 @@
             <intent-filter>
                 <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
             </intent-filter>
+            <!-- From a tap in the web app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="usb"
+                    android:scheme="concurrent" />
+            </intent-filter>
             <meta-data
                 android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
                 android:resource="@xml/hub" />
@@ -143,6 +152,24 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
                     android:host="offline"
+                    android:scheme="concurrent" />
+            </intent-filter>
+        </activity>
+
+        <!-- In the task of the web app, whose page is there again when this leaves. -->
+        <activity
+            android:name=".cable.WifiActivity"
+            android:configChanges="density|fontScale|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.ConCurrent"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="wifi"
                     android:scheme="concurrent" />
             </intent-filter>
         </activity>

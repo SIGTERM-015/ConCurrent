@@ -53,28 +53,28 @@ class WidgetConfigAndRoutingTest {
 
     @Test
     fun launcherResolvesRootAndGuestLinksForBuiltInHostOnly() {
-        val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false)
-        assertEquals("https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd", root.toString())
+        val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false) { "a-word" }
+        assertEquals("https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd&word=a-word", root.toString())
 
         val guestIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/g/abc123"))
         assertEquals(
             "https://concurrent.sigterm.vodka/g/abc123",
-            LauncherActivity.resolveLaunchUri(guestIntent, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false).toString(),
+            LauncherActivity.resolveLaunchUri(guestIntent, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false) { "a-word" }.toString(),
         )
 
         val otherHost = Intent(Intent.ACTION_VIEW, Uri.parse("https://evil.example/g/abc123"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd",
-            LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false).toString(),
+            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd&word=a-word",
+            LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false) { "a-word" }.toString(),
         )
 
         val demo = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/?demo"))
-        assertEquals("https://concurrent.sigterm.vodka/?demo&android=2&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd", LauncherActivity.resolveLaunchUri(demo, "concurrent.sigterm.vodka", 2, "es", "cvd", cable = false).toString())
+        assertEquals("https://concurrent.sigterm.vodka/?demo&android=2&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd&word=a-word", LauncherActivity.resolveLaunchUri(demo, "concurrent.sigterm.vodka", 2, "es", "cvd", cable = false) { "a-word" }.toString())
 
         val nonGuestPath = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/other"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd",
-            LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false).toString(),
+            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd&word=a-word",
+            LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false) { "a-word" }.toString(),
         )
     }
 

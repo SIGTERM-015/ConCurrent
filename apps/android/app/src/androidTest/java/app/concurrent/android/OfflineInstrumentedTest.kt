@@ -1,5 +1,6 @@
 package app.concurrent.android
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -15,6 +16,7 @@ import androidx.test.uiautomator.UiDevice
 import app.concurrent.android.cable.CableKey
 import app.concurrent.android.cable.CableKeyStore
 import app.concurrent.android.cable.OfflineActivity
+import app.concurrent.android.cable.WifiActivity
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONArray
@@ -30,7 +32,7 @@ import java.net.URL
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
-/** The web app that is in this app, in the WebView of the phone. There is no hub, so its device is out of reach. */
+/** The web app that is in this app, in the WebView of the phone. There is no hub, so its device and the port are out of reach. */
 @RunWith(AndroidJUnit4::class)
 class OfflineInstrumentedTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
@@ -60,13 +62,13 @@ class OfflineInstrumentedTest {
     private fun webIn(from: View): WebView? = from as? WebView ?: (from as? ViewGroup)?.let { group -> (0 until group.childCount).firstNotNullOfOrNull { webIn(group.getChildAt(it)) } }
 
     /** What the page makes of it, as JSON. */
-    private fun ActivityScenario<OfflineActivity>.js(code: String): String {
+    private fun <A : Activity> ActivityScenario<A>.js(code: String): String {
         val answer = CompletableFuture<String>()
         onActivity { webIn(it.window.decorView)!!.evaluateJavascript(code) { value -> answer.complete(value) } }
         return answer.get(10, TimeUnit.SECONDS)
     }
 
-    private fun ActivityScenario<OfflineActivity>.until(what: String, code: () -> String) {
+    private fun <A : Activity> ActivityScenario<A>.until(what: String, code: () -> String) {
         repeat(100) {
             if (js(code()) == "true") return
             Thread.sleep(100)
@@ -164,6 +166,25 @@ class OfflineInstrumentedTest {
             assertTrue(panel.state.isAtLeast(Lifecycle.State.RESUMED))
         }
         assertEquals("Only the one of this test", 1, server.requestCount)
+    }
+
+    @Test
+    fun thePageThatSetsUpAHubHasAChannelOfItsOwn() {
+        val secret = "ch_" + "s".repeat(43)
+        val request = Intent(context, WifiActivity::class.java).putExtra("word", LaunchWord.next(context)).putExtra("server", "https://${BuildConfig.CONCURRENT_HOST}")
+            .putExtra("hub", "0b9f7c1e-2d3a-4b5c-8d6e-7f8091a2b3c4").putExtra("secret", secret).putExtra("to", "/devices").putExtra("language", "es").putExtra("theme", "dark")
+        ActivityScenario.launch<WifiActivity>(request).use { page ->
+            page.until("the page") { "typeof concurrentCable === 'object' && document.readyState === 'complete'" }
+            assertEquals("\"undefined\"", page.js("typeof concurrentHub"))
+            assertEquals("\"es dark\"", page.js("document.documentElement.lang + ' ' + document.documentElement.dataset.theme"))
+            page.js("""window.heard = []; concurrentCable.onmessage = (e) => heard.push(e.data); concurrentCable.postMessage('{"hello":true}')""")
+            page.until("the job") { "heard.some((m) => 'job' in JSON.parse(m))" }
+            assertEquals("""{"job":{"domain":"${BuildConfig.CONCURRENT_HOST}","secret":"$secret"},"plugged":false}""", JSONArray(page.js("heard.filter((m) => 'job' in JSON.parse(m))")).getString(0))
+            // Later, so that this has its answer before the page is gone.
+            page.js("""setTimeout(() => concurrentCable.postMessage('{"leave":true}'), 300)""")
+            repeat(50) { if (page.state != Lifecycle.State.DESTROYED) Thread.sleep(100) }
+            assertEquals(Lifecycle.State.DESTROYED, page.state)
+        }
     }
 
     @Test
