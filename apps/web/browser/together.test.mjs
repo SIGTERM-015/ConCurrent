@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, w, open, shot, linked, until, holds, holding, fingers, centre, line, pick, stamp, lent } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, holds, holding, fingers, centre, line, pick, stamp, lent, focused } from './harness.mjs';
 
 const policy = lent({ maxIntensity: 25, maxDuration: null });
 /** Ada's own device, and one of Leo's with a cap of 25 and only vibration. */
@@ -203,12 +203,12 @@ it('goes one step in and back inside the same sheet, by keyboard too', async () 
   await page.getByRole('dialog', { name: 'A la vez' }).waitFor();
   expect(await page.locator('dialog').count()).toBe(1);
   const back = page.locator('dialog .back');
-  expect(await back.evaluate((el) => el === document.activeElement)).toBe(true);
+  await focused(back);
   await page.getByRole('checkbox', { name: 'Banda' }).check();
   await back.press('Enter');
   const row = sheet.getByRole('button', { name: 'A la vez Banda' });
   await row.waitFor();
-  expect(await row.evaluate((el) => el === document.activeElement)).toBe(true);
+  await focused(row);
   await page.keyboard.press('Escape');
   await page.locator('dialog').waitFor({ state: 'detached' });
   await beside(page, 'Banda');

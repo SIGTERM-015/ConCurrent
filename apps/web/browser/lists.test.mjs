@@ -1,6 +1,6 @@
 // The list of one of several values, the number inside the one of the vibration, and the hour and the day.
 import { describe, expect, it } from 'vitest';
-import { choose, DESKTOP, linked, open, optionsOf, PHONE, pick, shot, until, w, lent, fits } from './harness.mjs';
+import { choose, DESKTOP, linked, open, optionsOf, PHONE, pick, shot, until, w, lent, fits, focused } from './harness.mjs';
 
 const SMALL = { ...PHONE, viewport: { width: 320, height: 568 } };
 const GRANT = lent({ shock: true, maxIntensity: 55, maxDuration: 5 });
@@ -53,7 +53,7 @@ describe('a list', () => {
     const page = await permission(DESKTOP);
     await choose(combo(page, 'Tiempo máximo seguido'), 'Sin límite');
     expect(await combo(page, 'Tiempo máximo seguido').innerText()).toBe('Sin límite');
-    expect(await combo(page, 'Tiempo máximo seguido').evaluate((el) => el === document.activeElement)).toBe(true);
+    await focused(combo(page, 'Tiempo máximo seguido'));
   });
 
   it('is used with a keyboard: arrows, ends, letters, and back on its button', async () => {
@@ -88,7 +88,7 @@ describe('a list', () => {
     // It goes on to the next field with what was lit.
     await press('Tab');
     expect(await time.innerText()).toBe('30 min');
-    expect(await combo(page, 'Espera entre usos').evaluate((el) => el === document.activeElement)).toBe(true);
+    await focused(combo(page, 'Espera entre usos'));
     const day = combo(page, 'Espera entre usos');
     await page.keyboard.type('2');
     expect(await lit(page)).toBe('2 s');
@@ -111,7 +111,7 @@ describe('a list', () => {
     await page.keyboard.press('Escape');
     await list(page).waitFor({ state: 'detached' });
     expect(await page.getByRole('dialog', { name: 'Tu cuenta' }).isVisible()).toBe(true);
-    expect(await row.evaluate((el) => el === document.activeElement)).toBe(true);
+    await focused(row);
     await page.keyboard.press('Escape');
     await page.getByRole('dialog').waitFor({ state: 'detached' });
   });
@@ -208,13 +208,13 @@ describe('the vibration before a shock', () => {
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Tab');
-    expect(await field(page).evaluate((el) => el === document.activeElement)).toBe(true);
+    await focused(field(page));
     await page.keyboard.press('Control+A');
     await page.keyboard.type('20');
     await page.keyboard.press('Enter');
     await list(page).waitFor({ state: 'detached' });
     expect(await row(page).innerText()).toBe('Cada 20 min');
-    expect(await row(page).evaluate((el) => el === document.activeElement)).toBe(true);
+    await focused(row(page));
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Control+A');

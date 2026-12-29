@@ -81,6 +81,8 @@ export const sending = (page) => page.locator('.link', { hasText: 'Enviando' }).
 export const stamp = (page, text) => page.locator('.stamp', { hasText: text }).waitFor();
 /** What somebody may do: only vibrate, up to 40 and for 10 s, but for `change`. */
 export const lent = (change) => ({ view: true, vibrate: true, sound: false, shock: false, maxIntensity: 40, maxDuration: 10, cooldown: 0, games: false, webhooks: false, ...change });
+/** The keyboard is on it. The focus moves just after what it goes to is there. */
+export const focused = (one) => expect.poll(() => one.evaluate((el) => el === document.activeElement), { timeout: 5000 }).toBe(true);
 /** How much of the page is out of the window, to the side and down. */
 export const spare = (page) => page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
 /** Nothing is cut at the side. */

@@ -82,6 +82,21 @@ for (const [size, options] of SIZES)
     expect(await fold.getAttribute('aria-expanded')).toBe('false');
   });
 
+it('stays folded for whoever folds it as soon as it is there', async () => {
+  everything();
+  const page = await open(PHONE, { path: '/#/access' });
+  await page.getByRole('button', { name: 'Integraciones 7', exact: true }).click();
+  // Faster than any finger: in the same moment that it is drawn, open as they had left it.
+  await page.context().addInitScript(() =>
+    new MutationObserver((_, all) => {
+      const fold = document.querySelector('.fold[aria-expanded="true"]');
+      if (fold) (all.disconnect(), fold.click());
+    }).observe(document, { subtree: true, childList: true, attributes: true }),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Integraciones 7', exact: true }).waitFor();
+});
+
 it('starts folded while there is nothing in it, also for whoever left it open', async () => {
   world('Collar');
   const page = await open(PHONE, { path: '/#/access', init: "localStorage.setItem('concurrent-integrations', '1')" });

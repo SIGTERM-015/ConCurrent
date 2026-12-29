@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, w, open, hubApp, linked, shot, until, usbHub, choose, lent, fits } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, hubApp, linked, shot, until, usbHub, choose, lent, fits, focused } from './harness.mjs';
 
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const screenOf = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(document.body.innerHTML)))));
@@ -280,5 +280,5 @@ it('says which screen it is, and puts who uses a keyboard at its heading, on goi
   await tab.focus();
   await page.keyboard.press('Enter');
   await until(async () => (await page.title()) === 'Aparatos · ConCurrent');
-  expect(await tab.evaluate((el) => el === document.activeElement)).toBe(true);
+  await focused(tab);
 });

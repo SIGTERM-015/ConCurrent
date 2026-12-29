@@ -76,8 +76,8 @@ export function Integrations({ api, devices: all, owner, asked, onChanged }: Pro
   const known = !error && read && owner !== null;
   const many = known ? keys.length + read.programs.length + hooks.length + read.buttons.length : null;
   const open = turned ?? (unfolded.read() === '1' && (error !== '' || !!many));
-  // What was open stays so, also when the last thing in it goes.
-  useEffect(() => void (open && setTurned(true)), [open]);
+  // What was open stays so, also when the last thing in it goes. Unless somebody folded it before this ran.
+  useEffect(() => void (open && setTurned((was) => was ?? true)), [open]);
   // Whoever has no device cannot make anything here.
   if (!own.length && !error && !many) return null;
 

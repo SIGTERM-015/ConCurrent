@@ -131,6 +131,7 @@ for (const [size, options] of [['phone', undefined], ['dark', { ...DESKTOP, colo
     await page.evaluate(() => ((window.__away = true), window.__drop()));
     await page.getByText('Conectada', { exact: true }).waitFor({ state: 'detached' });
     await link(page, 'Aparatos').click();
+    await heading(page, 'Aparatos');
     // Still one, under its own address.
     expect(await page.getByRole('link', { name: /^Pulsera/ }).allInnerTexts()).toHaveLength(1);
     await page.getByRole('link', { name: /^Pulsera/ }).click();
