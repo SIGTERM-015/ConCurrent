@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCommand, effectiveLevel, invitationCode, levelWord, meet, warningLevel, type Grant } from './index';
+import { checkCommand, invitationCode, meet, warningLevel, type Grant } from './index';
 
 const grant: Grant = {
   view: true,
@@ -113,22 +113,6 @@ describe('the vibration before a shock', () => {
     expect(meet(grant, { ...grant, warn: 600 }).warn).toBe(600);
     expect(meet(grant, grant)).not.toHaveProperty('warn');
   });
-});
-it('drops stale or missing heartbeats to zero', () => {
-  expect(effectiveLevel({ requestedLevel: 23, lastHeartbeatAt: 100 }, 1599)).toBe(23);
-  expect(effectiveLevel({ requestedLevel: 23, lastHeartbeatAt: 100 }, 1600)).toBe(0);
-  expect(effectiveLevel({ requestedLevel: 23, lastHeartbeatAt: null }, 100)).toBe(0);
-});
-it('labels levels relative to the cap', () => {
-  expect([0, 5, 10, 15, 20, 90].map((n) => levelWord(n, 20))).toEqual([
-    'calma',
-    'leve',
-    'suave',
-    'firme',
-    'intenso',
-    'intenso',
-  ]);
-  expect(levelWord(30, 0)).toBe('calma');
 });
 
 describe('invitationCode', () => {

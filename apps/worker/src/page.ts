@@ -2,7 +2,7 @@ import { invitationCode } from '@concurrent/core';
 import type { Context } from 'hono';
 import type { AppEnv } from './access';
 import { AUTHORIZE } from './oauth';
-import { previewOf } from './resources';
+import { previewOf } from './invitations';
 import { channelOf } from './version';
 
 /** The web app, with what a chat shows next to a link to it: a picture, and on an invitation who sends it. */

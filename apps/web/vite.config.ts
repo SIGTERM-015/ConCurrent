@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vite';
-import { slowFirst } from '../../scripts/slow-first.mts';
+import { maxWorkers, slowFirst } from '../../scripts/slow-first.mts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
 
@@ -34,7 +34,7 @@ function serviceWorker(): Plugin {
 
 /** For Vitest, whose own types come with another Vite. */
 const sequencer = slowFirst(['a11y', 'hold', 'offline', 'worn', 'people', 'tell']);
-const tests = { test: { setupFiles: ['src/test-setup.ts'], sequence: { sequencer } } };
+const tests = { test: { setupFiles: ['src/test-setup.ts'], sequence: { sequencer }, maxWorkers } };
 
 // Preact needs no plugin: the automatic JSX runtime is enough, and hooks need no refresh transform.
 export default defineConfig({

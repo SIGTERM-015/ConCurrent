@@ -1,8 +1,8 @@
 import { chromium } from 'playwright';
 import { expect, it } from 'vitest';
-import { linked, open, PHONE, shot, until, w } from './harness.mjs';
+import { linked, open, PHONE, shot, until, w, lent, fits } from './harness.mjs';
 
-const VERA = { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 55, maxDuration: 5, cooldown: 0, games: true, webhooks: false };
+const VERA = lent({ sound: true, maxIntensity: 55, maxDuration: 5, games: true });
 // Headless Chromium has no push service. This stands in for it.
 const pushes = (permission) => `(() => {
   if (self !== top) return;
@@ -16,7 +16,7 @@ const pushes = (permission) => `(() => {
 })();`;
 const world = () => {
   const { space, device } = w.seed();
-  for (const [userId, name] of [['vera', 'Vera'], ['leo', 'Leo']]) w.members.push({ spaceId: space.id, userId, name, grants: { [device.id]: { ...VERA } } });
+  for (const id of ['vera', 'leo']) w.lend(space, id, { [device.id]: { ...VERA } });
   return device;
 };
 const vera = (permission = 'granted', options = PHONE) => open(options, { user: 'vera', init: pushes(permission) });
@@ -25,25 +25,32 @@ const asked = (page) => page.getByText('Ada quiere avisarte cuando se lo ponga.'
 for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }]])
   it(`lets the owner choose whom to tell, and that person accepts it (${size})`, async () => {
     world();
-    const ada = await open(options, { path: '/#/acceso' });
+    const ada = await open(options, { path: '/#/access/person/vera/tell' });
     const guest = await vera('granted', options);
     await linked(guest);
     expect(await asked(guest).count()).toBe(0);
-    await ada.getByRole('button', { name: /^Avisar cuando me lo pongo A nadie/ }).tap();
-    await ada.getByRole('switch', { name: 'Avisar a Vera' }).tap();
-    await ada.getByText('Aún no ha respondido.').waitFor();
+    await ada.getByRole('heading', { name: 'Avisar al ponérmelo', level: 1 }).waitFor();
+    const choice = ada.getByRole('switch', { name: 'Avisar a Vera de Collar' });
+    expect(await choice.getAttribute('aria-checked')).toBe('false');
+    await choice.tap();
+    await ada.getByText('Aún no ha respondido').waitFor();
     await ada.waitForTimeout(200);
-    await shot(ada, `avisar-${size}`);
+    await shot(ada, `tell-${size}`);
     // At once, without opening it again.
     await asked(guest).waitFor();
-    for (const page of [ada, guest]) expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await shot(guest, `avisar-invitada-${size}`);
+    for (const page of [ada, guest]) await fits(page);
+    await shot(guest, `tell-guest-${size}`);
     await guest.getByRole('button', { name: 'Activar' }).tap();
     await asked(guest).waitFor({ state: 'detached' });
     expect(w.pushes).toMatchObject([{ userId: 'vera', language: 'es' }]);
-    await ada.getByRole('button', { name: 'Cerrar' }).tap();
-    await ada.getByRole('button', { name: /^Avisar cuando me lo pongo A Vera/ }).waitFor();
-    await shot(ada, `avisar-lista-${size}`);
+    await ada.getByText('Aún no ha respondido').waitFor({ state: 'detached' });
+    expect(await choice.getAttribute('aria-checked')).toBe('true');
+    // It is for her alone.
+    await ada.getByRole('link', { name: 'Vera' }).tap();
+    await ada.getByRole('link', { name: 'Avisar al ponérmelo Collar' }).waitFor();
+    await ada.goto(`${w.origin}/#/access/person/leo/tell`);
+    expect(await ada.getByRole('switch', { name: 'Avisar a Leo de Collar' }).getAttribute('aria-checked')).toBe('false');
+    await shot(ada, `tell-list-${size}`);
   });
 
 const access = (page) => page.getByRole('button', { name: 'Acceso' }).tap();
@@ -56,16 +63,16 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
     const page = await vera('granted', options);
     await linked(page);
     await access(page);
-    await page.getByText('Collar · No te avisa cuando se lo pone').waitFor();
+    await page.locator('.row', { hasText: 'Ada' }).getByText('Collar', { exact: true }).waitFor();
     expect(await mine(page).count()).toBe(0);
     wants(device);
     await page.reload();
     await mine(page).tap();
     await until(() => w.pushes.length === 1);
-    await page.getByText('Collar · Te avisa cuando se lo pone').waitFor();
+    await page.getByText('Collar · Avisos', { exact: true }).waitFor();
     expect(w.members.find((m) => m.userId === 'vera').takes).toEqual({ [device.id]: true });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await shot(page, `compartido-${size}`);
+    await fits(page);
+    await shot(page, `shared-${size}`);
     await mine(page).tap();
     await page.getByText('Collar · Avisos apagados').waitFor();
     expect(w.members.find((m) => m.userId === 'vera').takes).toEqual({ [device.id]: false });
@@ -91,10 +98,9 @@ for (const [how, permission, button] of [['No', 'granted', 'No'], ['the browser 
   it(`turns the switch of the owner off when they refuse, and asks again when it is turned on (${how})`, async () => {
     const device = world();
     wants(device);
-    const ada = await open(PHONE, { path: '/#/acceso' });
+    const ada = await open(PHONE, { path: '/#/access/person/vera/tell' });
     const guest = await vera(permission);
-    await ada.getByRole('button', { name: /^Avisar cuando me lo pongo A Vera/ }).tap();
-    const choice = ada.getByRole('switch', { name: 'Avisar a Vera' });
+    const choice = ada.getByRole('switch', { name: 'Avisar a Vera de Collar' });
     expect(await choice.getAttribute('aria-checked')).toBe('true');
     await guest.getByRole('button', { name: button, exact: true }).tap();
     await asked(guest).waitFor({ state: 'detached' });
@@ -102,15 +108,15 @@ for (const [how, permission, button] of [['No', 'granted', 'No'], ['the browser 
       await guest.getByRole('dialog', { name: 'Notificaciones bloqueadas' }).getByText(/^En los ajustes del navegador/).waitFor();
       await guest.getByRole('button', { name: 'Cerrar' }).tap();
     }
-    await ada.getByText('Lo ha rechazado. Si lo enciendes, se le pregunta otra vez.').waitFor();
+    await ada.getByText('Lo ha rechazado').waitFor();
     expect(await choice.getAttribute('aria-checked')).toBe('false');
-    await shot(ada, `rechazado-${permission}`);
+    await shot(ada, `refused-${permission}`);
     await guest.reload();
     await linked(guest);
     expect(await asked(guest).count()).toBe(0);
     await choice.tap();
     await asked(guest).waitFor();
-    await ada.getByText('Aún no ha respondido.').waitFor();
+    await ada.getByText('Aún no ha respondido').waitFor();
     expect(w.pushes).toEqual([]);
   });
 
@@ -142,9 +148,15 @@ it('shows the message with the icons of the app', async () => {
     const cdp = await context.newCDPSession(page);
     const registration = new Promise((resolve) => cdp.on('ServiceWorker.workerRegistrationUpdated', (e) => e.registrations[0] && resolve(e.registrations[0].registrationId)));
     await cdp.send('ServiceWorker.enable');
-    await cdp.send('ServiceWorker.deliverPushMessage', { origin: w.origin, registrationId: await registration, data: JSON.stringify({ title: 'Ada se lo ha puesto', body: 'Collar', tag: 'told' }) });
+    const message = { origin: w.origin, registrationId: await registration, data: JSON.stringify({ title: 'Ada se lo ha puesto', body: 'Collar', tag: 'told' }) };
     const shown = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => [n.title, n.body, new URL(n.icon).pathname, new URL(n.badge).pathname]));
-    await until(async () => (await shown()).length === 1);
+    // A Chromium that has just started now and then loses a notification that the worker did show. With its tag, sending the
+    // message again never makes two.
+    await until(async () => {
+      await cdp.send('ServiceWorker.deliverPushMessage', message);
+      await page.waitForTimeout(300);
+      return (await shown()).length === 1;
+    });
     expect(await shown()).toEqual([['Ada se lo ha puesto', 'Collar', '/icon-192.png', '/badge-96.png']]);
     expect((await context.request.get(`${w.origin}/badge-96.png`)).headers()['content-type']).toBe('image/png');
   } finally {

@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import app.concurrent.android.AppColours
 import app.concurrent.android.AppLanguage
 import app.concurrent.android.AppLanguage.inAppLanguage
 import app.concurrent.android.R
@@ -14,15 +15,16 @@ import com.google.androidbrowserhelper.trusted.DelegationService
 import kotlinx.coroutines.launch
 
 /**
- * The browser hands the web notifications of our own server over to this app. Three of them are never shown: the one
- * that brings the key that the page made for this phone, the one that says that a worn device changed, and the one that
- * tells the language chosen in the page.
+ * The browser hands the web notifications of our own server over to this app. Four of them are never shown: the one
+ * that brings the key that the page made for this phone, the one that says that a worn device changed, and the ones that
+ * tell the language and the colours chosen in the page.
  */
 class WornDelegationService : DelegationService() {
     override fun onNotifyNotificationWithChannel(platformTag: String, platformId: Int, notification: Notification, channelName: String): Boolean {
         val key = keyIn(platformTag)
         val language = languageIn(platformTag)
-        if (key == null && language == null && !platformTag.endsWith(CHANGED)) return showMessage(this, platformTag, platformId, notification)
+        val colours = coloursIn(platformTag)
+        if (key == null && language == null && colours == null && !platformTag.endsWith(CHANGED)) return showMessage(this, platformTag, platformId, notification)
         val context = applicationContext
         val store = WornKeyStore(context)
         key?.let {
@@ -30,10 +32,9 @@ class WornDelegationService : DelegationService() {
             store.dismiss(it.deviceId, null)
             WornWorker.schedule(context)
         }
-        if (language != null) {
-            AppLanguage.choose(context, language)
-            WidgetRefreshWorker.runNow(context)
-        }
+        AppLanguage.choose(context, language)
+        AppColours.choose(context, colours)
+        if (language != null || colours != null) WidgetRefreshWorker.runNow(context)
         WornNotice.scope.launch {
             // Without a network now, as soon as there is one.
             if (store.all().any { !WornNotice.refresh(context, it) }) WornWorker.runNow(context)
@@ -72,10 +73,13 @@ class WornDelegationService : DelegationService() {
         private val KEY = Regex("worn-key~([\\w-]{1,64})~(ck_[\\w-]{32,125})$")
 
         private val LANGUAGE = Regex("app-language~(es|en)$")
+        private val COLOURS = Regex("app-colours~(normal|cvd|achroma)$")
 
         /** The browser puts more in front of the tag that the page gave. */
         fun keyIn(tag: String): WornKey? = KEY.find(tag)?.destructured?.let { (device, secret) -> WornKey(device, secret) }
 
         fun languageIn(tag: String): String? = LANGUAGE.find(tag)?.groupValues?.get(1)
+
+        fun coloursIn(tag: String): String? = COLOURS.find(tag)?.groupValues?.get(1)
     }
 }

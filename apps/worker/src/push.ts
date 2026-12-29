@@ -1,6 +1,8 @@
 import type { PushSubscriptionInput } from '@concurrent/core';
 import type { Env } from './access';
+import { base64url, fromBase64url } from './bytes';
 import { seal, unseal } from './credentials';
+import { hasEnded, pausedIn } from './permissions';
 
 // Web Push. Without a message it only wakes a phone, which then reads the device with its own key. A message is
 // encrypted for one browser, so the service that carries it cannot read it.
@@ -12,9 +14,6 @@ const TTL_SECONDS = 3600;
 const RECORD_BYTES = 4096;
 
 const encoder = new TextEncoder();
-const base64url = (bytes: ArrayBuffer | Uint8Array) =>
-  btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
-const fromBase64url = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
 const json64 = (value: object) => base64url(encoder.encode(JSON.stringify(value)));
 const join = (...parts: Uint8Array[]) => Uint8Array.from(parts.flatMap((part) => [...part]));
 
@@ -109,20 +108,38 @@ export async function phonesOf(env: Env, device: string, except = '') {
   return rows.results.map((row) => row.push);
 }
 
-/** Tells the people the owner chose, and who said yes, that they have put the device on. Not whoever could not use it now anyway. */
-export async function tell(env: Env, device: { id: string; name: string }, ownerName: string | null) {
+/** More letters than this do not fit in a message, whatever they are. */
+const MAX_NAMES = 300;
+function listed(names: string[], language: 'es' | 'en') {
+  let shown = names;
+  while (shown.length > 1 && shown.join().length > MAX_NAMES) shown = shown.slice(0, -1);
+  const more = names.length - shown.length;
+  return new Intl.ListFormat(language).format(more ? [...shown, language === 'es' ? `${more} más` : `${more} more`] : shown);
+}
+/**
+ * Tells the people the owner chose, and who said yes, that they have put these devices on. Each hears of all of them at once, and
+ * only of those that they could use now.
+ */
+export async function tell(env: Env, spaceId: string, devices: { id: string; name: string }[], ownerName: string | null) {
   const rows = await env.DB.prepare(
-    `SELECT p.* FROM grants g JOIN pushes p ON p.userId=g.userId WHERE g.deviceId=? AND g.told=1 AND g.takes=1
-    AND json_extract(g.policy,'$.paused') IS NOT 1
-    AND (json_extract(g.policy,'$.expiresAt') IS NULL OR julianday(json_extract(g.policy,'$.expiresAt')) > julianday('now'))`,
+    `SELECT p.*,g.deviceId FROM grants g JOIN pushes p ON p.userId=g.userId WHERE g.deviceId IN (SELECT value FROM json_each(?)) AND g.told=1 AND g.takes=1
+    AND NOT ${pausedIn('g.policy')} AND ${hasEnded('g.policy')} IS NOT 1`,
   )
-    .bind(device.id)
-    .all<{ endpoint: string; p256dh: string; auth: string; language: 'es' | 'en' }>();
+    .bind(JSON.stringify(devices.map(({ id }) => id)))
+    .all<{ endpoint: string; p256dh: string; auth: string; language: 'es' | 'en'; deviceId: string }>();
+  // One row for each browser and device, and one message for each browser.
+  const browsers = new Map(rows.results.map((row) => [row.endpoint, row]));
   await send(
     env,
-    rows.results.map(({ endpoint, p256dh, auth, language }) => {
-      const title = language === 'es' ? (ownerName ? `${ownerName} se lo ha puesto` : 'Se lo ha puesto') : ownerName ? `${ownerName} put it on` : 'They put it on';
-      return { endpoint, sealed: { keys: { p256dh, auth }, message: { title, body: device.name, tag: 'on-' + device.id } } };
+    [...browsers.values()].map(({ endpoint, p256dh, auth, language }) => {
+      const theirs = devices.filter(({ id }) => rows.results.some((row) => row.endpoint === endpoint && row.deviceId === id));
+      const [first, ...others] = theirs;
+      const title =
+        language === 'es'
+          ? `${ownerName ? ownerName + ' se' : 'Se'} ${others.length ? 'los' : 'lo'} ha puesto`
+          : `${ownerName ?? 'They'} put ${others.length ? 'them' : 'it'} on`;
+      const tag = 'on-' + (first && !others.length ? first.id : spaceId);
+      return { endpoint, sealed: { keys: { p256dh, auth }, message: { title, body: listed(theirs.map(({ name }) => name), language), tag } } };
     }),
   );
 }

@@ -3,10 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "sync": "node scripts/sync-docs.mjs",
-    "dev": "node scripts/sync-docs.mjs && astro dev",
-    "typecheck": "node scripts/sync-docs.mjs && astro check",
-    "build": "node scripts/sync-docs.mjs && astro build",
+    "dev": "astro dev",
+    "typecheck": "astro check",
+    "build": "astro build",
     "preview": "astro preview",
     "test": "node --test \"test/*.test.mjs\" && node scripts/check-site.mjs"
   },

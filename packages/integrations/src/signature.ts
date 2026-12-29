@@ -5,15 +5,14 @@ export const SIGNATURE_HEADER = 'X-Concurrent-Signature';
 export const TOLERANCE_SECONDS = 300;
 
 const encoder = new TextEncoder();
-const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+export const hex = (bytes: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 
-export async function sign(secret: string, timestamp: number, nonce: string, body: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'sign',
-  ]);
-  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`${timestamp}.${nonce}.${body}`));
-  return hex(new Uint8Array(mac));
+/** HMAC-SHA256 as hexadecimal digits. */
+export async function hmac(secret: string, text: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', key, encoder.encode(text)));
 }
+export const sign = (secret: string, timestamp: number, nonce: string, body: string) => hmac(secret, `${timestamp}.${nonce}.${body}`);
 
 export function signatureHeader(timestamp: number, nonce: string, digest: string) {
   return `t=${timestamp},n=${nonce},v1=${digest}`;

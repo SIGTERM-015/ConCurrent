@@ -4,12 +4,8 @@
     <color name="plate">#eee3cf</color>
     <color name="ink">#421d37</color>
     <color name="muted">#6a535c</color>
-    <color name="hair">#c9b9ae</color>
-    <color name="accent">#a84423</color>
-    <color name="peach">#f5ba88</color>
     <!-- The launcher icon is the same by day and by night. -->
     <color name="icon_paper">#f6f0e2</color>
     <color name="icon_ink">#421d37</color>
     <bool name="light_bars">true</bool>
-    <color name="done_dot">#cfe3bf</color>
 </resources>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { DEFAULT_PISHOCK } from '../providers.mjs';
-import { fingers, sleep, startWorld, until } from './world.mjs';
+import { fingers, pick, sleep, startWorld, until } from './world.mjs';
 
 let world;
 before(async () => (world = await startWorld()));
@@ -27,14 +27,14 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	await t.test('signs in', async () => {
 		await owner.goto(world.origin);
 		await owner.getByRole('button', { name: 'Entrar' }).tap();
-		await owner.getByRole('button', { name: 'Añadir un aparato' }).tap();
-		await owner.getByLabel('Nombre del aparato').waitFor();
+		await owner.getByRole('link', { name: 'Añadir un aparato' }).tap();
+		await owner.getByRole('heading', { name: 'Añadir' }).waitFor();
 	});
 
 	await t.test('creates a device and links it to a shocker of the account', async () => {
-		await owner.getByLabel('Nombre del aparato').fill('Collar');
-		await owner.getByRole('button', { name: 'Seguir' }).tap();
-		await owner.getByRole('button', { name: /^PiShock/ }).tap();
+		await owner.getByRole('link', { name: 'PiShock' }).tap();
+		await owner.getByRole('link', { name: 'Wi-Fi' }).or(owner.getByLabel('Usuario')).first().waitFor();
+		if (await owner.getByRole('link', { name: 'Wi-Fi' }).count()) await owner.getByRole('link', { name: 'Wi-Fi' }).tap();
 		await owner.getByLabel('Usuario').fill(DEFAULT_PISHOCK.username);
 		await owner.getByLabel('Clave de API').fill('wrong');
 		await owner.getByRole('button', { name: 'Conectar' }).tap();
@@ -44,6 +44,8 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await owner.getByLabel('Clave de API').fill(DEFAULT_PISHOCK.apiKey);
 		await owner.getByRole('button', { name: 'Conectar' }).tap();
 		await owner.getByRole('button', { name: new RegExp(`^${shocker.Name}`) }).tap();
+		await owner.getByRole('textbox', { name: 'Nombre' }).fill('Collar');
+		await owner.getByRole('button', { name: 'Añadir' }).tap();
 		await linked(owner);
 		assert.deepEqual(world.sent(), []);
 	});
@@ -65,16 +67,16 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	});
 
 	await t.test('shocks in Electro, and a refused stop is retried and told', async () => {
-		await owner.getByRole('button', { name: 'Electro', exact: true }).tap();
+		await pick(owner, 'Electro');
 		await sleep(200);
 		assert.equal(world.sent().at(-1), 'stop');
 		await touch.down(1, print(owner));
 		await until(() => world.sent().at(-1) === 'shock 20', 'a shock');
-		world.providers.configure('pishock', { status: 500 });
+		world.providers.configure({ status: 500 });
 		await touch.up(1);
 		const again = owner.getByRole('button', { name: 'Parar otra vez' });
 		await again.waitFor();
-		world.providers.configure('pishock', { status: null });
+		world.providers.configure({ status: null });
 		await again.tap();
 		await again.waitFor({ state: 'detached' });
 		await staysStopped();
@@ -93,6 +95,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	await t.test('gives an Android widget a key that sends its shot, stops, and does nothing else', async () => {
 		const phone = await world.person({ user: 'user_owner' });
 		await phone.goto(`${world.origin}/?widget=7&state=nonce-of-the-widget`);
+		await phone.getByRole('button', { name: /^Modo: / }).tap();
 		await phone.getByRole('button', { name: 'Electro', exact: true }).tap();
 		await phone.getByRole('button', { name: 'Guardar widget' }).tap();
 		const href = await phone.getByRole('link', { name: 'Volver a la pantalla de inicio' }).getAttribute('href');
@@ -119,10 +122,11 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 
 	await t.test('a guest sees only what was allowed, up to the cap, until the link is taken back', async () => {
 		await tab(owner, 'Acceso').tap();
-		await owner.getByRole('button', { name: '+ Invitar' }).tap();
-		await owner.getByRole('button', { name: 'Enlace público' }).tap();
+		await owner.getByRole('link', { name: 'Invitar', exact: true }).tap();
+		await owner.getByRole('button', { name: /^Enlace público/ }).tap();
+		await owner.getByRole('button', { name: 'Seguir' }).tap();
 		await owner.getByLabel('Vibración').check();
-		await owner.getByLabel(/^Intensidad/).fill('10');
+		await owner.getByLabel(/^Máximo/).fill('10');
 		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
 		const link = await owner.getByLabel('Enlace de invitación').inputValue();
 
@@ -137,7 +141,9 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		const guest = await world.person();
 		await guest.goto(link);
 		await linked(guest);
-		assert.equal(await guest.getByRole('button', { name: 'Electro', exact: true }).count(), 0);
+		// One mode, and nothing that opens others.
+		assert.equal(await guest.locator('.mode.only').getAttribute('aria-label'), 'Modo: Vibración');
+		assert.equal(await guest.getByRole('button', { name: /^Modo: / }).count(), 0);
 		const before = world.sent().length;
 		const guestTouch = await fingers(guest);
 		await guestTouch.down(1, print(guest));
@@ -154,12 +160,13 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 	});
 
 	await t.test('someone with no device accepts an invitation with a new account, uses it and loses it', async () => {
-		await owner.getByRole('button', { name: '+ Invitar' }).tap();
+		await owner.getByRole('link', { name: 'Invitar', exact: true }).tap();
+		await owner.getByRole('button', { name: /^Una persona/ }).tap();
 		await owner.getByLabel('Su nombre').fill('Vera');
+		await owner.getByRole('button', { name: 'Seguir' }).tap();
 		await owner.getByLabel('Vibración').check();
 		await owner.getByRole('button', { name: 'Crear enlace' }).tap();
 		const link = await owner.getByLabel('Enlace de invitación').inputValue();
-		await owner.getByRole('button', { name: 'Cerrar' }).tap();
 
 		const vera = await world.person({ signsInAs: 'user_vera' });
 		await vera.goto(link);
@@ -174,7 +181,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 
 		await tab(owner, 'Control').tap();
 		await tab(owner, 'Acceso').tap();
-		await owner.getByRole('button', { name: /^Vera/ }).tap();
+		await owner.getByRole('link', { name: /^Vera/ }).tap();
 		await owner.getByRole('button', { name: 'Quitar acceso' }).tap();
 		await owner.getByRole('button', { name: 'Quitar', exact: true }).tap();
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');

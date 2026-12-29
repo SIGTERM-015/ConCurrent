@@ -271,15 +271,15 @@ it('only a person who is signed in can authorise, on devices they may see and wi
   await refused(await ask(owner, { grant: { ...grant, games: true } }), 'not_asked');
   await refused(await ask(owner, { grant: { ...grant, expiresAt: '2020-01-01T00:00:00Z' } }), 'expired');
   // Neither a key nor another program can say yes for a person.
-  const key = await w.json(f.device + '/invitations', owner, 'POST', { kind: 'key', grant }, 201);
-  expect((await ask('cg_' + key.id)).status).toBe(403);
+  const key = await w.invite(f, { kind: 'key', grant });
+  expect((await ask('cc_sk_' + key.id)).status).toBe(403);
   expect((await ask((await connect(f)).jwt)).status).toBe(403);
 });
 
 it('reaches the devices it was given and none of the routes that manage them', async () => {
   const { w } = b;
   const f = await w.fixture();
-  const other = await w.json(f.space + '/devices', owner, 'POST', { name: 'Other', kind: 'openshock' }, 201);
+  const other = await b.another(f, 'Other', 'openshock');
   const { jwt } = await connect(f);
   expect((await w.json('/devices', jwt)).map((d) => [d.id, d.owner, d.grant.maxIntensity])).toEqual([[f.id, false, 30]]);
   expect(await w.json(f.space + '/devices', jwt)).toHaveLength(1);
@@ -383,7 +383,7 @@ it('goes on with a live socket after a refresh, with the new token', async () =>
 it('shows the owner every integration, to change, switch off and take away, and others only their own', async () => {
   const { w } = b;
   const f = await w.fixture();
-  const other = await w.json(f.space + '/devices', owner, 'POST', { name: 'Other', kind: 'openshock' }, 201);
+  const other = await b.another(f, 'Other', 'openshock');
   const vera = await w.join(f, 'vera', grant);
   await w.json(`/devices/${other.id}/grants/vera`, owner, 'PUT', grant);
   const mine = await connect(f);
@@ -399,10 +399,31 @@ it('shows the owner every integration, to change, switch off and take away, and 
   await w.json(one + '/grant', owner, 'PUT', { ...grant, paused: true });
   expect(await w.json(f.device + '/commands', hers.jwt, 'POST', buzz, 403)).toEqual({ error: 'paused' });
   await w.json(`/devices/${other.id}/commands`, hers.jwt, 'POST', buzz);
+  // A pause changes nothing else, whatever whoever asks for it had read.
+  await w.json(one + '/grant', owner, 'PUT', { ...grant, maxIntensity: 7 });
+  expect(await w.json(one + '/grant', owner, 'PATCH', { paused: true })).toEqual({ ...theirs, grant: { ...grant, maxIntensity: 7, paused: true } });
+  expect(await w.json(f.device + '/commands', hers.jwt, 'POST', buzz, 403)).toEqual({ error: 'paused' });
+  expect(await w.json(one + '/grant', owner, 'PATCH', { paused: false })).toEqual({ ...theirs, grant: { ...grant, maxIntensity: 7 } });
+  await w.json(f.device + '/commands', hers.jwt, 'POST', buzz);
+  await refused(await w.call(one + '/grant', vera, 'PATCH', { paused: true }), 'device_not_found', 404);
   await refused(await w.call(`${f.device}/integrations/${list[0].id}`, vera, 'DELETE'), 'integration_not_found', 404);
   await w.json(one, owner, 'DELETE', undefined, 204);
   expect(await w.json('/devices', hers.jwt)).toEqual([]);
   expect(await works(f, mine.jwt)).toBe(200);
+});
+
+it('says which ones asked for the MCP server, and nothing of the ones that did not', async () => {
+  const { w } = b;
+  const f = await w.fixture();
+  const client = await register({ client_name: 'Assistant' });
+  await connect(f, { client, resource: origin + '/mcp' });
+  await connect(f, { client: await register({ client_name: 'Rest' }), resource: origin + '/api/v1' });
+  await connect(f, { client: await register({ client_name: 'Silent' }) });
+  const list = async () => (await w.json(f.device + '/integrations')).map((i) => [i.name, i.mcp]);
+  expect(await list()).toEqual([['Assistant', true], ['Rest', false], ['Silent', false]]);
+  // Asked again, the new answer counts.
+  await connect(f, { client });
+  expect(await list()).toEqual([['Assistant', false], ['Rest', false], ['Silent', false]]);
 });
 
 it('leaves nothing behind when the person or the space goes away', async () => {

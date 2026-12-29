@@ -30,18 +30,18 @@ The demo needs no account and no device.
 - **Several ways to touch.** Slide, rings, tap, random and rhythms, with vibration, sound or shock.
 - **Your pulse.** A Bluetooth heart-rate band can drive the print, in browsers with Web Bluetooth.
 - **Games.** Roulette, and guess the level.
-- **Several devices at once** under the same finger, each up to its own limit.
+- **Several devices at once** under the same finger, each in proportion to its own limit.
 
 ## Shared on your terms
 
 <p align="center">
-  <img alt="The list of people with access, each with a switch" src="docs/images/access.webp" width="36%">
+  <img alt="The list of people with access and their devices" src="docs/images/access.webp" width="36%">
   &nbsp;&nbsp;
-  <img alt="The limits of one person: modes, intensity and time" src="docs/images/limits.webp" width="36%">
+  <img alt="The limits of one person on a device: modes and intensity" src="docs/images/limits.webp" width="36%">
 </p>
 
 - **Invite people** with an account, or send a public link that needs none.
-- **Limits for each person.** Modes, intensity, continuous time, wait between uses, weekly schedule and expiry. Or no limits at all.
+- **Limits for each person**, in general and on each device. Modes, intensity, continuous time, wait between uses, weekly schedule and expiry. Or no limits at all.
 - **A vibration before a shock**, every time or only before the first in a while. The owner can require it from everyone, or from one person, or leave it up to each.
 - **A switch for each person**, and a pause for everyone.
 - **Worn or not.** Nothing is sent while you are not wearing it, and you choose who gets a notification when you put it on.
@@ -59,14 +59,14 @@ The demo needs no account and no device.
   <img alt="The Android widget in the dark theme" src="docs/images/widget-night.webp" width="43%">
 </p>
 
-- **Android app** with a home-screen widget that sends without opening the app, and a notification to pause or take it off that says who used it last. [Download the APK](https://github.com/SIGTERM-015/ConCurrent/releases) or read [how it works](docs/android.md).
-- **Hub on a USB cable.** Plug a PiShock hub into your Android phone and it runs through the phone, with the screen off and without internet too. [How it works](https://docs.concurrent.sigterm.vodka/android-widgets/).
+- **Android app** with a home-screen widget that sends without opening the app, and a notification to pause or take it off that says who used it last. [Download the APK](https://github.com/SIGTERM-015/ConCurrent/releases) or read [how to use it](docs/guide/android.md).
+- **Hub on a USB cable.** Plug a PiShock hub into your Android phone and it runs through the phone, with the screen off and without internet too. A computer with Chrome or Edge can have it as well. [How to plug it in](docs/guide/android.md#hub-on-a-usb-cable).
 - **iPhone button** through Apple's Shortcuts, for the home screen, the Action button or Siri.
 - **Installable web app**, light and dark.
 
 ## Build on it
 
-Create a key in **Access → Advanced → API** and send your first command:
+Create a key in **Access**, under **Integrations**, and send your first command:
 
 ```sh
 curl https://concurrent.sigterm.vodka/api/v1/devices/$DEVICE_ID/commands \
@@ -77,10 +77,10 @@ curl https://concurrent.sigterm.vodka/api/v1/devices/$DEVICE_ID/commands \
 
 | | |
 | --- | --- |
-| **REST API** | Described by [`/openapi.json`](https://concurrent.sigterm.vodka/openapi.json). [Guide](docs/api.md) |
-| **AI agents** | [Start here](https://docs.concurrent.sigterm.vodka/agents/), or give them [`llms.txt`](https://docs.concurrent.sigterm.vodka/llms.txt) |
-| **MCP server** | `POST /mcp`, for AI assistants. [Guide](https://docs.concurrent.sigterm.vodka/mcp/) |
-| **Webhooks** | Signed events from a stream alert or a home automation. [Guide](https://docs.concurrent.sigterm.vodka/webhooks/) |
+| **REST API** | Described by [`/openapi.json`](https://concurrent.sigterm.vodka/openapi.json). [Guide](docs/developers/api.md) |
+| **AI agents** | [Start here](docs/developers/agents.md), or give them [`llms.txt`](https://docs.concurrent.sigterm.vodka/llms.txt) |
+| **MCP server** | `POST /mcp`, for AI assistants. [Guide](docs/developers/mcp.md) |
+| **Webhooks** | Signed events from a stream alert or a home automation. [Guide](docs/developers/webhooks.md) |
 
 ## How it works
 
@@ -96,11 +96,13 @@ flowchart LR
   session --> sim[Simulator]
 ```
 
-Every command passes the same permission check, whatever sent it, and one Durable Object per device decides what goes out. Provider credentials are encrypted and never returned. More in [Architecture](docs/architecture.md).
+Every command passes the same permission check, whatever sent it, and one Durable Object per device decides what goes out. Provider credentials are encrypted and never returned. More in [Architecture](docs/developers/architecture.md).
 
-The PiShock driver is used with real hardware. OpenShock support is experimental and has only been tested against a stand-in of its API, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
+PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. OpenShock over the network is experimental and has only been tested against a stand-in of its API, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
 
 ## Run your own
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](docs/guide/deploy.md)
 
 You need Node 22+ and pnpm 11. Without a linked device, everything runs on a built-in simulator.
 
@@ -113,11 +115,11 @@ pnpm --filter @concurrent/web build
 pnpm dev
 ```
 
-To put it on your own Cloudflare account, follow the [deploy guide](docs/deploy.md). Releases come in two channels, **nightly** and **stable**, explained in [Releases](docs/releases.md).
+To put it on your own Cloudflare account, follow the [deploy guide](docs/guide/deploy.md). Releases come in two channels, **nightly** and **stable**, explained in [Releases](docs/developers/releases.md).
 
 ## Contributing
 
-Start with the [contributing guide](https://docs.concurrent.sigterm.vodka/contributing/) and the [repository rules](AGENTS.md). `pnpm test` runs the tests, and `pnpm --filter @concurrent/web readme` takes the app screenshots on this page again.
+You can help without writing code: a report, an idea, or trying it on hardware that we do not have. Start with the [contributing guide](docs/CONTRIBUTING.md). It has the way to a first pull request too. Everyone here follows the [code of conduct](docs/CODE_OF_CONDUCT.md). `pnpm test` runs the tests, and `pnpm --filter @concurrent/web readme` takes the app screenshots on this page again.
 
 ## License
 

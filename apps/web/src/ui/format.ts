@@ -22,6 +22,7 @@ export function untilTime(iso: string) {
   if (today) return t(`las ${short.format(at)}`, short.format(at));
   return t(`el ${day.format(at)} a las ${short.format(at)}`, `${day.format(at)} at ${short.format(at)}`);
 }
+export const untilText = (iso: string) => `${t('Hasta', 'Until')} ${untilTime(iso)}`;
 export const pad = (n: number) => String(n).padStart(2, '0');
 export const number = (n: number) => n.toLocaleString(locale);
 export const percent = (n: number | string) => t(`${n} %`, `${n}%`);
@@ -37,25 +38,32 @@ export const listText = (items: readonly string[]) => list.format(items);
 /** A device of another person. */
 export const theirs = (device: string, owner: string) => t(`${device} de ${owner}`, `${owner}'s ${device}`);
 
-export const pageLabel = { Control: 'Control', Acceso: t('Acceso', 'Access'), Aparatos: t('Aparatos', 'Devices') };
+/** Whose it is goes with it, unless it is of this person. */
+export const nameFor = (d: { name: string; owner: boolean; ownerName: string | null }) => (d.owner || !d.ownerName ? d.name : theirs(d.name, d.ownerName));
+
+export const PAUSED = t('En pausa', 'Paused');
+export const NO_NAME = t('Sin nombre', 'No name');
+export const kindLabel = { member: t('Una persona', 'One person'), guest: t('Enlace público', 'Public link'), key: t('Clave de API', 'API key') };
+export const pageLabel = { Control: 'Control', Access: t('Acceso', 'Access'), Devices: t('Aparatos', 'Devices') };
 export const modeLabel = { vibrate: t('Vibración', 'Vibration'), sound: t('Sonido', 'Sound'), shock: t('Electro', 'Shock') };
 export const dayNames = t(['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'], ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
+export const wayLabel = { usb: 'USB', wifi: 'Wi-Fi' } as const;
 export const providerName = { pishock: 'PiShock', openshock: 'OpenShock' } as const;
 export const touchLabel = {
-  arrastre: t('Deslizar', 'Slide'),
-  anillos: t('Anillos', 'Rings'),
-  toque: t('Toque', 'Tap'),
-  azar: t('Azar', 'Random'),
-  ritmo: t('Ritmo', 'Rhythm'),
-  corazon: t('Corazón', 'Heart'),
-  juegos: t('Juegos', 'Games'),
+  slide: t('Deslizar', 'Slide'),
+  rings: t('Anillos', 'Rings'),
+  tap: t('Toque', 'Tap'),
+  random: t('Azar', 'Random'),
+  rhythm: t('Ritmo', 'Rhythm'),
+  heart: t('Corazón', 'Heart'),
+  games: t('Juegos', 'Games'),
 };
-export const gameLabel = { ruleta: t('Ruleta', 'Roulette'), adivina: t('Adivina', 'Guess') };
+export const gameLabel = { roulette: t('Ruleta', 'Roulette'), guess: t('Adivina', 'Guess') };
 export const rhythmLabel = {
-  pulso: t('Pulso', 'Pulse'),
-  ola: t('Ola', 'Wave'),
-  subida: t('Subida', 'Ramp'),
-  latido: t('Latido', 'Heartbeat'),
-  escalones: t('Escalones', 'Steps'),
+  pulse: t('Pulso', 'Pulse'),
+  wave: t('Ola', 'Wave'),
+  ramp: t('Subida', 'Ramp'),
+  heartbeat: t('Latido', 'Heartbeat'),
+  steps: t('Escalones', 'Steps'),
 };
-export const ruleLabel = { late: t('Latidos', 'Beats'), sube: 'Gradual', pasa: t('Por encima', 'Above'), baja: t('Por debajo', 'Below') };
+export const ruleLabel = { beats: t('Latidos', 'Beats'), gradual: 'Gradual', above: t('Por encima', 'Above'), below: t('Por debajo', 'Below') };

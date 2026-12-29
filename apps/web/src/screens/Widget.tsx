@@ -5,15 +5,21 @@ import { explain } from '../api/errors';
 import { appIntent } from '../control/notice';
 import { steps, timeStops } from '../control/stops';
 import { Dial } from '../ui/dial';
-import { modeLabel, percent, secondsText, theirs } from '../ui/format';
+import { WayBack } from '../ui/entry';
+import { Field } from '../ui/field';
+import { modeLabel, nameFor, percent, secondsText } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { drawInk, PRINT_H, PRINT_W } from '../ui/ink';
 import { language, t } from '../ui/language';
-import { onTheme } from '../ui/theme';
+import { ModePick } from '../ui/modes';
+import { AGAIN, Failure, Loading } from '../ui/notice';
+import { useSaving } from '../ui/saving';
+import { Select } from '../ui/select';
+import { onTheme, vision } from '../ui/theme';
 import { OwnWarn } from '../ui/warn';
 
 /** What the Android app asks for: a key for this widget, and a word that proves the answer is to its question. */
-export type WidgetRequest = { widget: string; state: string; nightly: boolean };
+type WidgetRequest = { widget: string; state: string; nightly: boolean };
 
 export function widgetRequest(search: string): WidgetRequest | null {
   const query = new URLSearchParams(search);
@@ -25,7 +31,7 @@ export function widgetRequest(search: string): WidgetRequest | null {
 export function returnIntent({ widget, state, nightly }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated, start: number) {
   const { mode, otherModes = [], intensity, durationMs } = key.shot ?? {};
   const shot = mode && { mode, modes: [mode, ...otherModes].join(), intensity: start, max: intensity!, durationMs: durationMs! };
-  return appIntent('widget', nightly, { widget, state, server, device: device.id, name: device.name, key: key.secret, language, ...shot });
+  return appIntent('widget', nightly, { widget, state, server, device: device.id, name: device.name, key: key.secret, language, vision: vision(), ...shot });
 }
 
 const MIN_MS = 300;
@@ -44,8 +50,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   const [level, setLevel] = useState(20);
   const [ms, setMs] = useState(1000);
   const [warn, setWarn] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, setError, run } = useSaving();
   const [back, setBack] = useState('');
   const [address, setAddress] = useState('');
 
@@ -70,10 +75,8 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
 
   /** On a widget the mode and the level can be changed later, so its key goes up to what this person may send. */
   const widgetShot = (shot: DeviceKeyShot): DeviceKeyShot => ({ ...shot, intensity: device!.cap, otherModes: modesOf(device!).filter((m) => m !== shot.mode) });
-  const create = async (shot: DeviceKeyShot | null) => {
-    setBusy(true);
-    setError('');
-    try {
+  const create = (shot: DeviceKeyShot | null) =>
+    run(async () => {
       const what = request ? `${t('hasta', 'up to')} ${percent(device!.cap)}` : shot ? `${modeLabel[shot.mode]} ${percent(shot.intensity)} · ${secondsText(shot.durationMs)}` : t('Parar', 'Stop');
       const key = await api.createKey(device!.id, { name: `${request ? 'Widget' : 'iPhone'} · ${what}`, shot: request && shot ? widgetShot(shot) : shot });
       if (request) {
@@ -81,55 +84,36 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
         setBack(href);
         location.href = href;
       } else setAddress(`${location.origin}/b/${key.secret}`);
-    } catch (e) {
-      setError(explain(e));
-    }
-    setBusy(false);
-  };
+    });
 
   if (back)
     return (
-      <main id="main" class="widget">
-        <h1>{t('Widget listo', 'Widget ready')}</h1>
-        <a class="action big link" href={back}>
-          {t('Volver a la pantalla de inicio', 'Back to the home screen')}
-        </a>
-      </main>
+      <WayBack title={t('Widget listo', 'Widget ready')} to={back}>
+        {t('Volver a la pantalla de inicio', 'Back to the home screen')}
+      </WayBack>
     );
   if (address) return <Shortcut address={address} />;
   const modes = device ? modesOf(device) : [];
   /** A widget can change to a shock later. */
   const shocks = request ? modes.includes('shock') : mode === 'shock';
   return (
-    <main id="main" class={'widget' + (mode === 'shock' ? ' electro' : '')}>
+    <main id="main" class={'widget' + (mode === 'shock' ? ' shock-mode' : '')}>
       <h1>
         {request ? t(<>Tu <i>widget</i></>, <>Your <i>widget</i></>) : t(<>Botón para <i>el iPhone</i></>, <>iPhone <i>button</i></>)}
       </h1>
       {device && devices!.length > 1 ? (
-        <label class="device">
-          <Icon name="Aparatos" class="small" />
-          <span class="visually-hidden">{t('Aparato', 'Device')}</span>
-          <select value={device.id} onChange={(e) => pick(devices!.find((d) => d.id === e.currentTarget.value)!)}>
-            {devices!.map((d) => (
-              <option value={d.id} key={d.id}>
-                {d.owner || !d.ownerName ? d.name : theirs(d.name, d.ownerName)}
-              </option>
-            ))}
-          </select>
-          <Icon name="chevron" class="small" />
-        </label>
+        <div class="device choice">
+          <Icon name="Devices" class="small" />
+          <Select label={t('Aparato', 'Device')} options={devices!.map((d) => ({ value: d.id, label: nameFor(d) }))} value={device.id} onPick={(id) => pick(devices!.find((d) => d.id === id)!)} />
+        </div>
+      ) : !devices && !error ? (
+        <Loading />
       ) : (
-        <p class="sub">{device ? device.name : devices ? t('No tienes ningún aparato. Añade uno en ConCurrent y vuelve aquí.', 'You have no devices. Add one in ConCurrent and come back.') : error ? '' : t('Cargando…', 'Loading…')}</p>
+        <p class="sub">{device ? device.name : devices && t('No tienes ningún aparato. Añade uno en ConCurrent y vuelve aquí.', 'You have no devices. Add one in ConCurrent and come back.')}</p>
       )}
       {device && mode && (
         <>
-          <div class="modes" role="group" aria-label={t('Modo', 'Mode')}>
-            {modes.map((m) => (
-              <button key={m} aria-pressed={mode === m} class={'mode-pill' + (m === 'shock' ? ' mode-electro' : '') + (mode === m ? ' active' : '')} onClick={() => setMode(m)}>
-                {modeLabel[m]}
-              </button>
-            ))}
-          </div>
+          <ModePick modes={modes} mode={mode} disabled={busy} onPick={setMode} />
           {shocks && (
             <OwnWarn class="own" value={warn} asked={device.grant.warn} owner={device.ownerName} only={mode !== 'shock' && t('Solo con Electro', 'Only with Shock')} onChange={setWarn} />
           )}
@@ -140,14 +124,10 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
           </div>
         </>
       )}
-      {error && (
-        <p class="error" role="alert">
-          {error}
-        </p>
-      )}
+      <Failure text={error} />
       {error && !devices && (
         <button class="action big" onClick={load}>
-          {t('Reintentar', 'Try again')}
+          {AGAIN}
         </button>
       )}
       {device && mode && (
@@ -177,7 +157,7 @@ function Shortcut({ address }: { address: string }) {
       <h1>
         {t(<>Ponlo en <i>tu iPhone</i></>, <>Put it on <i>your iPhone</i></>)}
       </h1>
-      <input ref={field} class="ink-input" readOnly value={address} aria-label={t('Dirección del botón', 'Button address')} onFocus={(e) => e.currentTarget.select()} />
+      <Field ref={field} value={address} aria-label={t('Dirección del botón', 'Button address')} />
       <button class="action big" onClick={copy}>
         {copied ? t('Copiada', 'Copied') : t('Copiar la dirección', 'Copy the address')}
       </button>

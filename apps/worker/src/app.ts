@@ -1,13 +1,15 @@
 import './openapi-init';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { CommandSchema, type ConfigView } from '@concurrent/core';
+import { API_KEY_PREFIX, BEARER_PROTOCOL, CommandSchema, GUEST_PREFIX, SOCKET_PROTOCOL, type ConfigView } from '@concurrent/core';
 import { clerkIssuer, createVerifier } from './auth';
-import { GUEST_PREFIX, sessionOf, verifyGuest, type AppEnv } from './access';
-import type { Client } from './session';
+import { sessionOf, verifyGuest, type AppEnv } from './access';
+import type { Client } from './history';
 import { body, reply } from './http';
 import { allowedForDeviceKey, commandOfShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
-import { previewInvitation, resources } from './resources';
+import { connections } from './connections';
+import { invitations, previewInvitation } from './invitations';
+import { resources } from './resources';
 import { llms } from './llms';
 import { openapi } from './openapi';
 import { channelOf } from './version';
@@ -58,21 +60,22 @@ export function createApp(fetcher: typeof fetch = fetch) {
         .header('Sec-WebSocket-Protocol')
         ?.split(',')
         .map((p) => p.trim()) ?? [];
-    const live =
+    // Pages cannot set headers on a WebSocket.
+    const socket =
       c.req.method === 'GET' &&
-      /^\/api\/v1\/devices\/[^/]+\/live$/.test(c.req.path) &&
+      /^\/api\/v1\/devices\/[^/]+\/(?:live|cable)$/.test(c.req.path) &&
       c.req.header('Upgrade')?.toLowerCase() === 'websocket';
     const authorization = c.req.header('Authorization');
     const token =
       authorization !== undefined
         ? authorization.match(/^Bearer ([^ ]+)$/i)?.[1]
-        : live
-          ? protocols.find((p) => p.startsWith('bearer.'))?.slice(7)
+        : socket
+          ? protocols.find((p) => p.startsWith(BEARER_PROTOCOL))?.slice(BEARER_PROTOCOL.length)
           : undefined;
     const actor = token
       ? token.startsWith(KEY_PREFIX)
         ? await verifyDeviceKey(c.env.DB, token)
-        : token.startsWith(GUEST_PREFIX)
+        : token.startsWith(API_KEY_PREFIX) || token.startsWith(GUEST_PREFIX)
           ? await verifyGuest(c.env.DB, token)
           : token.startsWith(TOKEN_PREFIX)
             ? await verifyIntegration(c.env.DB, token)
@@ -87,9 +90,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
     return next();
   });
   const api = new Hono<AppEnv>();
-  api.route('/', resources);
-  api.route('/', deviceKeys);
-  api.route('/', consent);
+  for (const part of [resources, invitations, connections, deviceKeys, consent]) api.route('/', part);
   const client = (c: Context<AppEnv>): Client => ({ device: c.req.param('deviceId')!, actor: c.get('actor'), socket: null });
   api.get('/devices/:deviceId/state', async (c) =>
     reply(c, await sessionOf(c.env, c.req.param('deviceId')).state(client(c))),
@@ -104,21 +105,17 @@ export function createApp(fetcher: typeof fetch = fetch) {
   api.post('/devices/:deviceId/stop', async (c) =>
     reply(c, await sessionOf(c.env, c.req.param('deviceId')).command(client(c), { mode: 'stop' })),
   );
-  api.get('/devices/:deviceId/live', async (c) => {
+  const upgrade = async (c: Context<AppEnv>) => {
     if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'websocket_required' }, 426);
     const headers = new Headers({ Upgrade: 'websocket', 'x-session-client': JSON.stringify(client(c)) });
     const offered = c.req.header('Sec-WebSocket-Protocol')?.split(',').map((p) => p.trim()) ?? [];
     // Never answer with the subprotocol that holds the token.
-    if (offered.includes('concurrent.v1')) headers.set('Sec-WebSocket-Protocol', 'concurrent.v1');
-    return sessionOf(c.env, c.req.param('deviceId')).fetch('https://session.internal/', { headers });
-  });
-  // For the key of a phone that has the hub on its cable. Any other per-device key was refused above.
-  api.get('/devices/:deviceId/cable', async (c) => {
-    if (c.get('actor').kind !== 'device_key') return c.json({ error: 'forbidden' }, 403);
-    if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'websocket_required' }, 426);
-    const headers = { Upgrade: 'websocket', 'x-session-client': JSON.stringify(client(c)) };
-    return sessionOf(c.env, c.req.param('deviceId')).fetch('https://session.internal/', { headers });
-  });
+    if (offered.includes(SOCKET_PROTOCOL)) headers.set('Sec-WebSocket-Protocol', SOCKET_PROTOCOL);
+    return sessionOf(c.env, c.req.param('deviceId')!).fetch('https://session.internal/', { headers });
+  };
+  api.get('/devices/:deviceId/live', upgrade);
+  // For a phone or a computer that can have the hub on its cable, with its key. Any other per-device key was refused above.
+  api.get('/devices/:deviceId/cable', (c) => (c.get('actor').kind === 'device_key' ? upgrade(c) : c.json({ error: 'forbidden' }, 403)));
   app.route('/api/v1', api);
   // The whole button in one address, for programs that can only call one, such as Apple's Shortcuts. Only a POST
   // counts: apps that show a preview of an address read it with GET.

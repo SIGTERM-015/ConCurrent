@@ -1,6 +1,6 @@
 // Plans what the `release` workflow publishes: which version, from which commit, with which release notes.
 // The workflow runs `node scripts/release.mjs plan`; the rest is plain functions that scripts/test/release.test.mjs
-// calls with literal tags. The channels, versions and branches are described in docs/releases.md.
+// calls with literal tags. The channels, versions and branches are described in docs/developers/releases.md.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +26,11 @@ export const PATHS = [
 	':(exclude,glob)**/*.md',
 ];
 
-/** What makes the Android app another one, for the notice that there is a newer one. */
-export const APP_PATHS = ['apps/android', ':(exclude,glob)apps/android/app/src/test/**', ':(exclude,glob)apps/android/app/src/androidTest/**'];
+/**
+ * What makes the Android app another one, for the notice that there is a newer one. The app also carries the web app, for its
+ * offline panel. Of that only the rules of the panel count, or people would have to install another one every night.
+ */
+export const APP_PATHS = ['apps/android', 'apps/web/src/api/offline.ts', 'apps/web/src/api/hub-device.ts', ':(exclude,glob)apps/android/app/src/test/**', ':(exclude,glob)apps/android/app/src/androidTest/**'];
 
 const MAINTAINER_ROLES = ['admin', 'maintain'];
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
@@ -99,7 +102,7 @@ function notesFor(version, prevTag, subjects, app) {
 			? `The Android app has not changed since [${app.from}](https://github.com/SIGTERM-015/ConCurrent/releases/tag/${app.from}), which has its APK.`
 			: `Android: install \`concurrent-${version}.apk\`.`,
 		'',
-		`Deploy: download \`concurrent-${version}.tar.gz\`, verify it against \`SHA256SUMS\`, and follow \`docs/deploy.md\` (prebuilt unpack + \`cf deploy --prebuilt --secrets-file ...\`).`,
+		`Deploy: download \`concurrent-${version}.tar.gz\`, verify it against \`SHA256SUMS\`, and follow \`docs/guide/deploy.md\` (prebuilt unpack + \`cf deploy --prebuilt --secrets-file ...\`).`,
 	].join('\n');
 }
 

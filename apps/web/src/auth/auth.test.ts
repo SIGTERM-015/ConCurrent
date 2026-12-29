@@ -12,7 +12,7 @@ describe('invitations', () => {
   it('takes a typed code or a pasted link to this site only', () => {
     for (const typed of [`https://here.test/g/${CODE}\n`, `here.test/g/${CODE}`, 'k7qf 2m0p 91bc'])
       expect(invitationPath(typed, 'https://here.test')).toBe('/g/' + CODE);
-    for (const typed of [`https://other.test/g/${CODE}`, 'https://here.test/', 'hola', ''])
+    for (const typed of [`https://other.test/g/${CODE}`, 'https://here.test/', 'hello', ''])
       expect(invitationPath(typed, 'https://here.test')).toBe(null);
   });
   it('gives each browser an identity of its own behind the same public link', async () => {

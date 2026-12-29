@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { cableKey, phone, plugged } from './cable.mjs';
+import { cableKey, onlyUsb, phone, plugged } from './cable.mjs';
 import { setup, sleep, until } from './faults.mjs';
 
-// The phone with the hub can go away at any moment. Then nothing is sent, and never through PiShock instead.
+// The phone with the hub can go away at any moment. Without an account there is no other way, and nothing is sent.
 const b = setup();
 const vibrate = { mode: 'vibrate', intensity: 20, durationMs: 300 };
 const AWAY = { error: 'send_failed', detail: 'The cable phone is not connected' };
@@ -11,15 +11,15 @@ const errors = (s) => s.frames.filter((x) => x.type === 'error');
 /** A finger still down is also told to lift, before or after. */
 const failures = (s) => errors(s).filter((x) => x.error !== 'release_required');
 
-it('refuses every output while the phone is not there, and PiShock hears nothing', async () => {
+it('refuses every output while the phone is not there and there is no other way', async () => {
   const { w } = b;
-  const f = await w.linked();
+  const f = await w.fixture('pishock');
   w.provider.broker = 'up';
   await cableKey(w, f);
   // Opening the page gets the way ready, and putting it on keeps it awake.
   const s = await w.live(f);
   s.send({ type: 'ready' });
-  expect(await w.json(f.device, w.owner, 'PATCH', { worn: true })).toMatchObject({ cable: true, linked: true, online: false });
+  expect(await w.json(f.device, w.owner, 'PATCH', { worn: true })).toMatchObject({ ways: [{ way: 'usb', online: false }], linked: true, online: false });
   expect(await w.json(f.device + '/commands', w.owner, 'POST', vibrate, 502)).toEqual(AWAY);
   expect(await w.json(f.device + '/commands', w.owner, 'POST', { ...vibrate, mode: 'shock', warn: 0 }, 502)).toEqual(AWAY);
   s.hold(20);
@@ -37,7 +37,7 @@ it('refuses every output while the phone is not there, and PiShock hears nothing
 
 it('ends a hold when the phone goes away, and stops the device when it is back', async () => {
   const { w } = b;
-  const { f, key, cable } = await plugged(w);
+  const { f, key, cable } = await onlyUsb(w);
   const s = await w.live(f);
   s.hold(20);
   await until(() => s.last()?.acknowledgedLevel === 20);
@@ -61,7 +61,7 @@ it('ends a hold when the phone goes away, and stops the device when it is back',
 
 it('gives up on a phone that does not answer, and closes its socket', async () => {
   const { w } = b;
-  const { f, key, cable } = await plugged(w, () => null);
+  const { f, key, cable } = await onlyUsb(w, () => null);
   const s = await w.live(f);
   s.hold(20);
   await until(() => cable.pulses().length);
@@ -78,7 +78,7 @@ it('gives up on a phone that does not answer, and closes its socket', async () =
   expect(cable.closedAt() - asked).toBeGreaterThanOrEqual(1450);
   expect(cable.closedAt() - asked).toBeLessThan(2000);
   await until(() => s.last().stopUnconfirmed);
-  expect(await w.json(f.device)).toMatchObject({ cable: true, online: false });
+  expect(await w.json(f.device)).toMatchObject({ ways: [{ way: 'usb', online: false }] });
   expect(cable.pulses()).toHaveLength(1);
 
   const again = await phone(w, f, key.secret, (o) => (o.type === 'stop' ? true : null));
@@ -92,7 +92,7 @@ it('gives up on a phone that does not answer, and closes its socket', async () =
 
 it('says so when the hub did not take the order', async () => {
   const { w } = b;
-  const { f, cable } = await plugged(w, (o) => o.type === 'stop');
+  const { f, cable } = await onlyUsb(w, (o) => o.type === 'stop');
   expect(await w.json(f.device + '/commands', w.owner, 'POST', vibrate, 502)).toEqual({ error: 'send_failed', detail: 'The hub did not take the order' });
   expect(cable.orders.map((o) => o.type)).toEqual(['pulse', 'stop']);
   expect(cable.closed()).toBeUndefined();
@@ -100,28 +100,21 @@ it('says so when the hub did not take the order', async () => {
   expect(w.provider.calls).toEqual([]);
 });
 
-it('turns on and off also when the stop is not confirmed', async () => {
+it('a key is made and revoked also when a stop is not confirmed', async () => {
   const { w } = b;
   const f = await w.linked();
   w.provider.refuse = (c) => (c.mode === 'stop' ? 503 : undefined);
-  await w.json(f.device + '/commands', w.owner, 'POST', { ...vibrate, durationMs: 30_000 });
+  await w.json(f.device + '/commands', w.owner, 'POST', vibrate);
+  await expect.poll(async () => (await w.json(f.device + '/state')).stopUnconfirmed, { timeout: 4000 }).toBe(true);
   const key = await cableKey(w, f);
-  expect(await w.json(f.device)).toMatchObject({ cable: true });
-  const calls = w.provider.calls.length;
-  let silent = false;
-  const cable = await phone(w, f, key.secret, () => (silent ? null : true));
+  const cable = await phone(w, f, key.secret, () => null);
   // The stop that PiShock refused goes to the hub as soon as it is there.
   await until(() => cable.stops().length);
-  await w.json(f.device + '/commands', w.owner, 'POST', { ...vibrate, durationMs: 30_000 });
-  silent = true;
   await w.json(f.device + '/keys/' + key.id, w.owner, 'DELETE', undefined, 204);
-  expect(await w.json(f.device)).toMatchObject({ cable: false });
-  // It did not answer the stop either, which is what its socket was closed for. The next upgrade says that the key is gone.
   await until(() => cable.closed());
-  expect(cable.closed()).toBe(1011);
+  expect(cable.closed()).toBe(4403);
+  expect((await w.json(f.device)).ways).toEqual([{ way: 'wifi', online: null }]);
   expect((await w.call(f.device, key.secret)).status).toBe(401);
-  await sleep(1200);
-  expect(w.provider.calls).toHaveLength(calls);
 });
 
 it('the last socket of a phone is the one that counts, and a hold goes on through it', async () => {
@@ -147,7 +140,7 @@ it('the last socket of a phone is the one that counts, and a hold goes on throug
 it('takes nothing from the phone but answers', async () => {
   const { w } = b;
   for (const message of [{ type: 'hold', level: 50, mode: 'shock' }, { type: 'release' }, { n: 1, ok: true, info: 'x' }, 'nonsense']) {
-    const { f, cable } = await plugged(w);
+    const { f, cable } = await onlyUsb(w);
     cable.ws.send(JSON.stringify(message));
     await until(() => cable.closed());
     expect(cable.closed()).toBe(1008);
@@ -159,12 +152,11 @@ it('takes nothing from the phone but answers', async () => {
 
 it('ends an output after a restart, and stops the hub when its phone is back', async () => {
   const { w } = b;
-  const { f, key, cable } = await plugged(w);
+  const { f, key, cable } = await onlyUsb(w);
   await w.json(f.device + '/commands', w.owner, 'POST', { ...vibrate, durationMs: 60_000 });
   await until(() => cable.pulses().length === 2);
   await w.faults({ crash: f.id });
   await sleep(1500);
-  expect(await w.json(f.device)).toMatchObject({ cable: true });
   const back = await phone(w, f, key.secret);
   await until(() => back.stops().length);
   await sleep(1200);

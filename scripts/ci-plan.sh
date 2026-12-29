@@ -25,4 +25,4 @@ if tested; then
 fi
 echo tested=false
 # Three dots: what this branch changed, not what `main` did meanwhile. When git cannot tell, it runs.
-if git diff --quiet "$BASE...HEAD" -- apps/android .github scripts/ci-plan.sh; then echo android=false; else echo android=true; fi
+if git diff --quiet "$BASE...HEAD" -- apps/android apps/web/src/api/offline.ts apps/web/src/api/hub-device.ts packages/core/test/cases .github scripts/ci-plan.sh; then echo android=false; else echo android=true; fi

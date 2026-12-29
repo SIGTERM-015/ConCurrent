@@ -1,26 +1,29 @@
-import type { DriverDependencies, DriverResult, FetchLike } from '@concurrent/core';
+import type { DriverDependencies, FetchLike } from '@concurrent/core';
 
 export const USER_AGENT = 'ConCurrent/0.1 (+https://github.com/SIGTERM-015/ConCurrent)';
 
-/** What a status code means to a person. Falls back to the generic text in `httpError`. */
-export type StatusTexts = Readonly<Record<number, string>>;
+type Texts = Readonly<Record<number, string>>;
+/** What a status code means to a person. `refusals` are limits and pauses that somebody set in the provider. Others get a generic text. */
+export type StatusTexts = { refusals: Texts; failures?: Texts };
+
+/**
+ * As `DriverResult`. With `unsure`, a command that failed may have got there all the same. With `refused`, somebody does not
+ * want it, so no other way may play it either.
+ */
+export type SendResult = { ok: true } | SendFailure;
+export type SendFailure = { ok: false; error: string; unsure?: true; refused?: true };
+/** The number of a shocker. Null when the provider answered and does not say it, as of one that somebody shares. */
+export type NumberResult = { ok: true; number: number | null } | { ok: false; error: string };
 
 /** Never includes headers, tokens, share codes or the response body, which may echo credentials. */
-export function httpError(status: number, provider: string, texts: StatusTexts = {}): { ok: false; error: string } {
-  const text =
-    texts[status] ??
-    (status === 401
-      ? 'authentication failed'
-      : status === 403
-        ? 'permission denied'
-        : status === 404
-          ? 'shocker not found'
-          : status === 429
-            ? 'rate limited'
-            : status >= 500
-              ? 'server error'
-              : 'request failed');
-  return { ok: false, error: `${provider} ${text} (HTTP ${status})` };
+function httpError(status: number, provider: string, { refusals, failures = {} }: StatusTexts): SendFailure {
+  const failure = (text: string) => ({ ok: false as const, error: `${provider} ${text} (HTTP ${status})` });
+  const refusal = refusals[status];
+  if (refusal) return { ...failure(refusal), refused: true };
+  const known = failures[status];
+  if (known) return failure(known);
+  if (status >= 500) return { ...failure('server error'), unsure: true };
+  return failure(status === 401 ? 'authentication failed' : status === 404 ? 'shocker not found' : status === 429 ? 'rate limited' : 'request failed');
 }
 
 /** One provider account over HTTP: its address, headers and error texts. */
@@ -39,7 +42,7 @@ export class ProviderHttp {
     this.fetch = deps.fetch ?? ((input, init) => fetch(input, init));
   }
 
-  async #request(method: string, path: string, body?: unknown): Promise<Response | { ok: false; error: string }> {
+  async #request(method: string, path: string, body?: unknown): Promise<Response | SendFailure> {
     try {
       const response = await this.fetch(this.#base + path, {
         method,
@@ -53,11 +56,11 @@ export class ProviderHttp {
       });
       return response.ok ? response : httpError(response.status, this.provider, this.texts);
     } catch {
-      return { ok: false, error: `${this.provider} did not answer` };
+      return { ok: false, error: `${this.provider} did not answer`, unsure: true };
     }
   }
 
-  async post(path: string, body: unknown): Promise<DriverResult> {
+  async post(path: string, body: unknown): Promise<SendResult> {
     const response = await this.#request('POST', path, body);
     return response instanceof Response ? { ok: true } : response;
   }

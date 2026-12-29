@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { build } from 'esbuild';
 import { convertV4MiniflareOptions, Log, LogLevel, Miniflare, Response as WorkerResponse, WebSocketPair } from 'miniflare';
@@ -42,11 +42,17 @@ export async function startWorker(extraBindings = {}) {
     jwksDown: false,
     /** Return a status code to refuse a call. */
     refuse: () => undefined,
+    /** The shockers of others that PiShock lists. */
+    shares: [],
+    /** What OpenShock says about its hub: 404 while it is offline. */
+    gateway: 200,
+    /** How often that was asked. */
+    looks: 0,
     jwksReads: 0,
     /** Pushes that reached a browser's service, and what it answers. */
     pushes: [],
     pushStatus: 201,
-    /** What integrations publish about themselves: a function per address. `reads` has every address that was asked for. */
+    /** What servers of others say, such as integrations about themselves: a function of the request per address. `reads` has every address that was asked for. */
     documents: {},
     reads: [],
     /** PiShock's real-time broker. `down` refuses connections, `silent` never answers, `error` answers with one. */
@@ -55,7 +61,7 @@ export async function startWorker(extraBindings = {}) {
     brokers: new Set(),
     reset() {
       for (const socket of provider.brokers) socket.close();
-      Object.assign(provider, { pushes: [], pushStatus: 201, broker: 'down', calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
+      Object.assign(provider, { pushes: [], pushStatus: 201, broker: 'down', gateway: 200, shares: [], looks: 0, calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
     },
     modes: () => provider.calls.map((c) => c.mode),
   };
@@ -95,9 +101,9 @@ export async function startWorker(extraBindings = {}) {
       if (provider.jwksDown) return new Response(null, { status: 503 });
       return Response.json({ keys: [jwk] });
     }
-    if (url.host.endsWith('.example')) {
+    if (url.hostname.endsWith('.example')) {
       provider.reads.push(request.url);
-      return provider.documents[request.url]?.() ?? new WorkerResponse(null, { status: 404 });
+      return provider.documents[request.url]?.(request) ?? new WorkerResponse(null, { status: 404 });
     }
     let call;
     if (url.host === 'api.pishock.com' && request.method === 'POST') {
@@ -114,9 +120,18 @@ export async function startWorker(extraBindings = {}) {
         ? new Response(null, { status })
         : Response.json([{ HubId: 7, ShockerId: 1001, Name: 'Collar', IsV3: true }]);
     } else if (url.host === 'api.pishock.com' && url.pathname === '/Account') return Response.json({ UserId: 5, Username: 'ada' });
-    else if (url.host === 'api.pishock.com' && url.pathname === '/Share/GetShared') return Response.json([]);
-    else if (url.pathname === '/1/shockers/' + uuid) return Response.json({ data: { device: uuid } });
-    else if (url.pathname.endsWith('/lcg')) return Response.json({});
+    else if (url.host === 'api.pishock.com' && url.pathname === '/Share/GetShared') {
+      const status = provider.refuse({ mode: 'list' });
+      return status ? new Response(null, { status }) : Response.json(provider.shares);
+    }
+    else if (url.pathname === '/1/shockers/' + uuid) {
+      const status = provider.refuse({ mode: 'radio' });
+      return status ? new Response(null, { status }) : Response.json({ data: { device: uuid, rfId: 12345, model: 'CaiXianlin' } });
+    } else if (url.pathname.endsWith('/lcg')) {
+      provider.looks++;
+      if (provider.delay) await sleep(provider.delay);
+      return new Response('{}', { status: provider.gateway });
+    }
     else throw new Error('Unexpected outbound request ' + request.url);
     call.target = url.host === 'api.pishock.com' ? url.pathname.split('/').at(-1) : 'openshock';
     const status = provider.refuse(call, provider.calls);
@@ -177,7 +192,7 @@ export async function startWorker(extraBindings = {}) {
   async function fixture(kind = 'openshock') {
     const space = await json('/spaces', owner, 'POST', { name: 'Local' }, 201);
     const device = await json('/spaces/' + space.id + '/devices', owner, 'POST', { name: 'Test', kind }, 201);
-    return { space: '/spaces/' + space.id, device: '/devices/' + device.id, id: device.id };
+    return { space: '/spaces/' + space.id, device: '/devices/' + device.id, id: device.id, kind };
   }
   /** A device linked to a provider account. */
   async function linked(kind = 'pishock') {
@@ -194,6 +209,10 @@ export async function startWorker(extraBindings = {}) {
     await json(f.device + '/grants/' + userId, owner, 'PUT', grant);
     return token(userId);
   }
+  /** A link or a key of the owner for this device, or for the `devices` in `input`. */
+  const invite = (f, input) => json(f.space + '/invitations', owner, 'POST', { devices: [f.id], ...input }, 201);
+  /** What the owner reads of somebody on a device: `grant`, `own`, `told` and `takes`. Undefined when they have nothing there. */
+  const lentTo = async (f, userId) => (await json(f.space + '/people')).find((who) => who.userId === userId)?.devices.find(({ deviceId }) => deviceId === f.id);
   /** A live socket that keeps every frame. `hold` sends heartbeats until `lift` or `freeze`. */
   async function live(f, jwt = owner) {
     const response = await mf.dispatchFetch(base + f.device + '/live', {
@@ -216,10 +235,10 @@ export async function startWorker(extraBindings = {}) {
       last: () => frames.filter((f) => f.type === 'state').at(-1),
       errors: () => frames.filter((f) => f.type === 'error').map((f) => f.error),
       closed: () => closed,
-      hold(level, mode = 'vibrate', every = 200) {
+      hold(level, mode = 'vibrate', every = 200, choice = {}) {
         clearInterval(beat);
-        send({ type: 'hold', level, mode });
-        beat = setInterval(() => send({ type: 'hold', level, mode }), every);
+        send({ type: 'hold', level, mode, ...choice });
+        beat = setInterval(() => send({ type: 'hold', level, mode, ...choice }), every);
       },
       freeze: () => clearInterval(beat),
       lift() {
@@ -234,7 +253,7 @@ export async function startWorker(extraBindings = {}) {
   }
   /** Test-only control of the device session, see faults.ts. */
   const faults = async (body) => (await mf.dispatchFetch(origin + '/__faults', { method: 'POST', body: JSON.stringify(body) })).json();
-  return { faults, mf, db, log, provider, owner, call, json, fixture, linked, join, live, dispose: () => mf.dispose() };
+  return { faults, mf, db, log, provider, owner, call, json, fixture, linked, join, invite, lentTo, live, dispose: () => mf.dispose() };
 }
 
 /** Resolves once `check` returns something truthy. */
@@ -246,4 +265,11 @@ export async function until(check, ms = 5000) {
     await sleep(10);
   }
   throw new Error('Timed out waiting for ' + check);
+}
+
+/** Calls a webhook as its sender does. */
+export function fire({ mf }, { id, secret }, payload, { timestamp = Math.floor(Date.now() / 1000), nonce = randomUUID() } = {}) {
+  const body = JSON.stringify(payload);
+  const v1 = createHmac('sha256', secret).update(`${timestamp}.${nonce}.${body}`).digest('hex');
+  return mf.dispatchFetch(origin + '/hooks/' + id, { method: 'POST', body, headers: { 'X-Concurrent-Signature': `t=${timestamp},n=${nonce},v1=${v1}` } });
 }

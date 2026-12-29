@@ -81,7 +81,10 @@ test('everything runs when the PR did not pass, or what is on main is something 
 
 test('a PR is always tested, with the Android app only when it changes', () => {
 	assert.deepEqual(plan({ event: 'pull_request' }), { tested: 'false', android: 'false' });
-	assert.deepEqual(plan({ event: 'pull_request', files: ['apps/android/app/src/main/a.kt'] }), { tested: 'false', android: 'true' });
+	assert.deepEqual(plan({ event: 'pull_request', files: ['apps/web/src/App.tsx'] }), { tested: 'false', android: 'false' });
+	// Its code, the rules of its offline panel, and the cases that its tests read together with those of the web app.
+	for (const file of ['apps/android/app/src/main/a.kt', 'apps/web/src/api/offline.ts', 'apps/web/src/api/hub-device.ts', 'packages/core/test/cases/a.json'])
+		assert.deepEqual(plan({ event: 'pull_request', files: [file] }), { tested: 'false', android: 'true' }, file);
 });
 
 test('a change to the checks or to the dependencies runs again on main', () => {

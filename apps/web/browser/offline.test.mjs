@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DESKTOP, HUB_VIEW, PHONE, w, open, hubApp, shot, linked, until, fingers, centre } from './harness.mjs';
+import { DESKTOP, HUB_VIEW, PHONE, w, open, hubApp, shot, linked, until, fingers, centre, sending, stamp, spare } from './harness.mjs';
 
 const orders = (page) => page.evaluate(() => window.__said.filter((m) => m.order).map((m) => m.order));
 /** The panel, and every address it asks for that is not a file of the page itself. */
@@ -13,28 +13,28 @@ const offline = async (options = PHONE, devices) => {
   return { page, asked };
 };
 
-for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['oscuro', { ...PHONE, colorScheme: 'dark' }], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }]])
+for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['dark', { ...PHONE, colorScheme: 'dark' }], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }]])
   it(`is only the control, and holds the hub (${size})`, async () => {
     const { page, asked } = await offline(options);
     expect(await page.locator('.strip').innerText()).toBe('Modo offline');
     expect(await page.locator('.nav button').allInnerTexts()).toEqual(['Control']);
     expect(await page.locator('.touches button').allInnerTexts()).toEqual(['Deslizar', 'Anillos', 'Toque', 'Azar', 'Ritmo', 'Juegos']);
-    const spare = await page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
+    const out = await spare(page);
     // On a desktop the page scrolls a little under any strip.
-    expect(spare).toEqual([0, options.hasTouch ? 0 : expect.any(Number)]);
+    expect(out).toEqual([0, options.hasTouch ? 0 : expect.any(Number)]);
     await shot(page, `offline-${size}`);
     const print = page.locator('.touch');
     const at = await centre(print);
     if (options.hasTouch) {
       const touch = await fingers(page);
       await touch.down(1, at);
-      await page.locator('.read-state', { hasText: 'Enviando' }).waitFor();
+      await sending(page);
       await page.waitForTimeout(1000);
       await touch.up(1);
     } else {
       await page.mouse.move(at.x, at.y);
       await page.mouse.down();
-      await page.locator('.read-state', { hasText: 'Enviando' }).waitFor();
+      await sending(page);
       await page.waitForTimeout(1000);
       await page.mouse.up();
     }
@@ -43,7 +43,7 @@ for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['oscuro'
     expect(pulses.length).toBeGreaterThan(1);
     for (const pulse of pulses) expect(pulse).toMatchObject({ type: 'pulse', mode: 'vibrate', intensity: 20, ms: 1000 });
     expect(pulses[1].at - pulses[0].at).toBeGreaterThanOrEqual(790);
-    await page.locator('.read-state', { hasText: 'Parado' }).waitFor();
+    await linked(page);
     expect(asked).toEqual([]);
     expect(await page.evaluate(() => navigator.serviceWorker.getRegistrations().then((all) => all.length))).toBe(0);
   });
@@ -55,7 +55,7 @@ it('goes on without a network, which has nothing to do with the cable', async ()
   await until(async () => (await orders(page)).length > 0);
   await page.context().setOffline(true);
   await page.waitForTimeout(1000);
-  await page.locator('.read-state', { hasText: 'Enviando' }).waitFor();
+  await sending(page);
   expect((await orders(page)).filter((o) => o.type === 'stop')).toEqual([]);
   await touch.up(1);
   await linked(page);
@@ -65,10 +65,10 @@ it('tells the app that it is taken off, and nothing can be sent until it is put 
   const { page } = await offline();
   await page.locator('button.link').click();
   await page.waitForTimeout(150);
-  await shot(page, 'offline-puesto-phone');
+  await shot(page, 'offline-worn-phone');
   expect(await page.getByRole('button', { name: /otificación/ }).count()).toBe(0);
   await page.getByRole('button', { name: /^Me lo quito/ }).click();
-  await page.getByText('No lo llevas puesto').waitFor();
+  await stamp(page, 'Quitado');
   await page.getByRole('button', { name: 'Me lo pongo' }).click();
   await linked(page);
   expect(await page.evaluate(() => window.__said.filter((m) => m.change).map(({ device, change }) => ({ device, change })))).toEqual([
@@ -80,8 +80,8 @@ it('tells the app that it is taken off, and nothing can be sent until it is put 
 it('without the hub it shows as off and cannot be held, and it comes back by itself', async () => {
   const { page } = await offline();
   await page.evaluate(() => window.__online(false));
-  await page.locator('.link', { hasText: 'Aparato apagado' }).waitFor();
-  await shot(page, 'offline-sin-hub-phone');
+  await stamp(page, 'Apagado');
+  await shot(page, 'offline-without-hub-phone');
   expect(await page.getByRole('button', { name: 'Comprobar otra vez' }).count()).toBe(0);
   expect(await page.locator('.touch').getAttribute('aria-disabled')).toBe('true');
   const { x, y } = await centre(page.locator('.touch'));
@@ -105,7 +105,7 @@ it('says when the hub did not confirm a stop', async () => {
   await touch.up(1);
   await page.getByText('El aparato no ha confirmado la parada.').waitFor();
   expect((await orders(page)).filter((o) => o.type === 'stop')).toHaveLength(3);
-  await shot(page, 'offline-parada-phone');
+  await shot(page, 'offline-stop-phone');
   await page.evaluate(() => (window.__takes = true));
   await page.getByRole('button', { name: 'Parar otra vez' }).tap();
   await page.locator('.stop-failed').waitFor({ state: 'detached' });
@@ -113,10 +113,11 @@ it('says when the hub did not confirm a stop', async () => {
 
 it('several devices of the hub follow one print', async () => {
   const { page } = await offline(PHONE, [HUB_VIEW, { ...HUB_VIEW, id: 'd2', name: 'Banda', shocker: 421 }]);
-  await page.getByRole('button', { name: '+ Otro a la vez' }).tap();
+  await page.locator('.name button').tap();
+  await page.getByRole('button', { name: /^A la vez/ }).tap();
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Listo' }).tap();
-  await shot(page, 'offline-dos-phone');
+  await shot(page, 'offline-two-phone');
   const touch = await fingers(page);
   await touch.down(1, await centre(page.locator('.touch')));
   await until(async () => (await orders(page)).length >= 2);
@@ -125,24 +126,39 @@ it('several devices of the hub follow one print', async () => {
   expect(await page.evaluate(() => [...new Set(window.__said.filter((m) => m.order).map((m) => m.device))].sort())).toEqual(['d1', 'd2']);
 });
 
+it('takes several devices of the hub off and on at once', async () => {
+  const { page } = await offline(PHONE, [HUB_VIEW, { ...HUB_VIEW, id: 'd2', name: 'Banda', shocker: 421 }]);
+  const light = page.locator('button.link');
+  await light.tap();
+  for (const name of ['Collar', 'Banda']) await page.getByRole('checkbox', { name }).uncheck();
+  await page.getByRole('button', { name: 'Guardar' }).tap();
+  await stamp(page, 'Quitado');
+  await page.getByRole('button', { name: 'Varios' }).tap();
+  for (const name of ['Collar', 'Banda']) await page.getByRole('checkbox', { name }).check();
+  await page.getByRole('button', { name: 'Guardar' }).tap();
+  await linked(page);
+  expect(await page.evaluate(() => window.__said.filter((m) => m.change).map(({ device, change }) => [device, change.worn]))).toEqual([['d1', false], ['d2', false], ['d1', true], ['d2', true]]);
+});
+
 it('leaves only the look and the language in the account, and speaks English', async () => {
   const { page, asked } = await offline();
   await page.getByRole('button', { name: 'Ajustes' }).click();
   await page.waitForTimeout(150);
-  await shot(page, 'offline-ajustes-phone');
+  await shot(page, 'offline-settings-phone');
   expect(await page.locator('dialog h2, dialog strong').allInnerTexts()).toEqual(['Ajustes', 'Idioma']);
   await page.getByRole('button', { name: 'Oscuro' }).click();
+  await page.getByRole('button', { name: /^Daltonismo/ }).click();
   await page.getByRole('button', { name: 'English' }).click();
   await page.locator('.strip', { hasText: 'Offline mode' }).waitFor();
   await page.locator('.link', { hasText: 'Worn' }).waitFor();
-  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark');
+  expect(await page.evaluate(() => ({ ...document.documentElement.dataset }))).toMatchObject({ theme: 'dark', vision: 'cvd' });
   await shot(page, 'offline-en-dark');
   expect(asked).toEqual([]);
 });
 
 // The way in, from the page of the server.
 const wayIn = (page) => page.getByRole('link', { name: 'Modo offline' });
-const intent = 'intent://offline#Intent;scheme=concurrent;package=app.concurrent.android.nightly;S.language=es;S.theme=auto;end';
+const intent = 'intent://offline#Intent;scheme=concurrent;package=app.concurrent.android.nightly;S.language=es;S.theme=auto;S.vision=normal;end';
 
 it('is offered while the live link is lost, only on the phone that has the cable', async () => {
   w.seed();
@@ -156,9 +172,9 @@ it('is offered while the live link is lost, only on the phone that has the cable
   await browser.context().setOffline(true);
   w.drop();
   await wayIn(page).waitFor();
-  await shot(page, 'offline-entrada-phone');
+  await shot(page, 'offline-way-in-phone');
   expect(await wayIn(page).getAttribute('href')).toBe(intent);
-  await browser.getByText('Reconectando.').waitFor();
+  await browser.getByText('Reconectando…').waitFor();
   expect(await wayIn(browser).count()).toBe(0);
   await page.context().setOffline(false);
   await linked(page);
@@ -175,7 +191,7 @@ it('is offered by a page that opened without a network', async () => {
   await page.goto(w.origin + '/?android=1&app=nightly&offline=1');
   await page.getByRole('heading', { name: 'Sin conexión' }).waitFor();
   expect(await wayIn(page).getAttribute('href')).toBe(intent);
-  await shot(page, 'offline-sin-conexion-phone');
+  await shot(page, 'offline-disconnected-phone');
   await page.context().setOffline(false);
   // The app opens the page again once its cable is off.
   await page.goto(w.origin + '/?android=1&app=nightly');

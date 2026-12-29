@@ -1,6 +1,9 @@
 // The only module that talks to a server. Screens see `ApiClient` and nothing else.
 // Every wire shape comes from @concurrent/core, the contract the Worker also imports.
 import {
+  API_KEY_PREFIX,
+  BEARER_PROTOCOL,
+  CLOSE_EXPIRED,
   CommandSchema,
   ConfigViewSchema,
   ConnectionInputSchema,
@@ -13,11 +16,14 @@ import {
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
   PushKeyViewSchema,
+  RadioViewSchema,
   DeviceLinkSchema,
-  DeviceMemberViewSchema,
   DeviceViewSchema,
   ErrorBodySchema,
+  GrantChangeSchema,
   GrantSchema,
+  InvitationChangeSchema,
+  WornChangeSchema,
   HistoryViewSchema,
   InvitationAcceptedSchema,
   InvitationPreviewSchema,
@@ -25,38 +31,36 @@ import {
   InvitationViewSchema,
   LiveFrameSchema,
   MemberSchema,
+  MODES,
+  SOCKET_PROTOCOL,
+  MeChangeSchema,
   MeViewSchema,
+  PersonViewSchema,
   ShockerOptionSchema,
   SpaceSchema,
   StateFrameSchema,
   type Command,
   type ConfigView,
   type ConnectionInput,
-  type ConnectionView,
   type ConsentInput,
-  type ConsentView,
-  type IntegrationView,
-  type DeviceKeyCreated,
+  type DeviceChange,
   type DeviceKeyInput,
   type PushSubscriptionInput,
-  type DeviceKeyView,
   type DeviceLink,
-  type DeviceMemberView,
   type DeviceView,
   type DriverKind,
   type DriverMode,
   type Grant,
-  type HistoryView,
+  type GrantChange,
+  type InvitationChange,
+  type WornChange,
   type Invitation,
   type InvitationPreview,
   type InvitationView,
   type LiveFrame,
   type LiveMessage,
-  type Member,
-  type MeView,
-  type ShockerOption,
-  type Space,
-  type StateFrame,
+  type MeChange,
+  type Radio,
 } from '@concurrent/core';
 import { z } from 'zod';
 
@@ -65,105 +69,36 @@ export type Mode = DriverMode;
 /** A device plus the two numbers every control needs: how high it may go and where it starts. */
 export type Device = DeviceView & { cap: number; start: number };
 
-/** What the owner can change in one tap. A pause with an end is `pausedUntil`, one without is `paused`. `warn` is the vibration before the shocks of the others. */
-export type DeviceChange = { worn: boolean } | { paused: boolean } | { pausedUntil: string } | { warn: number | null };
-
 export function toDevice(view: DeviceView): Device {
   const cap = view.owner ? 100 : view.grant.maxIntensity;
   return { ...view, cap, start: Math.min(20, cap) };
 }
 
-/** A device after its owner changed it. Whoever has no server to ask does as it does. */
-export function changed(view: DeviceView, change: DeviceChange): DeviceView {
-  if ('pausedUntil' in change) return { ...view, paused: true, ...change };
-  const resumed = 'paused' in change || ('worn' in change && !change.worn && view.pausedUntil !== null);
-  return { ...view, ...(resumed && { paused: false, pausedUntil: null }), ...change };
-}
-
-export const MODES: readonly Mode[] = ['vibrate', 'sound', 'shock'];
 export function allowedModes({ grant, owner }: Pick<DeviceView, 'grant' | 'owner'>): Mode[] {
   return MODES.filter((mode) => owner || (grant[mode] && grant.maxIntensity > 0));
 }
 
-/** Electro is never a default: whoever wants it has to pick it. */
+/** Shock is never a default: whoever wants it has to pick it. */
 export function defaultMode(device: Pick<DeviceView, 'grant' | 'owner'>): Mode | null {
   return allowedModes(device).find((mode) => mode !== 'shock') ?? null;
 }
 
 export const linkOf = ({ id }: Pick<InvitationView, 'id'>) => `${location.origin}/g/${id}`;
 /** What a program sends as its bearer token. */
-export const keyOf = ({ id }: Pick<InvitationView, 'id'>) => `cg_${id}`;
-/** Everything about a new invitation but the device, which the route names. */
-export type InvitationInput = Omit<Invitation, 'devices'>;
+export const keyOf = ({ id }: Pick<InvitationView, 'id'>) => API_KEY_PREFIX + id;
 
-/** Close codes of the live socket that mean something. Anything else is a dropped link. */
-export const CLOSE_EXPIRED = 4401;
-export const CLOSE_DENIED = 4403;
+/** A browser cannot set headers on a WebSocket. The subprotocol keeps the token out of the URL. */
+export function openSocket(path: string, token: string) {
+  const url = new URL(path, location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  return new WebSocket(url, [SOCKET_PROTOCOL, BEARER_PROTOCOL + token]);
+}
 
 export type LiveHandlers = { onFrame(frame: LiveFrame): void; onClose(code: number): void };
 export interface LiveLink {
   /** False when the message could not go out. Nothing is ever queued: a late hold would be output nobody asked for. */
   send(message: LiveMessage): boolean;
   close(): void;
-}
-
-export interface ApiClient {
-  readonly kind: 'http' | 'demo' | 'offline';
-  me(): Promise<MeView>;
-  /** Everything of this person on the server. */
-  deleteMe(force?: boolean): Promise<void>;
-  createSpace(name: string): Promise<Space>;
-  devices(): Promise<Device[]>;
-  device(deviceId: string): Promise<Device>;
-  createDevice(spaceId: string, input: { name: string; kind: DriverKind }): Promise<Device>;
-  /** Holds everyone but the owner back or lets them on again, says whether it is worn, or asks for a vibration before their shocks. */
-  updateDevice(deviceId: string, change: DeviceChange): Promise<Device>;
-  deleteDevice(deviceId: string, force?: boolean): Promise<void>;
-  linkDevice(deviceId: string, link: DeviceLink, force?: boolean): Promise<Device>;
-  unlinkDevice(deviceId: string, force?: boolean): Promise<Device>;
-  /** What reached a device, newest first, for its owner. `before` is the `next` of the page above. */
-  history(deviceId: string, before?: number): Promise<HistoryView>;
-  members(deviceId: string): Promise<DeviceMemberView[]>;
-  renameMember(spaceId: string, userId: string, name: string): Promise<Member>;
-  updateGrant(deviceId: string, userId: string, grant: Grant): Promise<Grant>;
-  removeMember(spaceId: string, userId: string): Promise<void>;
-  /** The links to this device that can still be used, newest first. */
-  invitations(deviceId: string): Promise<InvitationView[]>;
-  invite(deviceId: string, input: InvitationInput): Promise<InvitationView>;
-  updateInvitation(spaceId: string, invitationId: string, grant: Grant): Promise<InvitationView>;
-  revokeInvitation(spaceId: string, invitationId: string): Promise<void>;
-  /** Take the invitation of a link into this account. Answers with the devices it opens. */
-  acceptInvitation(invitationId: string): Promise<string[]>;
-  /** What an integration asks for. `search` is the query it sent the person with. */
-  consent(search: string): Promise<ConsentView>;
-  /** Says yes, and answers with the address that takes the person back. */
-  authorise(search: string, input: ConsentInput): Promise<string>;
-  /** The integrations on a device: an owner sees everybody's. */
-  integrations(deviceId: string): Promise<IntegrationView[]>;
-  updateIntegration(deviceId: string, integrationId: string, grant: Grant): Promise<IntegrationView>;
-  revokeIntegration(deviceId: string, integrationId: string): Promise<void>;
-  connections(spaceId: string): Promise<ConnectionView[]>;
-  createConnection(spaceId: string, input: ConnectionInput): Promise<ConnectionView>;
-  deleteConnection(spaceId: string, connectionId: string, force?: boolean): Promise<void>;
-  /** The shockers of a stored account. It fails with the provider's reason when the credentials are wrong. */
-  shockers(spaceId: string, connectionId: string): Promise<ShockerOption[]>;
-  sendCommand(deviceId: string, command: Command): Promise<StateFrame>;
-  /** A key that reads this device, stops it and sends one fixed shot. Its secret is only told here. */
-  /** The buttons of a device: an owner sees everybody's. */
-  keys(deviceId: string): Promise<DeviceKeyView[]>;
-  createKey(deviceId: string, input: DeviceKeyInput): Promise<DeviceKeyCreated>;
-  revokeKey(deviceId: string, keyId: string): Promise<void>;
-  /** What a browser needs to take pushes from this server. */
-  pushKey(): Promise<string>;
-  takePushes(input: PushSubscriptionInput): Promise<void>;
-  dropPushes(endpoint: string): Promise<void>;
-  /** Whether someone is told when the owner puts the device on. */
-  setTold(deviceId: string, userId: string, told: boolean): Promise<void>;
-  /** What this person says to being told. */
-  answerTold(deviceId: string, takes: boolean): Promise<void>;
-  /** Goes over plain HTTP so it works when the live socket does not. */
-  stop(deviceId: string): Promise<StateFrame>;
-  live(deviceId: string, handlers: LiveHandlers): LiveLink;
 }
 
 export class ApiError extends Error {
@@ -176,12 +111,12 @@ export class ApiError extends Error {
   }
 }
 
-/** The key of the phone that has this device on its cable. Its name is the one of the phone. */
-export const cableKey = async (api: ApiClient, deviceId: string) => (await api.keys(deviceId)).find((key) => key.cable);
+/** The keys of the phones and computers that can have the hub of this device on USB. Each has the name of its own. */
+export const cableKeys = async (api: ApiClient, deviceId: string) => (await api.keys(deviceId)).filter((key) => key.cable);
 
 type Fetcher = (input: string, init?: RequestInit) => Promise<Response>;
 /** `fresh` skips any cached token. */
-export type TokenSource = (fresh?: boolean) => Promise<string | null>;
+type TokenSource = (fresh?: boolean) => Promise<string | null>;
 
 /** Called unbound: browsers reject `fetch` when it runs as a method of another object. */
 const browserFetch: Fetcher = (input, init) => fetch(input, init);
@@ -204,8 +139,8 @@ export async function loadInvitation(id: string, fetcher: Fetcher = browserFetch
   return InvitationPreviewSchema.parse(await res.json());
 }
 
-export class HttpClient implements ApiClient {
-  readonly kind: ApiClient['kind'] = 'http';
+export class HttpClient {
+  readonly kind: 'http' | 'demo' | 'offline' = 'http';
   private commands = new AbortController();
 
   constructor(
@@ -246,6 +181,11 @@ export class HttpClient implements ApiClient {
   me() {
     return this.read(MeViewSchema, 'GET', '/me');
   }
+  /** The vibration before the shocks of everyone else, on every device of this person that has none of its own. */
+  updateMe(change: MeChange) {
+    return this.read(MeViewSchema, 'PATCH', '/me', MeChangeSchema.parse(change));
+  }
+  /** Everything of this person on the server. */
   async deleteMe(force = false) {
     await this.request('DELETE', `/me${forced(force)}`);
   }
@@ -262,8 +202,9 @@ export class HttpClient implements ApiClient {
   async createDevice(spaceId: string, input: { name: string; kind: DriverKind }) {
     return toDevice(await this.read(DeviceViewSchema, 'POST', `/spaces/${enc(spaceId)}/devices`, input));
   }
-  async updateDevice(id: string, change: DeviceChange) {
-    return toDevice(await this.read(DeviceViewSchema, 'PATCH', `/devices/${enc(id)}`, change));
+  /** Holds everyone but the owner back or lets them on again, says whether it is worn, or asks for a vibration before their shocks. */
+  async updateDevice(id: string, change: DeviceChange, force = false) {
+    return toDevice(await this.read(DeviceViewSchema, 'PATCH', `/devices/${enc(id)}${forced(force)}`, change));
   }
   async deleteDevice(id: string, force = false) {
     await this.request('DELETE', `/devices/${enc(id)}${forced(force)}`);
@@ -276,51 +217,78 @@ export class HttpClient implements ApiClient {
     return toDevice(await this.read(DeviceViewSchema, 'DELETE', `/devices/${enc(id)}/link${forced(force)}`));
   }
 
+  /** What reached a device, newest first, for its owner. `before` is the `next` of the page above. */
   history(deviceId: string, before?: number) {
     return this.read(HistoryViewSchema, 'GET', `/devices/${enc(deviceId)}/history${before === undefined ? '' : `?before=${before}`}`);
-  }
-  members(deviceId: string) {
-    return this.read(z.array(DeviceMemberViewSchema), 'GET', `/devices/${enc(deviceId)}/members`);
   }
   renameMember(spaceId: string, userId: string, name: string) {
     return this.read(MemberSchema, 'PATCH', `/spaces/${enc(spaceId)}/members/${enc(userId)}`, { name });
   }
+  /** Gives them a permission of its own on this device, which does not follow the general one any more. */
   updateGrant(deviceId: string, userId: string, grant: Grant) {
     return this.read(GrantSchema, 'PUT', `/devices/${enc(deviceId)}/grants/${enc(userId)}`, GrantSchema.parse(grant));
   }
   async removeMember(spaceId: string, userId: string) {
     await this.request('DELETE', `/spaces/${enc(spaceId)}/members/${enc(userId)}`);
   }
-  invitations(deviceId: string) {
-    return this.read(z.array(InvitationViewSchema), 'GET', `/devices/${enc(deviceId)}/invitations`);
+  /** Everyone in a space of this person, and what each may do on each of its devices. */
+  people(spaceId: string) {
+    return this.read(z.array(PersonViewSchema), 'GET', `/spaces/${enc(spaceId)}/people`);
   }
-  invite(deviceId: string, input: InvitationInput) {
-    const body = InvitationSchema.parse({ ...input, devices: [deviceId] });
-    return this.read(InvitationViewSchema, 'POST', `/devices/${enc(deviceId)}/invitations`, body);
+  /** The links to any device of that space that can still be used, newest first. */
+  links(spaceId: string) {
+    return this.read(z.array(InvitationViewSchema), 'GET', `/spaces/${enc(spaceId)}/invitations`);
   }
-  updateInvitation(spaceId: string, id: string, grant: Grant) {
-    const path = `/spaces/${enc(spaceId)}/invitations/${enc(id)}/grant`;
-    return this.read(InvitationViewSchema, 'PUT', path, GrantSchema.parse(grant));
+  /** One link for one device, for several or for all that there are now. */
+  inviteTo(spaceId: string, invitation: Invitation) {
+    return this.read(InvitationViewSchema, 'POST', `/spaces/${enc(spaceId)}/invitations`, InvitationSchema.parse(invitation));
+  }
+  /** Puts several devices of the owner on or takes them off at once. The people who are told hear of it once. */
+  wear(spaceId: string, change: WornChange) {
+    return this.read(z.array(DeviceViewSchema), 'PATCH', `/spaces/${enc(spaceId)}/worn`, WornChangeSchema.parse(change)).then((views) => views.map(toDevice));
+  }
+  /** The general permission of a person: it changes every device that follows it. */
+  updateGeneral(spaceId: string, userId: string, grant: Grant) {
+    return this.read(GrantSchema, 'PUT', `/spaces/${enc(spaceId)}/members/${enc(userId)}/grant`, GrantSchema.parse(grant));
+  }
+  /** Makes a device follow the general permission, or holds them back on it alone. Answers with what counts there. */
+  changeGrant(deviceId: string, userId: string, change: GrantChange) {
+    return this.read(GrantSchema, 'PATCH', `/devices/${enc(deviceId)}/grants/${enc(userId)}`, GrantChangeSchema.parse(change));
+  }
+  /** The general permission of a link, and those of the devices that have another. */
+  changeInvitation(spaceId: string, id: string, change: InvitationChange) {
+    return this.read(InvitationViewSchema, 'PUT', `/spaces/${enc(spaceId)}/invitations/${enc(id)}`, InvitationChangeSchema.parse(change));
+  }
+  /** Holds a link back on all of its devices, or lets it on again, whatever it allows by then. */
+  pauseInvitation(spaceId: string, id: string, paused: boolean) {
+    return this.read(InvitationViewSchema, 'PATCH', `/spaces/${enc(spaceId)}/invitations/${enc(id)}`, { paused });
   }
   async revokeInvitation(spaceId: string, invitationId: string) {
     await this.request('DELETE', `/spaces/${enc(spaceId)}/invitations/${enc(invitationId)}`);
   }
 
+  /** Take the invitation of a link into this account. Answers with the devices it opens. */
   async acceptInvitation(id: string) {
     return (await this.read(InvitationAcceptedSchema, 'POST', `/invitations/${enc(id)}/accept`)).deviceIds;
   }
 
+  /** What an integration asks for. `search` is the query it sent the person with. */
   consent(search: string) {
     return this.read(ConsentViewSchema, 'GET', '/oauth/request' + search);
   }
+  /** Says yes, and answers with the address that takes the person back. */
   async authorise(search: string, input: ConsentInput) {
     return (await this.read(ConsentAnswerSchema, 'POST', '/oauth/request' + search, ConsentInputSchema.parse(input))).redirect;
   }
+  /** The integrations on a device: an owner sees everybody's. */
   integrations(deviceId: string) {
     return this.read(z.array(IntegrationViewSchema), 'GET', `/devices/${enc(deviceId)}/integrations`);
   }
   updateIntegration(deviceId: string, id: string, grant: Grant) {
     return this.read(IntegrationViewSchema, 'PUT', `/devices/${enc(deviceId)}/integrations/${enc(id)}/grant`, GrantSchema.parse(grant));
+  }
+  pauseIntegration(deviceId: string, id: string, paused: boolean) {
+    return this.read(IntegrationViewSchema, 'PATCH', `/devices/${enc(deviceId)}/integrations/${enc(id)}/grant`, { paused });
   }
   async revokeIntegration(deviceId: string, id: string) {
     await this.request('DELETE', `/devices/${enc(deviceId)}/integrations/${enc(id)}`);
@@ -336,6 +304,7 @@ export class HttpClient implements ApiClient {
   async deleteConnection(spaceId: string, id: string, force = false) {
     await this.request('DELETE', `/spaces/${enc(spaceId)}/connections/${enc(id)}${forced(force)}`);
   }
+  /** The shockers of a stored account. It fails with the provider's reason when the credentials are wrong. */
   shockers(spaceId: string, id: string) {
     const path = `/spaces/${enc(spaceId)}/connections/${enc(id)}/shockers`;
     return this.read(z.array(ShockerOptionSchema), 'GET', path);
@@ -345,12 +314,22 @@ export class HttpClient implements ApiClient {
     const body = CommandSchema.parse(command);
     return this.read(StateFrameSchema, 'POST', `/devices/${enc(deviceId)}/commands`, body, this.commands.signal);
   }
+  /** The buttons of a device: an owner sees everybody's. */
   keys(deviceId: string) {
     return this.read(z.array(DeviceKeyViewSchema), 'GET', `/devices/${enc(deviceId)}/keys`);
   }
   async revokeKey(deviceId: string, keyId: string) {
     await this.request('DELETE', `/devices/${enc(deviceId)}/keys/${enc(keyId)}`);
   }
+  /** How a hub with OpenShock calls the shocker of this device. Null when nobody says it. */
+  async radio(deviceId: string) {
+    return (await this.read(RadioViewSchema, 'GET', `/devices/${enc(deviceId)}/radio`)).radio;
+  }
+  /** For one on USB. Whoever has the hub is told before this answers. */
+  async setRadio(deviceId: string, radio: Radio) {
+    return (await this.read(RadioViewSchema, 'PUT', `/devices/${enc(deviceId)}/radio`, radio)).radio ?? radio;
+  }
+  /** What a browser needs to take pushes from this server. */
   async pushKey() {
     return (await this.read(PushKeyViewSchema, 'GET', '/push-key')).publicKey;
   }
@@ -360,16 +339,20 @@ export class HttpClient implements ApiClient {
   async dropPushes(endpoint: string) {
     await this.request('DELETE', '/push', { endpoint });
   }
+  /** Whether someone is told when the owner puts the device on. */
   async setTold(deviceId: string, userId: string, told: boolean) {
     await this.request(told ? 'PUT' : 'DELETE', `/devices/${enc(deviceId)}/told/${enc(userId)}`);
   }
+  /** What this person says to being told. */
   async answerTold(deviceId: string, takes: boolean) {
     await this.request('PUT', `/devices/${enc(deviceId)}/told`, { takes });
   }
+  /** A key that reads this device, stops it and sends one fixed shot, or that has its hub on USB. Its secret is only told here. */
   createKey(deviceId: string, input: DeviceKeyInput) {
     const body = DeviceKeyInputSchema.parse(input);
     return this.read(DeviceKeyCreatedSchema, 'POST', `/devices/${enc(deviceId)}/keys`, body);
   }
+  /** Goes over plain HTTP so it works when the live socket does not. */
   stop(deviceId: string) {
     // A command still waiting for its token must not leave after the stop.
     this.commands.abort();
@@ -406,10 +389,7 @@ export class HttpClient implements ApiClient {
       (token) => {
         if (closed) return;
         if (!token) return end(CLOSE_EXPIRED);
-        const url = new URL(`${this.base}/devices/${enc(deviceId)}/live`, location.href);
-        url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
-        // A browser cannot set headers on a WebSocket. The subprotocol keeps the token out of the URL.
-        socket = new WebSocket(url, ['concurrent.v1', `bearer.${token}`]);
+        socket = openSocket(`${this.base}/devices/${enc(deviceId)}/live`, token);
         socket.onopen = () => renewAfter(token);
         socket.onmessage = (e) => {
           const frame = LiveFrameSchema.safeParse(json(e.data));
@@ -434,6 +414,9 @@ export class HttpClient implements ApiClient {
     };
   }
 }
+
+/** What the screens see. The demo and the offline panel have the same. */
+export type ApiClient = Pick<HttpClient, keyof HttpClient>;
 
 const enc = encodeURIComponent;
 const forced = (force: boolean) => (force ? '?force=true' : '');

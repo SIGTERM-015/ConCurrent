@@ -95,7 +95,7 @@ export async function startClerk(publishableKey: string): Promise<Auth> {
             colorNeutral: color('ink'),
             colorInput: color('paper'),
             colorInputForeground: color('ink'),
-            colorDanger: color('accent'),
+            colorDanger: color('bad'),
             fontFamily: "'Helvetica Neue', Arial, 'Liberation Sans', sans-serif",
             borderRadius: '8px',
           },

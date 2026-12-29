@@ -31,7 +31,7 @@ class PlugActivity : Activity() {
             handler.postDelayed(::look, EVERY_MS)
             return
         }
-        if (!hub?.shockers.isNullOrEmpty()) startActivity(Intent(this, LauncherActivity::class.java).setAction(LauncherActivity.SET_UP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        if (hub?.lacks(emptyList()) == true) startActivity(Intent(this, LauncherActivity::class.java).setAction(LauncherActivity.SET_UP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
 

@@ -12,6 +12,8 @@ import app.concurrent.android.cable.CableKeyStore
 import app.concurrent.android.cable.CableService
 import app.concurrent.android.cable.HubInfo
 import app.concurrent.android.cable.OfflineActivity
+import app.concurrent.android.cable.OpenShock
+import app.concurrent.android.cable.PiShock
 import app.concurrent.android.widget.WidgetRefreshWorker
 import app.concurrent.android.worn.WornKeyStore
 import app.concurrent.android.worn.WornWorker
@@ -72,7 +74,7 @@ class LauncherActivity : AppCompatActivity() {
         val uri = if (intent.action == SET_UP && hub != null) {
             resolveSetUpUri(BuildConfig.CONCURRENT_HOST, store.beginSetUp(), hub)
         } else {
-            resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size, AppLanguage.of(this), cable)
+            resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size, AppLanguage.of(this), AppColours.of(this), cable)
         }
         twaLauncher = BrowserLauncher.launch(this, uri) { finish() }
     }
@@ -98,12 +100,17 @@ class LauncherActivity : AppCompatActivity() {
             Uri.Builder().scheme("https").authority(builtInHost).path("/")
                 .appendQueryParameter("cable", state)
                 .appendQueryParameter("hub", hub.name)
-                .appendQueryParameter("shockers", hub.shockers.joinToString(",") { it.id.toString() })
+                .run {
+                    when (hub) {
+                        is PiShock -> appendQueryParameter("shockers", hub.shockers.joinToString(",") { it.id.toString() })
+                        is OpenShock -> appendQueryParameter("firmware", "openshock")
+                    }
+                }
                 .appendQueryParameter("phone", Build.MODEL)
                 .apply { if (BuildConfig.NIGHTLY) appendQueryParameter("app", "nightly") }
                 .build()
 
-        fun resolveLaunchUri(intent: Intent?, builtInHost: String, notices: Int, language: String, cable: Boolean): Uri {
+        fun resolveLaunchUri(intent: Intent?, builtInHost: String, notices: Int, language: String, colours: String, cable: Boolean): Uri {
             val data = intent?.data
             if (data != null &&
                 data.scheme.equals("https", ignoreCase = true) &&
@@ -113,8 +120,8 @@ class LauncherActivity : AppCompatActivity() {
                 return data
             }
             // Tells the page that this app can show the notification of a worn device, how many it has, which app
-            // this is, so that the page can say when there is a newer one, the language it draws in, and whether it has
-            // something to do offline.
+            // this is, so that the page can say when there is a newer one, the language and the colours it draws in, and whether
+            // it has something to do offline.
             val home = data?.takeIf { it.scheme == "https" && it.host.equals(builtInHost, ignoreCase = true) && it.path == "/" }
             return (home ?: Uri.Builder().scheme("https").authority(builtInHost).path("/").build())
                 .buildUpon()
@@ -123,6 +130,7 @@ class LauncherActivity : AppCompatActivity() {
                 .appendQueryParameter("version", BuildConfig.VERSION_NAME)
                 .appendQueryParameter("revision", BuildConfig.APP_REVISION.toString())
                 .appendQueryParameter("language", language)
+                .appendQueryParameter("colours", colours)
                 .apply { if (cable) appendQueryParameter("offline", "1") }
                 .build()
         }

@@ -1,16 +1,12 @@
 import { createPublicKey, verify } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { sleep, startWorker, token, until } from './worker.mjs';
+import { beforeAll, beforeEach, expect, it } from 'vitest';
+import { grant, setup, sleep, token, until } from './faults.mjs';
 
 const owner = token('owner');
-const grant = { view: true, vibrate: true, sound: false, shock: false, maxIntensity: 25, maxDuration: 10, cooldown: 0, games: false, webhooks: false };
 const push = (name) => 'https://fcm.googleapis.com/fcm/send/' + name;
+const b = setup();
 let w, call, json, provider, f;
-beforeAll(async () => {
-  w = await startWorker();
-  ({ call, json, provider } = w);
-});
-afterAll(() => w?.dispose());
+beforeAll(() => void ({ w, call, json, provider } = b));
 beforeEach(async () => {
   f = await w.fixture();
   provider.reset();

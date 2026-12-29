@@ -18,18 +18,18 @@ after(async () => {
 });
 
 test('the example of the guide connects someone who has to sign in first', async () => {
-	const guide = await readFile(new URL('../../apps/docs/src/content/docs/oauth.md', import.meta.url), 'utf8');
+	const guide = await readFile(new URL('../../docs/developers/oauth.md', import.meta.url), 'utf8');
 	await writeFile(join(folder, 'lights.mjs'), /```js\n([\s\S]+?)```/.exec(guide)[1]);
 
 	const owner = await world.person({ user: 'user_owner' });
 	await owner.goto(world.origin);
-	await owner.evaluate(async () => {
+	const device = await owner.evaluate(async () => {
 		const post = async (path, body) => {
 			const headers = { Authorization: 'Bearer ' + (await window.__token('user_owner')), 'Content-Type': 'application/json' };
 			return (await fetch('/api/v1' + path, { method: 'POST', headers, body: JSON.stringify(body) })).json();
 		};
 		const space = await post('/spaces', { name: 'Casa' });
-		await post(`/spaces/${space.id}/devices`, { name: 'Collar', kind: 'pishock' });
+		return (await post(`/spaces/${space.id}/devices`, { name: 'Collar', kind: 'pishock' })).id;
 	});
 
 	program = spawn(process.execPath, [join(folder, 'lights.mjs'), world.origin]);
@@ -57,9 +57,8 @@ test('the example of the guide connects someone who has to sign in first', async
 	assert.equal(await ended, 0, said);
 	assert.match(said, /Collar: vibrated, up to 20%/);
 
-	await owner.goto(world.origin + '/#/acceso');
+	await owner.goto(`${world.origin}/#/access/integrations`);
 	await owner.reload();
-	await owner.getByText(/^(Avanzado|Advanced)$/).click();
 	await owner.getByText('My lights', { exact: true }).waitFor();
 	// An address that is not there is not the page of the app.
 	assert.equal((await fetch(world.origin + '/.well-known/openid-configuration')).status, 404);

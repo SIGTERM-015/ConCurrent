@@ -7,18 +7,18 @@ it('gives the outer ring the cap, and a finger past the edge no more than that',
 });
 
 it('beats between the two levels and rests at 0', () => {
-  const at = player(() => ({ rhythm: 'latido', speed: 100, range: [10, 60] }));
+  const at = player(() => ({ rhythm: 'heartbeat', speed: 100, range: [10, 60] }));
   expect([0, 280, 440, 800, 1100].map(at)).toEqual([60, 0, 40, 0, 60]);
 });
 
 it('climbs from the low level to the high one, twice as fast at double speed', () => {
-  const at = player(() => ({ rhythm: 'subida', speed: 200, range: [20, 60] }));
+  const at = player(() => ({ rhythm: 'ramp', speed: 200, range: [20, 60] }));
   expect([0, 1000, 1500, 2000].map(at)).toEqual([20, 40, 50, 20]);
 });
 
 it('keeps its place when the speed changes', () => {
   let speed = 100;
-  const at = player(() => ({ rhythm: 'subida', speed, range: [0, 100] }));
+  const at = player(() => ({ rhythm: 'ramp', speed, range: [0, 100] }));
   at(0);
   expect(at(2000)).toBe(50);
   speed = 50;

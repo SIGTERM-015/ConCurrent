@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { centre, DESKTOP, fingers, linked, open, PHONE, shot, w } from './harness.mjs';
+import { centre, DESKTOP, fingers, linked, open, PHONE, shot, until, w } from './harness.mjs';
 
 const sky = (page) => page.evaluate(() => document.documentElement.dataset.sky);
 const icon = (page) => page.locator('link[rel="icon"]').getAttribute('href');
@@ -18,7 +18,7 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   const page = await open();
   await linked(page);
   expect(await sky(page)).toBe('dusk');
-  await shot(page, 'cielo-atardecer');
+  await shot(page, 'sky-dusk');
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   expect(await choice(page).count()).toBe(0);
   await page.getByRole('button', { name: 'Cerrar', exact: true }).tap();
@@ -28,12 +28,12 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   expect(await sky(page)).toBe('dusk');
 
   const whole = await pull(page, 60);
-  await shot(page, 'cielo-luna-puesta');
+  await shot(page, 'sky-moon-down');
   await whole.up(1);
   await page.getByText('Has encontrado la aurora.').waitFor();
   expect([await sky(page), await icon(page)]).toEqual(['aurora', '/nightly/aurora/icon.svg']);
   await page.waitForTimeout(1000);
-  await shot(page, 'cielo-aurora');
+  await shot(page, 'sky-aurora');
 
   await page.reload();
   await linked(page);
@@ -41,17 +41,17 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
 
   // The same again brings the first one back, and once more the second. Only the first time is news.
   const back = await pull(page, 60);
-  await shot(page, 'cielo-aurora-vuelve');
+  await shot(page, 'sky-aurora-back');
   await back.up(1);
   expect([await sky(page), await icon(page)]).toEqual(['dusk', '/nightly/icon.svg']);
   await page.waitForTimeout(1000);
-  await shot(page, 'cielo-atardecer-otra-vez');
+  await shot(page, 'sky-dusk-again');
   await (await pull(page, 60)).up(1);
   expect(await sky(page)).toBe('aurora');
   expect(await page.getByText('Has encontrado la aurora.').count()).toBe(0);
   // Right away: the pull does not swallow the next tap.
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
-  await shot(page, 'cielo-cuenta');
+  await shot(page, 'sky-account');
   await choice(page).getByRole('button', { name: 'Atardecer' }).tap();
   expect([await sky(page), await icon(page)]).toEqual(['dusk', '/nightly/icon.svg']);
   // Both stay to choose from.
@@ -61,12 +61,49 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   expect(await choice(page).getByRole('button', { pressed: true }).innerText()).toBe('Atardecer');
 });
 
+it('has mist and no line under either sky', async () => {
+  w.nightly = true;
+  w.seed();
+  const page = await open(DESKTOP);
+  await linked(page);
+  const edge = () =>
+    page.evaluate(() => {
+      const top = document.querySelector('.top');
+      const { height, backgroundImage } = getComputedStyle(top, '::after');
+      return [getComputedStyle(top).borderBottomColor, height, backgroundImage];
+    });
+  const mist = ['rgba(0, 0, 0, 0)', '14px', 'linear-gradient(rgb(246, 240, 226), rgba(0, 0, 0, 0))'];
+  expect(await edge()).toEqual(mist);
+  await page.evaluate(() => localStorage.setItem('concurrent-sky', 'aurora'));
+  await page.reload();
+  await linked(page);
+  expect(await sky(page)).toBe('aurora');
+  expect(await edge()).toEqual(mist);
+});
+
+it('downloads the other sky only when the moon is touched', async () => {
+  w.nightly = true;
+  w.seed();
+  const page = await open();
+  const asked = [];
+  page.on('request', (r) => r.url().endsWith('.webp') && asked.push(new URL(r.url()).pathname));
+  await page.reload();
+  await linked(page);
+  await until(() => asked.length === 2);
+  expect(asked.sort()).toEqual(['/nightly/clouds-light.webp', '/nightly/sky-light.webp']);
+  const touch = await pull(page, 25);
+  await until(() => asked.length === 4);
+  expect(asked.sort().slice(0, 2)).toEqual(['/nightly/aurora/lights-light.webp', '/nightly/aurora/night-light.webp']);
+  await touch.up(1);
+  expect(await sky(page)).toBe('dusk');
+});
+
 it('works with a mouse and in the dark', async () => {
   w.nightly = true;
   w.seed();
   const page = await open({ ...DESKTOP, colorScheme: 'dark' });
   await linked(page);
-  await shot(page, 'cielo-atardecer-desktop');
+  await shot(page, 'sky-dusk-desktop');
   const { x, y } = await centre(page.locator('.moon'));
   await page.mouse.move(x, y);
   await page.mouse.down();
@@ -74,7 +111,7 @@ it('works with a mouse and in the dark', async () => {
   await page.mouse.up();
   await expect.poll(() => sky(page)).toBe('aurora');
   await page.waitForTimeout(1000);
-  await shot(page, 'cielo-aurora-desktop');
+  await shot(page, 'sky-aurora-desktop');
 });
 
 it('asks the nightly app for the icon', async () => {

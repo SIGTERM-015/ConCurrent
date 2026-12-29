@@ -1,4 +1,4 @@
-import { GrantSchema, WarnSchema } from '@concurrent/core';
+import { GrantSchema, ModeSchema, WarnSchema } from '@concurrent/core';
 import { z } from 'zod';
 import type { Tool } from './mcp';
 
@@ -11,7 +11,7 @@ const LIMITS =
 
 export const SendCommandInput = z.strictObject({
   deviceId: device.shape.deviceId,
-  mode: z.enum(['vibrate', 'sound', 'shock']).describe('vibrate, sound (beep) or shock (electrostimulation)'),
+  mode: ModeSchema.describe('vibrate, sound (beep) or shock (electrostimulation)'),
   intensity: z.int().min(0).max(100).describe('Requested intensity, 0 to 100. The grant cap may lower it.'),
   durationMs: z.int().positive().max(60_000).describe('Requested duration in milliseconds. The grant cap may lower it.'),
   warn: WarnSchema.optional().describe('A short vibration one second before a shock, at most once every this many seconds. 0 is before every shock. The owner may already require it.'),
@@ -72,7 +72,7 @@ export const TOOLS: Tool[] = [
   tool({
     name: 'set_grant',
     title: 'Set a grant',
-    description: `Creates or replaces what one member may do with one device. Only the device owner may call it. ${PERSON} Never widen a grant the owner did not ask for.`,
+    description: `Creates or replaces what one member may do with one device, which then has its own permission and does not follow their general one. Only the device owner may call it. ${PERSON} Never widen a grant the owner did not ask for.`,
     input: SetGrantInput,
     readOnly: false,
     destructive: true,

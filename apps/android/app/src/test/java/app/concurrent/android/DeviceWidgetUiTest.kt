@@ -5,6 +5,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasText
 import androidx.test.core.app.ApplicationProvider
 import app.concurrent.android.data.WidgetShot
@@ -47,7 +48,7 @@ class DeviceWidgetUiTest {
     }
 
     @Test
-    fun aLowOneSaysTheModeOnTheButtonAndANarrowOneOnlyTheLevel() {
+    fun aLowOneSaysTheModeOnTheButtonAndANarrowOneShowsItsSymbol() {
         runGlanceAppWidgetUnitTest {
             show(300, 100, display)
             has("Electro 30 % · 1 s", "−", "+")
@@ -56,6 +57,12 @@ class DeviceWidgetUiTest {
         runGlanceAppWidgetUnitTest {
             show(200, 100, display)
             has("30 %")
+            onNode(hasContentDescription("Electro")).assertExists()
+        }
+        runGlanceAppWidgetUnitTest {
+            show(200, 100, display.copy(running = true))
+            has("Parar")
+            onNode(hasContentDescription("Electro")).assertDoesNotExist()
         }
     }
 

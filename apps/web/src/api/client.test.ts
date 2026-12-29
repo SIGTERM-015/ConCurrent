@@ -1,43 +1,12 @@
 import type { DeviceView, Grant, LiveFrame } from '@concurrent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { allowedModes, ApiError, defaultMode, HttpClient, loadConfig, tokenLifeMs, toDevice } from './client';
+import { lent, QUIET } from '../samples';
 import { explain } from './errors';
 
-const grant: Grant = {
-  view: true,
-  vibrate: true,
-  sound: false,
-  shock: true,
-  maxIntensity: 35,
-  maxDuration: 10,
-  cooldown: 0,
-  games: false,
-  webhooks: false,
-};
-const view: DeviceView = {
-  id: 'd1',
-  name: 'Collar',
-  spaceId: 's1',
-  kind: 'pishock',
-  grant,
-  owner: false,
-  ownerName: 'Inés',
-  linked: true,
-  cable: false,
-  shocker: null,
-  worn: true, warn: null, told: false, takes: null, paused: false, pausedUntil: null, online: null, lastUse: null,
-};
-const state = {
-  type: 'state' as const,
-  simulated: false,
-  mode: null,
-  requestedLevel: 0,
-  acknowledgedLevel: 0,
-  lastAckAt: 5,
-  stopUnconfirmed: false,
-  busy: false,
-  warning: false,
-};
+const view = lent({ sound: false, maxIntensity: 35, maxDuration: 10, games: false });
+const { grant } = view;
+const state = { ...QUIET, lastAckAt: 5 };
 
 /** Answers in order and records what was asked. */
 function server(...answers: Array<[number, unknown?]>) {
@@ -132,7 +101,7 @@ describe('devices', () => {
     expect(allowedModes({ owner: false, grant: { ...grant, maxIntensity: 0 } })).toEqual([]);
     expect(allowedModes({ owner: false, grant })).toEqual(['vibrate', 'shock']);
   });
-  it('never picks Electro by itself', () => {
+  it('never picks Shock by itself', () => {
     expect(defaultMode({ owner: true, grant })).toBe('vibrate');
     expect(defaultMode({ owner: false, grant: { ...grant, vibrate: false } })).toBe(null);
   });

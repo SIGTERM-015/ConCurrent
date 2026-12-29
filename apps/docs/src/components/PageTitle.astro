@@ -1,13 +1,10 @@
 ---
-import Status from './Status.astro';
 import { markdownUrl } from '../lib/markdown';
 const { id, data } = Astro.locals.starlightRoute.entry;
-const { title, status } = data;
 ---
 
 <div class="title">
-	<h1 id="_top">{title}</h1>
-	{status && <Status is={status} />}
+	<h1 id="_top">{data.title}</h1>
 	{id !== '404' && <a href={markdownUrl(id)}>Markdown</a>}
 </div>
 

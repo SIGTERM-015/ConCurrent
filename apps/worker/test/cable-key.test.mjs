@@ -1,28 +1,29 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { cableKey, phone, plugged } from './cable.mjs';
-import { base, origin, startWorker, token, until } from './worker.mjs';
+import { beforeAll, expect, it } from 'vitest';
+import { cableKey, onlyUsb, phone, plugged } from './cable.mjs';
+import { grant, setup, token, until } from './faults.mjs';
+import { base, origin, uuid } from './worker.mjs';
 
-const grant = { view: true, vibrate: true, sound: false, shock: false, maxIntensity: 25, maxDuration: 10, cooldown: 0, games: false, webhooks: false };
+const b = setup();
 let w;
-beforeAll(async () => void (w = await startWorker()));
-afterAll(() => w?.dispose());
-beforeEach(() => w.provider.reset());
+beforeAll(() => void ({ w } = b));
 const upgrade = async (f, headers) => (await w.mf.dispatchFetch(base + f.device + '/cable', { headers: { Upgrade: 'websocket', ...headers } })).status;
+const USB = (online) => ({ way: 'usb', online });
+const WIFI = { way: 'wifi', online: null };
 const bearer = (secret) => ({ Authorization: 'Bearer ' + secret });
 
-it('a cable key turns the mode on, the socket of its phone says that the hub is there, and without the key it is off', async () => {
+it('a cable key adds a way to the hub, the socket of its phone says that the hub is there, and without the key it is gone', async () => {
   const f = await w.linked();
-  expect(await w.json(f.device)).toMatchObject({ cable: false, linked: true, online: null, shocker: 1001 });
-  const key = await cableKey(w, f, 420);
+  expect(await w.json(f.device)).toMatchObject({ ways: [WIFI], linked: true, online: null, shocker: 1001 });
+  const key = await cableKey(w, f);
   expect(key).toMatchObject({ name: 'Pixel', cable: true, notice: false, shot: null });
   expect(await w.json(f.device + '/keys')).toMatchObject([{ id: key.id, cable: true }]);
-  expect(await w.json(f.device)).toMatchObject({ cable: true, linked: true, online: false, shocker: 1001 });
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(false), WIFI], linked: true, online: null, shocker: 1001 });
 
   const page = await w.live(f);
   const cable = await phone(w, f, key.secret);
   await until(() => page.frames.some((x) => x.type === 'access'));
-  expect(await w.json(f.device)).toMatchObject({ cable: true, online: true });
-  expect((await w.json('/devices')).find(({ id }) => id === f.id)).toMatchObject({ cable: true, online: true });
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(true), WIFI], online: true });
+  expect((await w.json('/devices')).find(({ id }) => id === f.id)).toMatchObject({ ways: [USB(true), WIFI], online: true });
   expect(page.last()).toMatchObject({ simulated: false });
   // The phone is told to read the device too, now and whenever it changes.
   await until(() => cable.read() === 1);
@@ -32,38 +33,77 @@ it('a cable key turns the mode on, the socket of its phone says that the hub is 
   page.frames.length = 0;
   cable.ws.close(1000);
   await until(() => page.frames.some((x) => x.type === 'access'));
-  expect(await w.json(f.device)).toMatchObject({ cable: true, online: false });
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(false), WIFI], online: null });
 
   const again = await phone(w, f, key.secret);
   await w.json(f.device + '/keys/' + key.id, w.owner, 'DELETE', undefined, 204);
   await until(() => again.closed());
   expect(again.closed()).toBe(4403);
-  expect(await w.json(f.device)).toMatchObject({ cable: false, linked: true, online: null });
+  expect(await w.json(f.device)).toMatchObject({ ways: [WIFI], linked: true, online: null });
   expect(await upgrade(f, bearer(key.secret))).toBe(401);
   page.close();
 });
 
-it('counts as linked without a provider account, and only while the mode is on', async () => {
+it('counts as linked without a provider account, and only while it has a key', async () => {
   const f = await w.fixture('pishock');
-  expect(await w.json(f.device)).toMatchObject({ cable: false, linked: false, online: null, shocker: null });
+  expect(await w.json(f.device)).toMatchObject({ ways: [], linked: false, online: null, shocker: null });
   const key = await cableKey(w, f, 0);
+  // An offline way is not the simulator.
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(false)], linked: true, online: false });
   const cable = await phone(w, f, key.secret);
-  expect(await w.json(f.device)).toMatchObject({ cable: true, linked: true, online: true, shocker: null });
-  expect(await w.json(f.device + '/commands', w.owner, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 300 })).toMatchObject({ simulated: false, acknowledgedLevel: 20 });
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(true)], linked: true, online: true, shocker: 0 });
+  expect(await w.json(f.device + '/commands', w.owner, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 300 })).toMatchObject({ simulated: false, acknowledgedLevel: 20, way: 'usb' });
   expect(cable.pulses()).toMatchObject([{ mode: 'vibrate', intensity: 20, ms: 300 }]);
   await w.json(f.device + '/keys/self', key.secret, 'DELETE', undefined, 204);
-  expect(await w.json(f.device)).toMatchObject({ cable: false, linked: false, online: null });
+  expect(await w.json(f.device)).toMatchObject({ ways: [], linked: false, online: null });
 });
 
-it('is not linked to another shocker while the phone goes on with the one it has', async () => {
+it('is unlinked and linked again also with a cable key', async () => {
   const f = await w.linked();
   const key = await cableKey(w, f);
-  const connectionId = f.connection.split('/').at(-1);
-  const other = { connectionId, remoteId: 'shocker:1002' };
-  expect(await w.json(f.device + '/link', w.owner, 'PUT', other, 409)).toEqual({ error: 'cable_mode' });
-  expect(await w.json(f.device)).toMatchObject({ cable: true, shocker: 1001 });
-  await w.json(f.device + '/keys/' + key.id, w.owner, 'DELETE', undefined, 204);
-  expect(await w.json(f.device + '/link', w.owner, 'PUT', other)).toMatchObject({ cable: false, shocker: 1002 });
+  const same = { connectionId: f.connection.split('/').at(-1), remoteId: 'shocker:1001' };
+  expect(await w.json(f.device + '/link', w.owner, 'PUT', same)).toMatchObject({ ways: [USB(false), WIFI], shocker: 1001 });
+  expect(await w.json(f.device + '/link', w.owner, 'DELETE')).toMatchObject({ ways: [USB(false)], linked: true, shocker: 1001 });
+  await phone(w, f, key.secret);
+  expect(await w.json(f.device + '/link', w.owner, 'PUT', same)).toMatchObject({ ways: [USB(true), WIFI], shocker: 1001 });
+});
+
+it('is one shocker, whichever way: linking it to another one takes away the keys of the one before', async () => {
+  const f = await w.linked();
+  const [key, second] = [await cableKey(w, f), await cableKey(w, f)];
+  const cable = await phone(w, f, key.secret);
+  const s = await w.live(f);
+  s.hold(20);
+  await until(() => cable.pulses().length);
+  const other = { connectionId: f.connection.split('/').at(-1), remoteId: 'shocker:1002' };
+  expect(await w.json(f.device + '/link', w.owner, 'PUT', other)).toMatchObject({ ways: [WIFI], shocker: 1002 });
+  await until(() => cable.closed());
+  expect(cable.closed()).toBe(4403);
+  expect(cable.orders.at(-1).type).toBe('stop');
+  expect(await upgrade(f, bearer(second.secret))).toBe(401);
+  expect(s.errors()).toContain('cancelled');
+  expect(w.provider.calls.filter((c) => c.mode !== 'stop')).toEqual([]);
+  s.close();
+});
+
+it.each([
+  ['pishock', 'shocker:1001', 1001],
+  ['pishock', 'share:AB12', 1003],
+  ['openshock', uuid, 12345],
+])('takes no key for another shocker than the one of its account (%s, %s)', async (kind, remoteId, number) => {
+  const f = await w.linked(kind);
+  w.provider.shares = [{ ShareCode: 'AB12', Id: 1003, ClientId: 7, Name: 'Collar', OwnedBy: 'vera', IsV3: true, Paused: false, SharePaused: false, Locked: false }];
+  await w.json(f.device + '/link', w.owner, 'PUT', { connectionId: f.connection.split('/').at(-1), remoteId });
+  const key = (shocker, status) => w.json(f.device + '/keys', w.owner, 'POST', { name: 'Pixel', cable: { shocker } }, status);
+  expect(await key(number + 1, 409)).toEqual({ error: 'other_shocker' });
+  await key(number, 201);
+  // Nobody can say now, so nothing changes.
+  if (remoteId !== 'shocker:1001') {
+    w.provider.refuse = () => 500;
+    expect(await key(number, 502)).toMatchObject({ error: 'provider_error' });
+    w.provider.refuse = () => undefined;
+  }
+  expect(await w.json(f.device + '/keys')).toHaveLength(1);
 });
 
 it('gives such a key to the owner only, and for one thing', async () => {
@@ -73,24 +113,24 @@ it('gives such a key to the owner only, and for one thing', async () => {
   expect(await w.json(f.device + '/keys', member, 'POST', { name: 'Pixel', cable }, 403)).toEqual({ error: 'owner_required' });
   for (const bad of [{ cable: { shocker: -1 } }, { cable: {} }, { cable: { shocker: 420, password: 'x' } }, { cable, shot: { mode: 'vibrate', intensity: 20, durationMs: 500 } }])
     expect((await w.call(f.device + '/keys', w.owner, 'POST', { name: 'Pixel', ...bad })).status, JSON.stringify(bad)).toBe(400);
-  expect(await w.json(f.device)).toMatchObject({ cable: false });
+  expect(await w.json(f.device)).toMatchObject({ ways: [WIFI] });
 });
 
 it('lets the key read the device, put it on, take it off and pause it, and nothing else', async () => {
   const f = await w.linked();
   const { id, secret } = await cableKey(w, f);
-  expect(await w.json(f.device, secret)).toMatchObject({ name: 'Test', worn: true, cable: true, shocker: 1001 });
+  expect(await w.json(f.device, secret)).toMatchObject({ name: 'Test', worn: true, ways: [USB(false), WIFI], shocker: 1001 });
   expect(await w.json(f.device, secret, 'PATCH', { worn: false })).toMatchObject({ worn: false });
   expect(await w.json(f.device, secret, 'PATCH', { worn: true })).toMatchObject({ worn: true });
   const pausedUntil = new Date(Date.now() + 600_000).toISOString();
   expect(await w.json(f.device, secret, 'PATCH', { pausedUntil })).toMatchObject({ paused: true, pausedUntil });
   expect(await w.json(f.device, secret, 'PATCH', { paused: false })).toMatchObject({ paused: false, pausedUntil: null });
-  for (const body of [{ name: 'Other' }, { name: 'Other', worn: true }, { warn: 0 }, { warn: null, paused: true }])
+  for (const body of [{ name: 'Other' }, { name: 'Other', worn: true }, { warn: 0 }, { warn: null, paused: true }, { ownWarn: false }])
     expect((await w.call(f.device, secret, 'PATCH', body)).status, JSON.stringify(body)).toBe(403);
   expect(await w.json(f.device)).toMatchObject({ name: 'Test', paused: false, warn: null });
 
   const values = { spaceId: f.space.split('/').pop(), deviceId: f.id, keyId: id };
-  const allowed = { 'get /state': 200, 'post /stop': 502, 'get ': 200, 'patch ': 400, 'get /cable': 426 };
+  const allowed = { 'get /state': 200, 'post /stop': 200, 'get ': 200, 'patch ': 400, 'get /cable': 426 };
   const { paths } = await (await w.mf.dispatchFetch(origin + '/openapi.json')).json();
   let refused = 0;
   for (const [template, operations] of Object.entries(paths)) {
@@ -120,7 +160,7 @@ it('lets nobody else take the orders', async () => {
   const other = await w.linked();
   const { secret } = await cableKey(w, f);
   const member = await w.join(f, 'member', grant);
-  const link = await w.json(f.device + '/invitations', w.owner, 'POST', { kind: 'guest', grant }, 201);
+  const link = await w.invite(f, { kind: 'guest', grant });
   const make = async (input) => (await w.json(f.device + '/keys', w.owner, 'POST', { name: 'Key', ...input }, 201)).secret;
   const plain = await make({});
   const widget = await make({ shot: { mode: 'vibrate', intensity: 20, durationMs: 500 } });
@@ -128,45 +168,86 @@ it('lets nobody else take the orders', async () => {
   for (const [name, who] of Object.entries({ owner: w.owner, member, guest: 'cg_' + link.id, plain, widget, notice }))
     expect(await upgrade(f, bearer(who)), name).toBe(403);
   expect(await upgrade(other, bearer(secret))).toBe(403);
-  for (const headers of [{}, bearer('ck_' + 'x'.repeat(43)), { 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.' + secret }]) expect(await upgrade(f, headers)).toBe(401);
-  expect(await w.json(f.device)).toMatchObject({ online: false });
+  for (const headers of [{}, bearer('ck_' + 'x'.repeat(43)), { 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.ck_' + 'x'.repeat(43) }]) expect(await upgrade(f, headers)).toBe(401);
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(false), WIFI] });
 });
 
-it('a second phone replaces the first, and the other keys stay', async () => {
-  const { f, key, cable: first } = await plugged(w);
-  const widget = await w.json(f.device + '/keys', w.owner, 'POST', { name: 'Widget' }, 201);
-  const next = await cableKey(w, f);
-  await until(() => first.closed());
-  expect(first.closed()).toBe(4403);
-  expect(await upgrade(f, bearer(key.secret))).toBe(401);
-  expect(await w.json(f.device)).toMatchObject({ cable: true, online: false });
-  const second = await phone(w, f, next.secret);
+it('takes the key in the subprotocol too, and never says it back', async () => {
+  const f = await w.linked();
+  const { secret } = await cableKey(w, f);
+  const cable = await phone(w, f, secret, undefined, { 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.' + secret });
+  expect(cable.protocol).toBe('concurrent.v1');
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(true), WIFI] });
   await w.json(f.device + '/commands', w.owner, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 300 });
-  expect(second.pulses()).toMatchObject([{ n: 1, intensity: 20 }]);
-  expect(first.pulses()).toEqual([]);
-  expect((await w.json(f.device + '/keys')).map(({ id }) => id).sort()).toEqual([widget.id, next.id].sort());
-  // Several at once leave one, and it works.
-  const many = await Promise.all([1, 2, 3, 4].map(() => cableKey(w, f)));
-  const kept = (await w.json(f.device + '/keys')).filter((k) => k.cable);
-  expect(kept).toHaveLength(1);
-  await phone(w, f, many.find(({ id }) => id === kept[0].id).secret);
-  expect(await w.json(f.device)).toMatchObject({ online: true });
+  expect(cable.pulses()).toMatchObject([{ n: 1, intensity: 20 }]);
+});
+
+it('a device has several cable keys, and the socket that opened last is the one that counts', async () => {
+  const { f, key, cable: mobile } = await onlyUsb(w);
+  // What is still running would go on by the other cable.
+  const send = async (intensity, status) => {
+    const answer = await w.json(f.device + '/commands', w.owner, 'POST', { mode: 'vibrate', intensity, durationMs: 300 }, status);
+    await expect.poll(async () => (await w.json(f.device + '/state')).mode).toBe(null);
+    return answer;
+  };
+  const other = await cableKey(w, f);
+  await send(10);
+  const computer = await phone(w, f, other.secret);
+  await send(20);
+  expect(mobile.pulses()).toMatchObject([{ intensity: 10 }]);
+  expect(computer.pulses()).toMatchObject([{ n: 1, intensity: 20 }]);
+  expect(mobile.closed()).toBeUndefined();
+  computer.ws.close(1000);
+  await until(() => computer.closed());
+  await send(30);
+  expect(mobile.pulses()).toMatchObject([{ intensity: 10 }, { intensity: 30 }]);
+  expect((await w.json(f.device + '/keys')).filter((k) => k.cable).map(({ id }) => id).sort()).toEqual([key.id, other.id].sort());
+  mobile.ws.close(1000);
+  await until(() => mobile.closed());
+  expect(await send(40, 502)).toEqual({ error: 'send_failed', detail: 'The cable phone is not connected' });
+});
+
+it('a key that is given back after a new set-up takes only its own socket with it', async () => {
+  const { f, key: old, cable: before } = await onlyUsb(w);
+  const pc = await cableKey(w, f);
+  const computer = await phone(w, f, pc.secret);
+  const next = await cableKey(w, f);
+  const now = await phone(w, f, next.secret);
+  const s = await w.live(f);
+  s.hold(20);
+  await until(() => now.pulses().length);
+  await w.json(f.device + '/keys/self', old.secret, 'DELETE', undefined, 204);
+  await until(() => before.closed());
+  expect(before.closed()).toBe(4403);
+  expect((await w.call(f.device + '/keys/self', old.secret, 'DELETE')).status).toBe(401);
+  // What is running does not notice.
+  await until(() => now.pulses().length === 3);
+  expect(now.stops()).toEqual([]);
+  expect(s.errors()).toEqual([]);
+  s.lift();
+  await until(() => now.stops().length);
+  expect([computer.closed(), now.closed()]).toEqual([undefined, undefined]);
+  expect((await w.json(f.device + '/keys')).map(({ id }) => id).sort()).toEqual([pc.id, next.id].sort());
+  s.close();
 });
 
 it('tells the number of the shocker to its owner only, and a share has none', async () => {
   const f = await w.linked();
   const member = await w.join(f, 'vera', grant);
-  const link = await w.json(f.device + '/invitations', w.owner, 'POST', { kind: 'guest', grant }, 201);
+  const link = await w.invite(f, { kind: 'guest', grant });
   expect(await w.json(f.device)).toMatchObject({ shocker: 1001 });
   expect((await w.json('/devices')).find(({ id }) => id === f.id)).toMatchObject({ shocker: 1001 });
   for (const who of [member, 'cg_' + link.id]) {
-    expect(await w.json(f.device, who)).toMatchObject({ shocker: null, cable: false });
+    expect(await w.json(f.device, who)).toMatchObject({ shocker: null, ways: [WIFI] });
     expect(await w.json('/devices', who)).toMatchObject([{ id: f.id, shocker: null }]);
   }
   const connectionId = f.connection.split('/').at(-1);
   expect(await w.json(f.device + '/link', w.owner, 'PUT', { connectionId, remoteId: 'share:ABC123' })).toMatchObject({ linked: true, shocker: null });
   const open = await w.linked('openshock');
   expect(await w.json(open.device)).toMatchObject({ linked: true, shocker: null });
+  // The account does not say it, and the key does.
+  await cableKey(w, open);
+  expect(await w.json(open.device)).toMatchObject({ shocker: 12345 });
 });
 
 it.each([

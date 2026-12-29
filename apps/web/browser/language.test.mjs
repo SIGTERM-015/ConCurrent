@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
-import { PHONE, linked, open, shot, w } from './harness.mjs';
+import { PHONE, linked, open, shot, usbHub, w, lent, fits } from './harness.mjs';
 
 const ENGLISH = { locale: 'en-GB' };
-const grant = { view: true, vibrate: true, sound: true, shock: false, maxIntensity: 40, maxDuration: 5, cooldown: 0, games: true, webhooks: false };
+const grant = lent({ sound: true, maxDuration: 5, games: true });
 const connected = (page) => page.locator('.link', { hasText: 'Worn' }).waitFor();
 /** Letters and words that only the Spanish texts have, in what is read and in what is said aloud. */
 const spanish = (page) =>
@@ -14,7 +14,7 @@ const spanish = (page) =>
 
 it('has every screen in English', async () => {
   const { space, device } = w.seed();
-  w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: grant } });
+  w.lend(space, 'vera', { [device.id]: grant });
   const page = await open({ ...PHONE, ...ENGLISH });
   await connected(page);
   expect(await page.locator('html').getAttribute('lang')).toBe('en');
@@ -28,6 +28,7 @@ it('has every screen in English', async () => {
   const button = (name) => page.getByRole('button', { name, exact: true }).first();
   const close = () => button('Close').click();
   await look('control');
+  await look('modes', () => page.getByRole('button', { name: 'Mode: Vibration' }).click());
   await look('shock', () => button('Shock').click());
   for (const touch of ['Rings', 'Tap', 'Random', 'Rhythm', 'Games']) await look(touch, () => button(touch).click());
   await look('guess', () => button('Guess').click());
@@ -43,20 +44,53 @@ it('has every screen in English', async () => {
   await look('not-worn', () => page.getByRole('button', { name: /^Take it off/ }).click());
   await button("I'm wearing it").click();
   await connected(page);
+  await look('history', async () => {
+    await page.getByRole('link', { name: 'History', exact: true }).click();
+    await page.getByText('Nobody has used it yet.').waitFor();
+  });
   await look('access', () => button('Access').click());
-  await look('person', () => page.getByRole('button', { name: /Vera/ }).first().click());
+  const to = (name) => page.getByRole('link', { name }).first().click();
+  await look('person', () => to(/^Vera/));
+  await look('told', () => to(/^Tell them/));
+  await page.goBack();
+  await look('permission', () => to(/^Collar/));
   await look('limits', () => page.getByText('More settings').click());
-  await close();
-  await look('invite', () => page.getByRole('button', { name: '+ Invite' }).click());
-  await close();
-  await look('advanced', () => page.getByText('Advanced').click());
-  await look('key', () => page.getByRole('button', { name: '+ Create key' }).click());
-  await close();
+  await look('general', () => page.goto(`${w.origin}/#/access/person/vera/general/${space.id}`));
+  await look('device-warn', () => page.goto(`${w.origin}/#/devices/${device.id}`));
+  // Two devices, so that every step is there.
+  w.devices.push({ ...device, id: 'second', name: 'Band' });
+  await page.goto(`${w.origin}/#/access`);
+  await page.reload();
+  await look('invite', () => to('Invite'));
+  await look('invite-devices', () => page.getByRole('button', { name: /^One person/ }).click());
+  await page.getByLabel('All').check();
+  await look('invite-name', () => button('Next').click());
+  await page.getByLabel('Their name').fill('Leo');
+  await look('invite-permissions', () => button('Next').click());
+  await look('link', () => button('Create link').click());
+  await page.getByRole('heading', { name: 'Leo', level: 1 }).waitFor();
+  await look('links', () => to('Access'));
+  w.devices.pop();
+  await page.reload();
+  await look('integrations', () => page.goto(`${w.origin}/#/access/integrations`));
+  await look('key-name', () => to('Create key'));
+  await look('key', () => button('Next').click());
+  await look('key-made', () => button('Create key').click());
+  await page.getByLabel('MCP address, for an AI', { exact: true }).waitFor();
   await look('devices', () => button('Devices').click());
-  await look('device', () => page.locator('.side .row').first().click());
-  await close();
-  await look('new', () => button('Add a device').click());
-  await look('button', () => page.goto(w.origin + '/?boton'));
+  await look('device', () => to(/^Collar/));
+  await look('name', () => to('Name'));
+  await look('connection', () => page.goto(`${w.origin}/#/devices/${device.id}/connection`));
+  await look('new', () => page.goto(`${w.origin}/#/devices/add`));
+  await look('invitation', () => to('Invitation'));
+  await look('openshock', () => page.goto(`${w.origin}/#/devices/add/openshock/server`));
+  await look('account', () => page.goto(`${w.origin}/#/devices/add/pishock/wifi`));
+  w.shockers = w.shockers.map((one) => ({ ...one, name: one.shared ? 'Band (Ines)' : 'Leg' }));
+  await look('shocker', () => page.getByRole('button', { name: /^Casa/ }).click());
+  await page.getByText('Yours').first().waitFor();
+  await page.getByRole('button', { name: /^Leg/ }).first().click();
+  await look('new-name');
+  await look('button', () => page.goto(w.origin + '/?button'));
   const nobody = await open({ ...PHONE, ...ENGLISH }, { user: 'leo' });
   await nobody.getByText('What will you control?').waitFor();
   found.welcome = await spanish(nobody);
@@ -69,12 +103,67 @@ it('has every screen in English', async () => {
   expect(found).toEqual({ welcome: [], signin: [] });
 }, 60_000);
 
+it('has the ways and the USB of a computer in English', async () => {
+  const { device } = w.seed({ online: true, usb: false });
+  w.keyOf(device.id);
+  w.devices.push({ ...device, id: 'open', name: 'Band', kind: 'openshock', radio: null, usb: undefined });
+  const found = [];
+  const look = async (page, where) => {
+    await page.waitForTimeout(100);
+    await shot(page, `en-${where}`);
+    found.push(...(await spanish(page)).map((line) => `${where}: ${line}`));
+  };
+  const phone = await open({ ...PHONE, ...ENGLISH });
+  await phone.locator('.name button').click();
+  await look(phone, 'choose');
+  await phone.getByRole('button', { name: 'At the same time None' }).click();
+  await look(phone, 'along');
+  await phone.getByRole('checkbox', { name: 'Band' }).check();
+  await phone.getByRole('button', { name: 'Devices' }).last().click();
+  await phone.getByRole('button', { name: 'Connection Wi-Fi' }).click();
+  await phone.getByText('Switch if it fails').waitFor();
+  await look(phone, 'ways');
+  await phone.getByRole('button', { name: 'Done' }).click();
+  await phone.locator('.name', { hasText: 'Band' }).waitFor();
+  await phone.locator('button.link').click();
+  await phone.getByRole('group', { name: 'Worn' }).waitFor();
+  await look(phone, 'several-worn');
+  const computer = await open({ ...ENGLISH, viewport: { width: 1200, height: 900 } }, { path: '/#/devices', init: usbHub({ firmware: 'openshock' }) });
+  await computer.goto(`${w.origin}/#/devices/${device.id}/connection`);
+  await computer.getByText('Pixel 9').waitFor();
+  await look(computer, 'usb-device');
+  await computer.goto(`${w.origin}/#/devices/open/connection`);
+  await computer.getByRole('link', { name: 'Add' }).click();
+  await computer.getByRole('link', { name: 'USB' }).click();
+  await computer.getByRole('button', { name: 'Turn USB on' }).waitFor();
+  await look(computer, 'usb-set-up');
+  await computer.getByRole('button', { name: 'Turn USB on' }).click();
+  await computer.getByRole('heading', { name: /^Pair / }).waitFor();
+  await look(computer, 'pair');
+  await computer.getByRole('button', { name: 'Pair' }).click();
+  await computer.getByRole('heading', { name: 'Did it vibrate?' }).waitFor({ timeout: 10_000 });
+  await look(computer, 'pair-felt');
+  await computer.getByRole('button', { name: 'No' }).click();
+  await computer.getByRole('button', { name: 'Type the number' }).click();
+  await computer.getByLabel('Number').fill('7');
+  await look(computer, 'pair-number');
+  await computer.getByRole('button', { name: 'Save' }).click();
+  await computer.locator('.link', { hasText: 'Worn' }).waitFor();
+  await computer.goto(`${w.origin}/#/devices/open/connection`);
+  await computer.locator('.row [role="status"]', { hasText: 'Connected' }).waitFor();
+  await look(computer, 'usb-computer');
+  await computer.evaluate(() => window.__plug(false));
+  await computer.getByText('No cable').waitFor();
+  await look(computer, 'usb-out');
+  expect(found).toEqual([]);
+});
+
 it('changes with one tap in the account, and stays', async () => {
   w.seed();
   const page = await open();
   await linked(page);
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
-  await shot(page, 'cuenta-idioma-phone');
+  await shot(page, 'account-language-phone');
   await page.getByRole('button', { name: 'English' }).tap();
   await connected(page);
   await page.reload();
@@ -91,6 +180,6 @@ it('fits the narrowest screen in English', async () => {
   for (const name of ['Control', 'Access', 'Devices']) {
     await page.getByRole('button', { name, exact: true }).tap();
     await shot(page, `en-320-${name}`);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), name).toBeLessThanOrEqual(0);
+    await fits(page, name);
   }
 });

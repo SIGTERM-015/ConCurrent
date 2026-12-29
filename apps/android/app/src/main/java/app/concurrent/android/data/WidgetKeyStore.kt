@@ -158,22 +158,20 @@ class WidgetKeyStore(
     private val keysFile = File(appContext.noBackupFilesDir, "widget_keys.enc")
     private val pendingPrefs = appContext.getSharedPreferences("concurrent_widget_pending", Context.MODE_PRIVATE)
 
-    @Synchronized
-    fun beginPendingConfig(appWidgetId: Int, nowMillis: Long = System.currentTimeMillis()): String {
+    fun beginPendingConfig(appWidgetId: Int, nowMillis: Long = System.currentTimeMillis()): String = synchronized(LOCK) {
         val nonce = generateNonce()
         pendingPrefs.edit()
             .putString(pendingNonceKey(appWidgetId), nonce)
             .putLong(pendingAtKey(appWidgetId), nowMillis)
             .apply()
-        return nonce
+        nonce
     }
 
-    @Synchronized
     fun consumePendingConfig(
         appWidgetId: Int,
         state: String?,
         nowMillis: Long = System.currentTimeMillis(),
-    ): Boolean {
+    ): Boolean = synchronized(LOCK) {
         if (state.isNullOrBlank()) return false
         val expected = pendingPrefs.getString(pendingNonceKey(appWidgetId), null) ?: return false
         val createdAt = pendingPrefs.getLong(pendingAtKey(appWidgetId), 0L)
@@ -185,16 +183,15 @@ class WidgetKeyStore(
             .remove(pendingAtKey(appWidgetId))
             .putString(answeredKey(appWidgetId), state)
             .apply()
-        return true
+        true
     }
 
     /** Whether the page answered the configuration that was opened with this `state`. */
-    @Synchronized
-    fun wasAnswered(appWidgetId: Int, state: String?): Boolean =
+    fun wasAnswered(appWidgetId: Int, state: String?): Boolean = synchronized(LOCK) {
         state != null && pendingPrefs.getString(answeredKey(appWidgetId), null) == state
+    }
 
-    @Synchronized
-    fun clearPendingConfig(appWidgetId: Int) {
+    fun clearPendingConfig(appWidgetId: Int): Unit = synchronized(LOCK) {
         pendingPrefs.edit()
             .remove(pendingNonceKey(appWidgetId))
             .remove(pendingAtKey(appWidgetId))
@@ -202,7 +199,6 @@ class WidgetKeyStore(
             .apply()
     }
 
-    @Synchronized
     fun saveForWidget(
         appWidgetId: Int,
         serverOrigin: String,
@@ -210,7 +206,7 @@ class WidgetKeyStore(
         deviceName: String,
         secret: String,
         shot: WidgetShot?,
-    ): WidgetKeyEntry {
+    ): WidgetKeyEntry = synchronized(LOCK) {
         val saved = readLocked()
         val entry = WidgetKeyEntry(
             appWidgetId = appWidgetId,
@@ -222,46 +218,39 @@ class WidgetKeyStore(
         )
         val before = saved.widgets[appWidgetId]?.takeIf { it.secret != secret }
         writeLocked(Saved(saved.widgets + (appWidgetId to entry), saved.gone + listOfNotNull(before)))
-        return entry
+        entry
     }
 
-    @Synchronized
-    fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = readLocked().widgets[appWidgetId]
+    fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = synchronized(LOCK) { readLocked().widgets[appWidgetId] }
 
     /** Changes what the button sends. Two quick taps both count. */
-    @Synchronized
-    fun changeShot(appWidgetId: Int, change: (WidgetShot) -> WidgetShot): WidgetKeyEntry? {
+    fun changeShot(appWidgetId: Int, change: (WidgetShot) -> WidgetShot): WidgetKeyEntry? = synchronized(LOCK) {
         val saved = readLocked()
         val entry = saved.widgets[appWidgetId] ?: return null
         val changed = entry.copy(shot = entry.shot?.let(change))
         if (changed != entry) writeLocked(saved.copy(widgets = saved.widgets + (appWidgetId to changed)))
-        return changed
+        changed
     }
 
-    @Synchronized
-    fun listEntries(): List<WidgetKeyEntry> = readLocked().widgets.values.toList()
+    fun listEntries(): List<WidgetKeyEntry> = synchronized(LOCK) { readLocked().widgets.values.toList() }
 
     /** The keys of widgets that were removed or set up again. The server still takes them, until [forget]. */
-    @Synchronized
-    fun gone(): List<WidgetKeyEntry> = readLocked().gone
+    fun gone(): List<WidgetKeyEntry> = synchronized(LOCK) { readLocked().gone }
 
     /** The server no longer takes this one. */
-    @Synchronized
-    fun forget(key: WidgetKeyEntry) {
+    fun forget(key: WidgetKeyEntry): Unit = synchronized(LOCK) {
         val saved = readLocked()
         writeLocked(saved.copy(gone = saved.gone.filter { it.secret != key.secret }))
     }
 
-    @Synchronized
-    fun removeWidget(appWidgetId: Int) {
+    fun removeWidget(appWidgetId: Int): Unit = synchronized(LOCK) {
         clearPendingConfig(appWidgetId)
         val saved = readLocked()
         val entry = saved.widgets[appWidgetId] ?: return
         writeLocked(Saved(saved.widgets - appWidgetId, saved.gone + entry))
     }
 
-    @Synchronized
-    fun clearAll() {
+    fun clearAll(): Unit = synchronized(LOCK) {
         keysFile.delete()
         pendingPrefs.edit().clear().apply()
     }
@@ -314,6 +303,8 @@ class WidgetKeyStore(
     }
 
     companion object {
+        /** One for all: every tap and every worker makes a store of its own over the same file. */
+        private val LOCK = Any()
         private const val GONE = "gone"
         private const val PENDING_TTL_MS = 15 * 60 * 1000L
         private val random = SecureRandom()

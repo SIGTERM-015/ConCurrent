@@ -17,12 +17,14 @@
     <script>
       // Before the first paint, so a dark screen never flashes white. The rest is in src/ui/theme.ts.
       (() => {
-        let theme;
+        let theme, vision;
         try {
-          theme = localStorage.getItem('concurrent-tema');
+          theme = localStorage.getItem('concurrent-theme');
+          vision = localStorage.getItem('concurrent-vision');
         } catch {}
         const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+        document.documentElement.dataset.vision = vision ?? 'normal';
       })();
     </script>
     <title>ConCurrent · Wrapped around your finger</title>

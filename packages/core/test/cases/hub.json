@@ -1,0 +1,181 @@
+{
+  "hears": {
+    "on": "TERMINALINFO: {\"version\":\"3.1.4\",\"type\":4,\"connected\":true,\"shockers\":[{\"id\":420,\"type\":1,\"paused\":false},{\"id\":421,\"type\":1,\"paused\":false},{\"id\":422,\"type\":1,\"paused\":true}],\"networks\":[{\"ssid\":\"home\",\"password\":\"hunter2\"}],\"otk\":\"pairing\"}",
+    "starting": "TERMINALINFO: {\"version\":\"3.1.4\",\"type\":4,\"connected\":false,\"shockers\":[{\"id\":420,\"type\":1,\"paused\":false},{\"id\":421,\"type\":1,\"paused\":false},{\"id\":422,\"type\":1,\"paused\":true}],\"networks\":[{\"ssid\":\"home\",\"password\":\"hunter2\"}],\"otk\":\"pairing\"}",
+    "resumed": "TERMINALINFO: {\"type\":4,\"connected\":true,\"shockers\":[{\"id\":420},{\"id\":421},{\"id\":422,\"paused\":false}]}",
+    "a Next": "TERMINALINFO: {\"type\":3,\"connected\":true,\"shockers\":[{\"id\":420,\"paused\":false}]}",
+    "another kind": "TERMINALINFO: {\"type\":9,\"connected\":true,\"shockers\":[]}",
+    "radio on": "Before Redis SetupTransmitter loop starting",
+    "radio idle": "Transmitter task going sleepy sleep",
+    "restart": "rst:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)",
+    "board": "    Board:  Pishock-2023",
+    "not found": "$SYS$|Error|Command \"{\"cmd\":\"info\"}\" not found",
+    "refused": "$SYS$|Error|Failed to send command",
+    "sent": "$SYS$|Success|Command sent"
+  },
+  "lines": {
+    "info": "{\"cmd\":\"info\"}",
+    "version": "$version",
+    "420 vibrate 20": "{\"cmd\":\"operate\",\"value\":{\"id\":420,\"op\":\"vibrate\",\"duration\":1000,\"intensity\":20}}",
+    "420 vibrate 22": "{\"cmd\":\"operate\",\"value\":{\"id\":420,\"op\":\"vibrate\",\"duration\":1000,\"intensity\":22}}",
+    "420 sound 5 400": "{\"cmd\":\"operate\",\"value\":{\"id\":420,\"op\":\"beep\",\"duration\":400,\"intensity\":5}}",
+    "420 shock 7 60000": "{\"cmd\":\"operate\",\"value\":{\"id\":420,\"op\":\"shock\",\"duration\":1000,\"intensity\":7}}",
+    "420 stop": "{\"cmd\":\"operate\",\"value\":{\"id\":420,\"op\":\"end\",\"duration\":0}}",
+    "421 vibrate 50": "{\"cmd\":\"operate\",\"value\":{\"id\":421,\"op\":\"vibrate\",\"duration\":1000,\"intensity\":50}}",
+    "421 stop": "{\"cmd\":\"operate\",\"value\":{\"id\":421,\"op\":\"end\",\"duration\":0}}",
+    "422 vibrate 21": "{\"cmd\":\"operate\",\"value\":{\"id\":422,\"op\":\"vibrate\",\"duration\":1000,\"intensity\":21}}",
+    "7/petrainer vibrate 50": "$rftransmit {\"model\":\"petrainer\",\"id\":7,\"type\":\"vibrate\",\"intensity\":50,\"durationMs\":1000}",
+    "7/petrainer stop": "$rftransmit {\"model\":\"petrainer\",\"id\":7,\"type\":\"stop\",\"intensity\":0,\"durationMs\":300}",
+    "9/caixianlin vibrate 20": "$rftransmit {\"model\":\"caixianlin\",\"id\":9,\"type\":\"vibrate\",\"intensity\":20,\"durationMs\":1000}",
+    "9/caixianlin vibrate 22": "$rftransmit {\"model\":\"caixianlin\",\"id\":9,\"type\":\"vibrate\",\"intensity\":22,\"durationMs\":1000}",
+    "9/petrainer vibrate 22": "$rftransmit {\"model\":\"petrainer\",\"id\":9,\"type\":\"vibrate\",\"intensity\":22,\"durationMs\":1000}",
+    "9/caixianlin vibrate 20 300": "$rftransmit {\"model\":\"caixianlin\",\"id\":9,\"type\":\"vibrate\",\"intensity\":20,\"durationMs\":300}",
+    "9/caixianlin sound 5 400": "$rftransmit {\"model\":\"caixianlin\",\"id\":9,\"type\":\"sound\",\"intensity\":5,\"durationMs\":400}",
+    "9/caixianlin shock 7 60000": "$rftransmit {\"model\":\"caixianlin\",\"id\":9,\"type\":\"shock\",\"intensity\":7,\"durationMs\":1000}",
+    "9/caixianlin stop": "$rftransmit {\"model\":\"caixianlin\",\"id\":9,\"type\":\"stop\",\"intensity\":0,\"durationMs\":300}"
+  },
+  "cases": [
+    { "name": "says what it has", "steps": [
+      ["say", "on"], ["info", "pishock Lite 420 421 422!"], ["say", "a Next"], ["info", "pishock Next 420"], ["say", "another kind"], ["info", "pishock Hub"]
+    ] },
+    { "name": "a line in pieces is one line, and a broken one is dropped without a word", "steps": [
+      ["say", "TERMINALINFO: {\"version\":\"3\",\"networks\":[{\"password\":\"hunter2"], ["info", "none"],
+      ["pieces", "on"], ["info", "pishock Lite 420 421 422!"], ["sent", []],
+      ["say", "TERMINALINFO: {\"type\":3,\"connected\":true,\"shockers\":[{\"id\":420}]}\r> "], ["info", "pishock Next 420"]
+    ] },
+    { "name": "gets nothing before it says what it has, nor for a shocker that it does not have", "steps": [
+      ["order", "420 vibrate 20"], ["order", "420 stop"], ["answers", { "420 vibrate 20": false, "420 stop": false }],
+      ["say", "on"], ["order", "999 vibrate 20"], ["order", "999 stop"], ["order", "420/caixianlin vibrate 20"],
+      ["answers", { "999 vibrate 20": false, "999 stop": false, "420/caixianlin vibrate 20": false }], ["sent", []]
+    ] },
+    { "name": "gets nothing while it starts, until it says that its radio is on", "steps": [
+      ["say", "restart"], ["say", "starting"], ["info", "pishock Lite 420 421 422!"], ["ready", false],
+      ["order", "420 vibrate 20"], ["order", "420 stop"], ["answers", { "420 vibrate 20": false, "420 stop": false }], ["sent", []],
+      ["say", "radio on"], ["ready", true], ["order", "420 vibrate 20"], ["sent", ["420 vibrate 20"]],
+      ["say", "restart"], ["say", "starting"], ["ready", false], ["say", "radio idle"], ["ready", true]
+    ] },
+    { "name": "is ready when it is connected, and after a restart it is not", "steps": [
+      ["say", "starting"], ["say", "on"], ["ready", true],
+      ["say", "assert failed: bool Transmitter::is_on_task() const transmit.cpp:705 (m_task_handle != nullptr)"], ["say", "restart"], ["say", "starting"], ["ready", false],
+      ["say", "assert failed: bool Transmitter::is_on_task() const transmit.cpp:705 (m_task_handle != nullptr)"], ["ready", false]
+    ] },
+    { "name": "may have started again when it stopped answering, so it has to say anew that its radio is on", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["pass", 1000], ["info", "none"], ["sent", ["420 vibrate 20"]],
+      ["say", "starting"], ["ready", false], ["order", "421 vibrate 50"], ["sent", []], ["say", "on"], ["ready", true], ["sent", ["420 stop"]], ["took"],
+      ["order", "420 vibrate 20"], ["pass", 1000], ["say", "starting"], ["ready", false], ["say", "radio idle"], ["ready", true], ["sent", ["420 vibrate 20", "420 stop"]],
+      ["took"], ["quit"], ["lost"], ["say", "starting"], ["ready", false]
+    ] },
+    { "name": "is known to start again also when the first line of it got lost", "steps": [
+      ["say", "on"], ["say", "xt:0x1 (POWERON_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)"], ["info", "none"], ["say", "starting"], ["ready", false],
+      ["say", "on"], ["say", "load:0x3fff0030,len:1184"], ["info", "none"], ["say", "starting"], ["ready", false],
+      ["say", "on"], ["say", "entry 0x400805e4"], ["info", "none"], ["say", "starting"], ["ready", false]
+    ] },
+    { "name": "gets one order at a time, and only the newest pulse of each shocker waits", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["order", "420 vibrate 21"], ["order", "421 vibrate 50"], ["order", "420 vibrate 22"],
+      ["sent", ["420 vibrate 20"]], ["answers", { "420 vibrate 21": true }], ["took"], ["took"], ["took"],
+      ["sent", ["420 vibrate 22", "421 vibrate 50"]], ["answers", { "420 vibrate 20": true, "420 vibrate 22": true, "421 vibrate 50": true }]
+    ] },
+    { "name": "gets no pulse that waits for a shocker that it does not have any more", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["order", "421 vibrate 50"], ["say", "a Next"], ["answers", { "421 vibrate 50": false }], ["took"], ["sent", ["420 vibrate 20"]]
+    ] },
+    { "name": "gets a stop before every pulse that waits, and only the pulse of its shocker is thrown away", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["order", "420 vibrate 21"], ["order", "421 vibrate 50"], ["order", "421 stop"], ["order", "420 stop"],
+      ["took"], ["took"], ["took"], ["sent", ["420 vibrate 20", "421 stop", "420 stop"]],
+      ["answers", { "420 vibrate 20": true, "420 vibrate 21": true, "421 vibrate 50": true, "421 stop": true, "420 stop": true }],
+      ["order", "420 vibrate 22"], ["order", "421 vibrate 50"], ["order", "420 stop"], ["took"], ["took"], ["took"], ["sent", ["420 vibrate 22", "420 stop", "421 vibrate 50"]]
+    ] },
+    { "name": "beeps for a sound, and no pulse is longer than a second", "steps": [
+      ["say", "on"], ["order", "420 sound 5 400"], ["took"], ["order", "420 shock 7 60000"], ["sent", ["420 sound 5 400", "420 shock 7 60000"]]
+    ] },
+    { "name": "does not get a pulse that waited for a second", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["pass", 100], ["order", "421 vibrate 50"], ["order", "420 vibrate 21"], ["pass", 800], ["took"],
+      ["sent", ["420 vibrate 20", "421 vibrate 50"]], ["pass", 200], ["answers", { "420 vibrate 20": true, "420 vibrate 21": false }],
+      ["took"], ["sent", []], ["answers", { "421 vibrate 50": true }]
+    ] },
+    { "name": "is gone when it does not take an order in a second, and is stopped first when it is back", "steps": [
+      ["say", "on"], ["changes", ["pishock Lite 420 421 422!"]], ["order", "420 vibrate 20"], ["order", "420 stop"], ["pass", 999], ["answers", {}], ["pass", 1],
+      ["answers", { "420 vibrate 20": false, "420 stop": false }], ["changes", ["none"]], ["order", "420 vibrate 21"], ["sent", ["420 vibrate 20"]],
+      ["say", "on"], ["order", "420 vibrate 22"], ["sent", ["420 stop"]], ["took"], ["sent", ["420 vibrate 22"]]
+    ] },
+    { "name": "is asked what it has as soon as its radio is on", "steps": [
+      ["say", "restart"], ["say", "radio on"], ["sent", ["info"]], ["say", "starting"], ["ready", true]
+    ] },
+    { "name": "is told again of a stop that it did not take, and not of one that it took", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["took"], ["order", "420 stop"], ["pass", 1000], ["answers", { "420 vibrate 20": true, "420 stop": false }],
+      ["sent", ["420 vibrate 20", "420 stop"]], ["say", "on"], ["sent", ["420 stop"]], ["took"],
+      ["order", "421 vibrate 50"], ["took"], ["order", "421 stop"], ["took"], ["sent", ["421 vibrate 50", "421 stop"]], ["lost"], ["say", "on"], ["sent", []]
+    ] },
+    { "name": "gets nothing of what waited after it restarts", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["order", "421 vibrate 50"], ["say", "restart"], ["info", "none"],
+      ["answers", { "420 vibrate 20": false, "421 vibrate 50": false }], ["sent", ["420 vibrate 20"]], ["say", "on"], ["sent", []],
+      ["changes", ["pishock Lite 420 421 422!", "none", "pishock Lite 420 421 422!"]]
+    ] },
+    { "name": "gets no pulse for a shocker that PiShock has in pause, and is asked whether it still is", "steps": [
+      ["say", "on"], ["order", "422 vibrate 21"], ["answers", { "422 vibrate 21": false }], ["sent", ["info"]], ["say", "resumed"], ["order", "422 vibrate 21"], ["sent", ["422 vibrate 21"]]
+    ] },
+    { "name": "is stopped without waiting before the port closes, unless that stop is on its way", "steps": [
+      ["say", "on"], ["order", "421 vibrate 50"], ["took"], ["order", "421 stop"], ["took"], ["order", "420 vibrate 20"], ["sent", ["421 vibrate 50", "421 stop", "420 vibrate 20"]],
+      ["quit"], ["sent", ["420 stop"]], ["ready", false], ["lost"],
+      ["say", "on"], ["order", "420 vibrate 20"], ["took"], ["order", "421 vibrate 50"], ["took"], ["sent", ["420 vibrate 20", "421 vibrate 50"]],
+      ["order", "420 stop"], ["order", "421 stop"], ["quit"], ["sent", ["420 stop", "421 stop"]]
+    ] },
+    { "name": "is stopped before the port closes also when it had just stopped answering", "steps": [
+      ["say", "on"], ["order", "420 vibrate 20"], ["pass", 1000], ["info", "none"], ["quit"], ["sent", ["420 vibrate 20", "420 stop"]]
+    ] },
+    { "name": "with OpenShock it is known by its answer to the question for PiShock, and takes orders once it says its board", "steps": [
+      ["ask"], ["order", "9/caixianlin vibrate 20"], ["sent", ["info"]], ["say", "\r\u001b[K> {\"cmd\":\"info\"}"], ["say", "not found"], ["info", "none"], ["sent", ["version"]],
+      ["order", "9/caixianlin stop"], ["answers", { "9/caixianlin vibrate 20": false, "9/caixianlin stop": false }], ["say", "  Version:  1.6.0"], ["sent", []],
+      ["say", "board"], ["info", "openshock Next"], ["ready", true], ["changes", ["openshock Next"]],
+      ["order", "9/caixianlin vibrate 20"], ["took"], ["sent", ["9/caixianlin vibrate 20"]], ["answers", { "9/caixianlin vibrate 20": true }]
+    ] },
+    { "name": "with OpenShock it says which one it is, also by itself when it starts", "steps": [
+      ["say", "    Board:  Pishock-Lite-2021"], ["info", "openshock Lite"], ["ready", true], ["say", "    Board:  OpenShock-Core-V2"], ["info", "openshock Hub"], ["sent", []]
+    ] },
+    { "name": "with OpenShock what it logs in between is no answer, and an answer in pieces is one", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["pieces", "[1300][W][WiFiManager.cpp:194] Rejecting network hunter2"], ["answers", {}],
+      ["pieces", "sent"], ["answers", { "9/caixianlin vibrate 20": true }]
+    ] },
+    { "name": "with OpenShock it gets every field in each order, also in a stop", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["took"], ["order", "9/caixianlin sound 5 400"], ["took"], ["order", "9/caixianlin shock 7 60000"], ["took"], ["order", "9/caixianlin stop"],
+      ["sent", ["9/caixianlin vibrate 20", "9/caixianlin sound 5 400", "9/caixianlin shock 7 60000", "9/caixianlin stop"]]
+    ] },
+    { "name": "with OpenShock it gets nothing under 300 ms, and nothing for a shocker of PiShock", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20 299"], ["order", "9 vibrate 20"], ["order", "9 stop"], ["answers", { "9/caixianlin vibrate 20 299": false, "9 vibrate 20": false, "9 stop": false }], ["sent", []],
+      ["order", "9/caixianlin vibrate 20 300"], ["sent", ["9/caixianlin vibrate 20 300"]]
+    ] },
+    { "name": "with OpenShock it gets one order at a time, the stops first and the newest pulse of each shocker", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["order", "9/caixianlin vibrate 21"], ["order", "7/petrainer vibrate 50"], ["order", "9/caixianlin vibrate 22"], ["order", "7/petrainer stop"],
+      ["sent", ["9/caixianlin vibrate 20"]], ["took"], ["took"], ["took"], ["sent", ["7/petrainer stop", "9/caixianlin vibrate 22"]]
+    ] },
+    { "name": "with OpenShock two shockers with the same number and another model are two", "steps": [
+      ["say", "board"], ["order", "7/petrainer vibrate 50"], ["order", "9/caixianlin vibrate 22"], ["order", "9/petrainer vibrate 22"], ["took"], ["took"], ["took"],
+      ["sent", ["7/petrainer vibrate 50", "9/caixianlin vibrate 22", "9/petrainer vibrate 22"]]
+    ] },
+    { "name": "with OpenShock it is still there after it refuses an order, which was not taken", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["order", "7/petrainer vibrate 50"], ["say", "refused"], ["answers", { "9/caixianlin vibrate 20": false }],
+      ["took"], ["answers", { "7/petrainer vibrate 50": true }], ["order", "9/caixianlin stop"], ["say", "refused"], ["answers", { "9/caixianlin stop": false }],
+      ["pass", 5000], ["ready", true], ["changes", ["openshock Next"]]
+    ] },
+    { "name": "with OpenShock a late answer to the question is not one to an order", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["say", "not found"], ["answers", {}], ["took"], ["answers", { "9/caixianlin vibrate 20": true }], ["sent", ["9/caixianlin vibrate 20"]]
+    ] },
+    { "name": "with OpenShock one that was only slow is asked who it is by whatever it answers, and is stopped first", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["pass", 1000], ["info", "none"], ["answers", { "9/caixianlin vibrate 20": false }], ["sent", ["9/caixianlin vibrate 20"]],
+      ["say", "sent"], ["sent", ["version"]], ["say", "board"], ["order", "9/caixianlin vibrate 22"], ["sent", ["9/caixianlin stop"]], ["took"], ["sent", ["9/caixianlin vibrate 22"]]
+    ] },
+    { "name": "with OpenShock nothing of before a restart goes on after it", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["took"], ["order", "9/caixianlin vibrate 22"], ["order", "9/caixianlin vibrate 21"], ["say", "restart"], ["ready", false],
+      ["answers", { "9/caixianlin vibrate 20": true, "9/caixianlin vibrate 22": false, "9/caixianlin vibrate 21": false }], ["sent", ["9/caixianlin vibrate 20", "9/caixianlin vibrate 22"]],
+      ["say", "board"], ["ready", true], ["sent", []]
+    ] },
+    { "name": "with OpenShock it is stopped before the port closes", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["took"], ["order", "7/petrainer vibrate 50"], ["quit"], ["sent", ["9/caixianlin vibrate 20", "7/petrainer vibrate 50", "9/caixianlin stop", "7/petrainer stop"]]
+    ] },
+    { "name": "plugged in again with the other firmware it is what it says now, and nothing of before counts", "steps": [
+      ["say", "board"], ["order", "9/caixianlin vibrate 20"], ["quit"], ["lost"], ["sent", ["9/caixianlin vibrate 20", "9/caixianlin stop"]],
+      ["ask"], ["say", "starting"], ["info", "pishock Lite 420 421 422!"], ["ready", false], ["say", "on"], ["ready", true], ["order", "9/caixianlin vibrate 22"], ["sent", ["info"]],
+      ["order", "420 vibrate 20"], ["quit"], ["lost"], ["sent", ["420 vibrate 20", "420 stop"]],
+      ["ask"], ["say", "not found"], ["say", "board"], ["info", "openshock Next"], ["sent", ["info", "version"]], ["order", "9/caixianlin vibrate 22"], ["sent", ["9/caixianlin vibrate 22"]]
+    ] }
+  ]
+}

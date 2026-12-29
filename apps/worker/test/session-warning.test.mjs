@@ -7,7 +7,7 @@ const all = { ...grant, shock: true };
 const shock = { mode: 'shock', intensity: 20, durationMs: 300 };
 const sent = () => b.outputs().map((c) => [c.mode, c.intensity, c.ms]);
 const WARNING = ['vibrate', 50, 500];
-const quiet = (f) => expect.poll(async () => (await b.w.json(f.device + '/state')).mode, { timeout: 4000 }).toBe(null);
+const { quiet } = b;
 const send = async (f, jwt, command = shock) => {
   await b.w.json(f.device + '/commands', jwt, 'POST', command);
   await quiet(f);
@@ -49,13 +49,13 @@ it('the owner sets it for everyone else, a public link included, and one person 
   const f = await b.w.linked();
   const { json, owner } = b.w;
   const [vera, leo] = [await b.w.join(f, 'vera', all), await b.w.join(f, 'leo', { ...all, warn: 0 })];
-  const link = await json(f.device + '/invitations', owner, 'POST', { kind: 'guest', grant: all }, 201);
+  const link = await b.w.invite(f, { kind: 'guest', grant: all });
   expect(await json(f.device, owner, 'PATCH', { warn: 600 })).toMatchObject({ warn: 600, grant: { shock: true } });
   expect((await json(f.device, owner)).grant).not.toHaveProperty('warn');
   expect(await json(f.device, vera)).toMatchObject({ warn: 600, grant: { warn: 600 } });
   expect((await json('/devices', leo))[0]).toMatchObject({ warn: 600, grant: { warn: 0 } });
   // What was set for each person stays as it was.
-  expect(await json(f.device + '/grants/vera')).toEqual(all);
+  expect((await b.w.lentTo(f, 'vera')).grant).toEqual(all);
   for (const who of [owner, vera, vera, leo, leo, 'cg_' + link.id]) await send(f, who);
   const S = ['shock', 20, 300];
   expect(sent()).toEqual([S, WARNING, S, S, WARNING, S, WARNING, S, WARNING, S]);

@@ -9,7 +9,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 data class DeviceStateSnapshot(
@@ -28,6 +27,10 @@ sealed interface ApiResult<out T> {
     data object NetworkError : ApiResult<Nothing>
 }
 
+/** A request about one device with the key that this phone has for it. */
+fun deviceRequest(server: String, device: String, secret: String, path: String = ""): Request.Builder =
+    Request.Builder().url("$server/api/v1/devices/${Uri.encode(device)}$path").header("Authorization", "Bearer $secret")
+
 /**
  * HTTP client used by the widget.
  *
@@ -42,26 +45,11 @@ class DeviceApiClient(
     private val stopRetryDelaysMs: List<Long> = listOf(200L, 500L),
 ) {
     suspend fun fetchState(entry: WidgetKeyEntry): ApiResult<DeviceStateSnapshot> = withContext(Dispatchers.IO) {
-        val url = deviceUrl(entry.serverOrigin, entry.deviceId, "state")
-        val request = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer ${entry.secret}")
-            .header("Accept", "application/json")
-            .get()
-            .build()
-        execute(singleShotClient, request)
+        execute(singleShotClient, to(entry, "/state").build())
     }
 
     suspend fun sendStop(entry: WidgetKeyEntry): ApiResult<DeviceStateSnapshot> = withContext(Dispatchers.IO) {
-        val url = deviceUrl(entry.serverOrigin, entry.deviceId, "stop")
-        val emptyBody = "".toRequestBody(JSON_MEDIA_TYPE)
-        val request = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer ${entry.secret}")
-            .header("Accept", "application/json")
-            .post(emptyBody)
-            .build()
-
+        val request = to(entry, "/stop").post("".toRequestBody(JSON_MEDIA_TYPE)).build()
         var lastResult = execute(stopClient, request)
         for (backoffMs in stopRetryDelaysMs) {
             if (lastResult is ApiResult.Ok) return@withContext lastResult
@@ -76,31 +64,21 @@ class DeviceApiClient(
 
     suspend fun sendShot(entry: WidgetKeyEntry, shot: WidgetShot): ApiResult<DeviceStateSnapshot> =
         withContext(Dispatchers.IO) {
-            val url = deviceUrl(entry.serverOrigin, entry.deviceId, "commands")
             val payload = JSONObject()
                 .put("mode", shot.mode)
                 .put("intensity", shot.intensity)
                 .put("durationMs", shot.durationMs)
                 .toString()
                 .toRequestBody(JSON_MEDIA_TYPE)
-            val request = Request.Builder()
-                .url(url)
-                .header("Authorization", "Bearer ${entry.secret}")
-                .header("Accept", "application/json")
-                .post(payload)
-                .build()
-            execute(singleShotClient, request)
+            execute(singleShotClient, to(entry, "/commands").post(payload).build())
         }
 
     /** Takes the key of a widget back, with the key itself. Doing it twice does no harm. */
     suspend fun revoke(entry: WidgetKeyEntry): ApiResult<Unit> = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(deviceUrl(entry.serverOrigin, entry.deviceId, "keys/self"))
-            .header("Authorization", "Bearer ${entry.secret}")
-            .delete()
-            .build()
-        call(stopClient, request) {}
+        call(stopClient, to(entry, "/keys/self").delete().build()) {}
     }
+
+    private fun to(entry: WidgetKeyEntry, path: String) = deviceRequest(entry.serverOrigin, entry.deviceId, entry.secret, path)
 
     private fun execute(client: OkHttpClient, request: Request): ApiResult<DeviceStateSnapshot> = call(client, request) { raw ->
         val json = JSONObject(raw)
@@ -125,8 +103,6 @@ class DeviceApiClient(
                     ApiResult.Refused(response.code, errorCode)
                 }
             }
-        } catch (_: IOException) {
-            ApiResult.NetworkError
         } catch (_: Exception) {
             ApiResult.NetworkError
         }
@@ -143,11 +119,6 @@ class DeviceApiClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
-        fun deviceUrl(serverOrigin: String, deviceId: String, suffix: String): String {
-            val encodedId = Uri.encode(deviceId)
-            return "${serverOrigin.trimEnd('/')}/api/v1/devices/$encodedId/$suffix"
-        }
-
         fun defaultClient(retryOnConnectionFailure: Boolean): OkHttpClient =
             OkHttpClient.Builder()
                 .connectTimeout(5, TimeUnit.SECONDS)
@@ -155,14 +126,5 @@ class DeviceApiClient(
                 .writeTimeout(5, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(retryOnConnectionFailure)
                 .build()
-
-        @Volatile
-        private var testClientOverride: DeviceApiClient? = null
-
-        fun setTestClientOverride(client: DeviceApiClient?) {
-            testClientOverride = client
-        }
-
-        fun create(): DeviceApiClient = testClientOverride ?: DeviceApiClient()
     }
 }

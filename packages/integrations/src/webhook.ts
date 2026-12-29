@@ -1,4 +1,4 @@
-import type { Command } from '@concurrent/core';
+import { ModeSchema, type Command } from '@concurrent/core';
 import { z } from 'zod';
 
 // A JSON path in the small dotted form `$.a.b[0].c`. Anything richer is rejected when the webhook is saved.
@@ -21,7 +21,7 @@ const Intensity = z.union([
 const CommandTemplate = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('stop') }),
   z.strictObject({
-    mode: z.enum(['vibrate', 'sound', 'shock']),
+    mode: ModeSchema,
     intensity: Intensity,
     durationMs: z.int().positive().max(3_600_000),
   }),

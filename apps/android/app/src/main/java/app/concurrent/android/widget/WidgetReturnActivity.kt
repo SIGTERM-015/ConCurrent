@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
+import app.concurrent.android.AppColours
 import app.concurrent.android.AppLanguage
 import app.concurrent.android.data.WidgetKeyStore
 import kotlinx.coroutines.launch
@@ -24,6 +25,7 @@ class WidgetReturnActivity : AppCompatActivity() {
             return
         }
         AppLanguage.choose(this, intent.getStringExtra("language"))
+        AppColours.choose(this, intent.getStringExtra("vision"))
         val entry = store.saveForWidget(
             appWidgetId = answer.appWidgetId,
             serverOrigin = server,

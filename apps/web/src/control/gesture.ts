@@ -22,11 +22,11 @@ export function levelWord(level: number, cap: number): string {
 }
 
 /** Fraction of the print's height the finger travels up to reach an agreed cap. */
-export const REACH = 0.4;
+const REACH = 0.4;
 /** Exponent of the resistance curve: >1 means each step toward the cap costs more travel than the last. */
-export const STIFFNESS = 1.55;
+const STIFFNESS = 1.55;
 /** Levels lost per full print height when dragging down, below the starting point. */
-export const DOWN_RATE = 78;
+const DOWN_RATE = 78;
 
 /**
  * Level for a vertical drag. `travel` is the upward distance as a fraction of the print height
@@ -45,6 +45,22 @@ export const ownerLevelForTravel = (travel: number, start: number) => clampLevel
 
 /** Round and hold a requested level inside 0..cap. Every input path (drag, keys, dial) goes through it. */
 export const clampLevel = (level: number, cap: number) => clamp(Math.round(level), 0, clamp(cap, 0, 100));
+
+/**
+ * Several devices together: the level of one that goes along, for `level` on the one that leads. It is the same share of its
+ * own cap, rounded down, and at least 1 while the other is above 0. It multiplies first: 0.29 * 100 is less than 29.
+ */
+export function levelAlong(level: number, cap: number, theirs: number): number {
+  const led = clampLevel(level, cap);
+  const most = clampLevel(theirs, 100);
+  return led === 0 || most === 0 ? 0 : Math.max(1, Math.floor((led * most) / cap));
+}
+/** The level that is this share of a cap, from 0 to 100. It never goes over the share. */
+export const levelForShare = (share: number, cap: number) => Math.floor((clamp(share, 0, 100) * cap) / 100);
+/** What to keep of a level, so that `levelForShare` gives it back. */
+export const shareToKeep = (level: number, cap: number) => (cap > 0 ? Math.ceil((clampLevel(level, cap) * 100) / cap) : 0);
+/** The share to show. Only the cap is 100. */
+export const shareShown = (level: number, cap: number) => (cap > 0 ? Math.round((clampLevel(level, cap) * 100) / cap) : 0);
 
 export type Haptic = number | number[];
 

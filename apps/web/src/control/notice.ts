@@ -1,16 +1,20 @@
 // The notification of the Android app while a device is worn. The app draws it and sends what its buttons say. The
 // page only gives it a key, over the channel that Chrome keeps between a site and its own verified app.
-import type { ApiClient, Device } from '../api/client';
+import { z } from 'zod';
+import { ApiError, type ApiClient, type Device } from '../api/client';
 import { language, t } from '../ui/language';
-import { theme } from '../ui/theme';
+import { storedJson, storedText } from '../ui/stored';
+import { theme, vision } from '../ui/theme';
 import { installedIn, noteInstalled } from './update';
 
-const APP_KEY = 'concurrent-app';
+/** Which of our apps this page is open in. */
+const openIn = storedText('concurrent-app', 'sessionStorage');
 /** The language the app draws in. Only an app that can change it says so. */
-const LANGUAGE_KEY = 'concurrent-app-language';
-const NOTICES_KEY = 'concurrent-notices';
+const spoken = storedText('concurrent-app-language', 'sessionStorage');
+/** The same for its colours. */
+const coloured = storedText('concurrent-app-colours', 'sessionStorage');
 /** This phone has a hub on its cable, so the app has a panel that needs no server. */
-const OFFLINE_KEY = 'concurrent-app-offline';
+const panel = storedText('concurrent-app-offline', 'sessionStorage');
 
 /** An app that can show it opens the page with `?android` and how many it has. Older ones do not, and neither does a browser. */
 export function noteApp() {
@@ -21,29 +25,33 @@ export function noteApp() {
   const app = installedIn(url.searchParams);
   if (app) noteInstalled(app);
   const speaks = url.searchParams.get('language');
-  if (speaks) sessionStorage.setItem(LANGUAGE_KEY, speaks);
-  if (url.searchParams.get('offline') === '1') sessionStorage.setItem(OFFLINE_KEY, '1');
-  else sessionStorage.removeItem(OFFLINE_KEY);
-  for (const name of ['android', 'app', 'version', 'revision', 'language', 'offline']) url.searchParams.delete(name);
+  if (speaks) spoken.write(speaks);
+  const colours = url.searchParams.get('colours');
+  if (colours) coloured.write(colours);
+  panel.write(url.searchParams.get('offline') === '1' ? '1' : null);
+  for (const name of ['android', 'app', 'version', 'revision', 'language', 'colours', 'offline']) url.searchParams.delete(name);
   history.replaceState(null, '', url);
-  sessionStorage.setItem(APP_KEY, nightly ? 'nightly' : '1');
+  openIn.write(nightly ? 'nightly' : '1');
   // Installed again: what the last one had is gone.
-  if (shown === '0') for (const [id, notice] of Object.entries(saved())) if (notice) save(id, { ...notice, push: '' });
+  if (shown === '0') for (const [id, notice] of Object.entries(notices.read())) if (notice) save(id, { ...notice, push: '' });
 }
 /** The app takes these for itself instead of showing them. */
 async function hand(page: ServiceWorkerRegistration, tag: string) {
   await page.showNotification('ConCurrent', { tag, silent: true });
   for (const shown of await page.getNotifications({ tag })) shown.close();
 }
-/** The notification and the widgets of the app follow the language chosen here. */
-export async function tellLanguage() {
-  const speaks = sessionStorage.getItem(LANGUAGE_KEY);
-  if (!speaks || speaks === language || !inApp() || Notification.permission !== 'granted') return;
-  await hand(await navigator.serviceWorker.ready, `app-language~${language}`);
-  sessionStorage.setItem(LANGUAGE_KEY, language);
+/** The notification and the widgets of the app follow the language and the colours chosen here. */
+export async function tellLooks() {
+  for (const [told, tag, now] of [[spoken, 'app-language', language], [coloured, 'app-colours', vision()]] as const) {
+    const has = told.read();
+    if (!has || has === now || !inApp() || Notification.permission !== 'granted') continue;
+    // First, so that the next change while this one is on its way does not think that the app has it.
+    told.write(now);
+    await hand(await navigator.serviceWorker.ready, `${tag}~${now}`);
+  }
 }
-export const inNightlyApp = () => sessionStorage.getItem(APP_KEY) === 'nightly';
-export const inApp = () => sessionStorage.getItem(APP_KEY) !== null && 'PushManager' in window;
+export const inNightlyApp = () => openIn.read() === 'nightly';
+export const inApp = () => openIn.read() !== null && 'PushManager' in window;
 
 /** A link that only our own app can take. */
 export const appIntent = (to: string, nightly: boolean, extras: Record<string, string | number>) => {
@@ -51,26 +59,20 @@ export const appIntent = (to: string, nightly: boolean, extras: Record<string, s
   return `intent://${to}#Intent;scheme=concurrent;package=app.concurrent.android${nightly ? '.nightly' : ''};${all.join('')}end`;
 };
 /** The way into the offline panel, or null without one. Chrome only opens an app from a tap, so it is always a link. */
-export const offlineLink = () => (sessionStorage.getItem(OFFLINE_KEY) ? appIntent('offline', inNightlyApp(), { language, theme: theme() }) : null);
+export const offlineLink = () => (panel.read() ? appIntent('offline', inNightlyApp(), { language, theme: theme(), vision: vision() }) : null);
 
 /** For each device, the key this phone has and where it takes pushes, empty when the app lost it. Null when the person said no. */
-type Notices = Record<string, { key: string; push: string } | null>;
-function saved(): Notices {
-  try {
-    return (JSON.parse(localStorage.getItem(NOTICES_KEY) ?? '{}') as Notices | null) ?? {};
-  } catch {
-    return {};
-  }
-}
-const save = (id: string, notice: Notices[string]) => localStorage.setItem(NOTICES_KEY, JSON.stringify({ ...saved(), [id]: notice }));
+const notices = storedJson('concurrent-notices', z.record(z.string(), z.object({ key: z.string(), push: z.string() }).nullable()), {});
+type Notice = ReturnType<typeof notices.read>[string];
+const save = (id: string, notice: Notice) => notices.write({ ...notices.read(), [id]: notice });
 
 /**
  * What the browser lets this page do. It changes by itself: once Chrome hands the notifications to the Android app, the
  * permission that counts is the one of the app, which may have none yet.
  */
 export const permission = () => ('Notification' in window ? Notification.permission : 'denied');
-export const noticeOn = (device: Device) => !!saved()[device.id]?.push && permission() === 'granted';
-export const noticeUndecided = (device: Device) => inApp() && saved()[device.id] !== null && !noticeOn(device);
+export const noticeOn = (device: Device) => !!notices.read()[device.id]?.push && permission() === 'granted';
+export const noticeUndecided = (device: Device) => inApp() && notices.read()[device.id] !== null && !noticeOn(device);
 
 const base64url = (key: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(key))).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 /** The one subscription of this browser. The owner's notification and the messages of others share it. */
@@ -80,7 +82,10 @@ export async function subscribe(api: ApiClient, page: ServiceWorkerRegistration)
   const theirs = old?.options.applicationServerKey;
   if (old && theirs && base64url(theirs) === applicationServerKey) return old;
   await old?.unsubscribe();
-  return page.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+  return page.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey }).catch((error) => {
+    // An `AbortError` of ours is an order that was stopped. This one is the service of the browser, out of reach.
+    throw error instanceof DOMException && error.name === 'AbortError' ? new ApiError(0, 'push_failed') : error;
+  });
 }
 
 /** False when the phone does not let the app show notifications. */
@@ -91,10 +96,10 @@ export async function startNotice(api: ApiClient, device: Device): Promise<boole
   }
   const page = await navigator.serviceWorker.ready;
   const push = (await subscribe(api, page)).endpoint;
-  const before = saved()[device.id];
+  const before = notices.read()[device.id];
   const { id, secret } = await api.createKey(device.id, { name: t('Notificación de Android', 'Android notification'), notice: { push } });
   // First, so that what the app draws with the key is already in it.
-  await tellLanguage();
+  await tellLooks();
   await hand(page, `worn-key~${device.id}~${secret}`);
   save(device.id, { key: id, push });
   if (before) await api.revokeKey(device.id, before.key).catch(() => {});
@@ -105,18 +110,18 @@ export async function startNotice(api: ApiClient, device: Device): Promise<boole
 export const refuseNotice = (device: Device) => save(device.id, null);
 
 /** Somebody took this key back. If it was the one of this phone, that is a no, and it does not ask for another. */
-export const noticeGone = (device: Device, key: string) => saved()[device.id]?.key === key && save(device.id, null);
+export const noticeGone = (device: Pick<Device, 'id'>, key: string) => notices.read()[device.id]?.key === key && save(device.id, null);
 
 /** Its key goes, and with it the notification. */
 export async function endNotice(api: ApiClient, device: Device) {
-  const notice = saved()[device.id];
+  const notice = notices.read()[device.id];
   if (notice) await api.revokeKey(device.id, notice.key).catch((error) => { if (error?.status !== 404) throw error; });
   save(device.id, null);
 }
 
 /** For who already took it. Browsers change the address of a subscription now and then, and an app installed again has no key. */
 export async function renewNotice(api: ApiClient, device: Device) {
-  const notice = saved()[device.id];
+  const notice = notices.read()[device.id];
   if (!notice || !inApp() || permission() !== 'granted') return;
   // An app installed again leaves its old key behind. One that is not there was taken back, here or on another phone.
   if (!(await api.keys(device.id)).some((key) => key.id === notice.key)) return void noticeGone(device, notice.key);

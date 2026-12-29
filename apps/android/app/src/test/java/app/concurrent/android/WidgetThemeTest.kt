@@ -34,14 +34,15 @@ import java.io.File
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WidgetThemeTest {
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
-    private fun draw(name: String, width: Int = 320, height: Int = 160): Bitmap {
+    private fun draw(name: String, width: Int = 320, height: Int = 160, mode: String = "shock", colours: String = AppColours.NORMAL): Bitmap {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val display = WidgetDisplayState(
             appWidgetId = 7,
             configured = true,
             deviceName = "Collar",
             statusLine = "Parado",
-            shot = WidgetShot("shock", 20, 1000, maxIntensity = 100, modes = listOf("vibrate", "sound", "shock")),
+            shot = WidgetShot(mode, 20, 1000, maxIntensity = 100, modes = listOf("vibrate", "sound", "shock")),
+            colours = colours,
         )
         val views = runBlocking {
             GlanceRemoteViews().compose(context, DpSize(width.dp, height.dp)) { DeviceWidgetContent(display) }.remoteViews
@@ -67,6 +68,35 @@ class WidgetThemeTest {
     @Test
     @Config(qualifiers = "notnight")
     fun isPaperByDay() = assertEquals(listOf("f6f0e2", "eee3cf", "a84423", "a84423"), draw("day").colors())
+
+    @Test
+    @Config(qualifiers = "notnight")
+    fun takesTheColoursChosenInTheAppByDay() {
+        assertEquals(listOf("b93000", "1e2254"), listOf("shock", "vibrate").map { draw("cvd-$it", mode = it, colours = "cvd").hex(80, 126) })
+        assertEquals(listOf("7b622d", "0b0305"), listOf("shock", "vibrate").map { draw("achroma-$it", mode = it, colours = "achroma").hex(80, 126) })
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    fun takesTheColoursChosenInTheAppByNight() {
+        assertEquals(listOf("ee7220", "a9cff8"), listOf("shock", "vibrate").map { draw("cvd-night-$it", mode = it, colours = "cvd").hex(80, 126) })
+        assertEquals(listOf("b07a5c", "fef8ea"), listOf("shock", "vibrate").map { draw("achroma-night-$it", mode = it, colours = "achroma").hex(80, 126) })
+    }
+
+    /** What is not the colour of the button, wherever it is on it. */
+    private fun Bitmap.symbol(): Set<Pair<Int, Int>> {
+        val back = getPixel(70, height - 34)
+        return (70 until 95).flatMap { x -> (height - 50 until height - 18).map { x to it } }.filter { (x, y) -> getPixel(x, y) != back }.toSet()
+    }
+
+    /** The smallest one has no room for the names of the modes, so the button shows the symbol of its own. */
+    @Test
+    fun tellsTheModesApartWithoutColour() {
+        val (vibrate, sound, shock) = listOf("vibrate", "sound", "shock").map { draw("small-$it", 190, 100, it).symbol() }
+        for ((one, other) in listOf(vibrate to sound, vibrate to shock, sound to shock)) {
+            assertTrue("${((one - other) + (other - one)).size} pixels", ((one - other) + (other - one)).size > 60)
+        }
+    }
 
     @Test
     fun fitsSmallSizes() {

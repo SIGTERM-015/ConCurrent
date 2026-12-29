@@ -1,5 +1,5 @@
 // Who is using the app, and the bearer token the API client sends.
-import { invitationCode } from '@concurrent/core';
+import { GUEST_PREFIX, invitationCode } from '@concurrent/core';
 
 export interface Auth {
   readonly kind: 'clerk' | 'guest' | 'demo' | 'offline';
@@ -40,7 +40,7 @@ export const demoAuth: Auth = {
 export const offlineAuth: Auth = { ...demoAuth, kind: 'offline' };
 
 /** Everyone with a public link has the same code, so each browser adds an id of its own. */
-export const guestAuth = (code: string, token = `cg_${code}_${crypto.randomUUID()}`): Auth => ({
+export const guestAuth = (code: string, token = `${GUEST_PREFIX}${code}_${crypto.randomUUID()}`): Auth => ({
   kind: 'guest',
   signedIn: () => true,
   token: async () => token,

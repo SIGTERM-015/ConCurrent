@@ -2,7 +2,7 @@
 import { allowedModes, type Device } from '../api/client';
 import { t } from '../ui/language';
 
-export const GAMES = ['ruleta', 'adivina'] as const;
+export const GAMES = ['roulette', 'guess'] as const;
 export type Game = (typeof GAMES)[number];
 
 /** Whether there is any game for this person on this device. */

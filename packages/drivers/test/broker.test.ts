@@ -9,7 +9,7 @@ const shared = { ClientId: 8, Id: 55, ShareCode: 'AB12', Name: 'Banda', IsV3: tr
 const vibrate = (intensity: number): DriverCommand => ({ mode: 'vibrate', intensity, durationMs: 1000 });
 
 /** PiShock over HTTP plus its broker. `answer` decides what the broker says to each command, or nothing. */
-function world(answer: (body: { m: string }) => object | null = () => ({ IsError: false, Message: 'Publish successful.' })) {
+function world(answer: (body: { m: string }) => object | null = () => ({ IsError: false, Message: 'Publish successful.' }), status: (body: { Intensity: number }) => number = () => 204) {
   const published: { Target: string; Body: Record<string, unknown> }[] = [];
   const sockets: EventTarget[] = [];
   const urls: string[] = [];
@@ -33,7 +33,7 @@ function world(answer: (body: { m: string }) => object | null = () => ({ IsError
     if (req.url.endsWith('/Account')) return jsonResponse({ UserId: 5 });
     if (req.url.endsWith('/Shockers')) return jsonResponse([owned]);
     if (req.url.endsWith('/GetShared')) return jsonResponse([shared]);
-    return new Response(null, { status: 204 });
+    return new Response(null, { status: status(req.body as { Intensity: number }) });
   });
   const posts = () => server.requests.filter((r) => r.method === 'POST').map((r) => r.body as Record<string, unknown>);
   /** A driver whose first command went over HTTP and that has found the broker since. */
@@ -85,6 +85,12 @@ it.each([
   expect(await driver.send(vibrate(20))).toEqual({ ok: true });
   expect(w.posts()).toMatchObject([{ Operation: 1, Intensity: 20, Duration: 1000 }]);
   expect(driver.timing.changeMs).toBeGreaterThan(timingFor('pishock').changeMs);
+});
+
+it('says that a command may have been felt when the broker got it and HTTP refused it', async () => {
+  const w = world(() => null, (body) => (body.Intensity === 20 ? 412 : 204));
+  const driver = await w.ready();
+  expect(await driver.send(vibrate(20))).toEqual({ ok: false, error: 'PiShock intensity is above the limit set in PiShock (HTTP 412)', unsure: true, refused: true });
 });
 
 it('sends nothing over HTTP for a command that a stop overtook', async () => {

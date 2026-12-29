@@ -9,6 +9,10 @@ export async function body<T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise
   if (!result.success) throw new HTTPException(400, { message: 'invalid_body' });
   return result.data;
 }
+/** Refuses with a 404 when a change found nothing to change. */
+export function changed(result: D1Result) {
+  if (!result.meta.changes) throw new HTTPException(404, { message: 'not_found' });
+}
 const STATUS: Record<string, 400 | 404 | 409 | 502 | 503> = {
   duration_too_short: 400,
   device_not_found: 404,
