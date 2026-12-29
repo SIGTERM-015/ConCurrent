@@ -302,38 +302,67 @@ it('a pulse that waits when its socket is closed from here has a stop behind it 
   expect(hub.orders.slice(0, 2)).toMatchObject([{ mode: 'vibrate' }, { ...RADIO, mode: 'stop' }]);
 });
 
-it('a network that stalls once does not cut off a hub whose shockers keep it busy', async () => {
+it('while an answer is late the hub gets no other pulse, only stops', async () => {
+  const { w } = b;
+  let reads = true;
+  const { f, made, hub } = await onHub(w, () => reads);
+  const g = await b.another(f, 'Second', 'openshock');
+  await linkTo(w, g, made, { shocker: 9, model: 'petrainer' });
+  await until(() => hub.pings() > 0);
+  const before = hub.pings();
+  reads = false;
+  const first = send(f, {}, 502);
+  await until(() => hub.stops().length);
+  const second = send(g, {}, 502);
+  await until(() => hub.stops().some(({ shocker }) => shocker === 9));
+  reads = true;
+  for (let owed = hub.pings() - before; owed > 0; owed--) hub.ws.send(PONG);
+  expect(await Promise.all([first, second])).toEqual(Array(2).fill({ error: 'send_failed', detail: 'The hub did not answer' }));
+  expect(hub.pulses().map(({ shocker }) => shocker)).toEqual([2244]);
+  // It caught up.
+  expect(await send(g)).toMatchObject({ way: 'wifi', acknowledgedLevel: 20 });
+  expect(hub.closed()).toBeUndefined();
+}, 20_000);
+
+it('a network that stalls now and then does not cut off a hub whose shockers keep it busy', async () => {
   const { w } = b;
   const { f, made, hub } = await onHub(w, () => false);
   const devices = [f, await b.another(f, 'Second', 'openshock'), await b.another(f, 'Third', 'openshock')];
   for (const [i, device] of devices.slice(1).entries()) await linkTo(w, device, made, { shocker: 100 + i, model: 'caixianlin' });
-  // It answers each ping when the next one comes, so with several shockers one is always on its way, and never for long.
-  let stalled = false;
-  let owed = 0;
+  // It answers every ping, so late that with three shockers there is always an answer on its way.
   let read = hub.heard.length;
-  const answer = () => {
-    while (!stalled && owed > 1 && hub.closed() === undefined) owed--, hub.ws.send(PONG);
+  let free = 0;
+  let stalled = 0;
+  const answer = async () => {
+    free = Math.max(free, Date.now() + 700, stalled);
+    await sleep(free - Date.now());
+    if (hub.closed() === undefined) hub.ws.send(PONG);
   };
-  hub.ws.addEventListener('message', () => {
-    if (hub.heard[read++] === 'ping') owed++;
-    answer();
-  });
+  for (let owed = hub.pings(); owed > 0; owed--) void answer();
+  hub.ws.addEventListener('message', () => hub.heard[read++] === 'ping' && void answer());
   const people = await Promise.all(devices.map((device) => w.live(device)));
-  for (const s of people) s.hold(20);
-  await sleep(1500);
-  stalled = true;
-  await until(() => people.every((s) => s.errors().length));
-  stalled = false;
-  answer();
-  for (const s of people) s.lift();
-  await sleep(200);
-  for (const s of people) s.hold(20);
-  const before = hub.pulses().length;
+  let on = true;
+  const holds = people.map(async (s, i) => {
+    await sleep(i * 230);
+    for (let errors = 0; on; await sleep(200)) {
+      if (s.errors().length > errors) s.lift();
+      errors = s.errors().length;
+      s.send({ type: 'hold', level: 20, mode: 'vibrate' });
+    }
+  });
+  await sleep(2500);
+  stalled = Date.now() + 2200;
   await sleep(11_500);
+  const before = hub.pulses().length;
+  expect(before).toBeGreaterThan(20);
+  stalled = Date.now() + 2200;
+  await sleep(6000);
   expect(hub.closed()).toBeUndefined();
-  expect(hub.pulses().length - before).toBeGreaterThan(30);
+  expect(hub.pulses().length).toBeGreaterThan(before + 5);
+  on = false;
+  await Promise.all(holds);
   for (const s of people) s.close();
-}, 30_000);
+}, 35_000);
 
 it('a hub that owes an answer for good is cut off, and works again when it is back', async () => {
   const { w } = b;
@@ -392,6 +421,26 @@ it('USB takes over at once from a hub that gets another token in a hold', async 
   expect(Date.now() - at).toBeLessThan(500);
   s.lift();
   s.close();
+});
+
+it('a hub that gets another token in a hold stops first, and one that could not be told so finds out by itself', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w);
+  const s = await w.live(f);
+  s.hold(20);
+  await until(() => hub.pulses().length === 2);
+  const again = await make(w, f, made.id);
+  await until(() => hub.closed() === 1008);
+  expect(hub.orders.at(-1).mode).toBe('stop');
+  expect(await state(f)).toMatchObject({ mode: null, stopUnconfirmed: false });
+  s.close();
+
+  const next = await start(w, again.secret);
+  await w.faults({ set: { endFail: 1 } });
+  await w.json(`${f.space}/connections/${made.id}`, w.owner, 'DELETE', undefined, 204);
+  expect(next.closed()).toBeUndefined();
+  await until(() => next.closed() === 1008);
+  expect((await w.faults({ hub: made.id })).hub).toEqual({ keys: [], alarm: null });
 });
 
 it('a look at the hub that fails once is asked again', async () => {

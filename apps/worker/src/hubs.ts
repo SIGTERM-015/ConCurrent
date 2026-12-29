@@ -5,7 +5,7 @@ import type { SendResult } from '@concurrent/drivers';
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
-import { spaceFor, type AppEnv, type Env } from './access';
+import { sessionOf, spaceFor, type AppEnv, type Env } from './access';
 import { hashSecret, newSecret } from './bytes';
 import { body } from './http';
 import type { HubOrder } from './hub-wire';
@@ -19,8 +19,15 @@ export const tokenOf = (db: D1Database, hub: string) => db.prepare('SELECT token
 /** Those in the spaces of `where`, which has one `?`. */
 export const hubsIn = async (db: D1Database, where: string, value: string) =>
   (await db.prepare(`SELECT id FROM connections WHERE tokenHash IS NOT NULL AND spaceId IN (${where})`).bind(value).all<{ id: string }>()).results.map(({ id }) => id);
-/** Once their tokens open nothing, so that they do not come back. */
-export const endHubs = (env: Env, hubs: string[]) => Promise.all(hubs.map((id) => hubOf(env, id).end()));
+/** Once their tokens open nothing, so that they do not come back. One that cannot be told finds out with its next ping. */
+export const endHubs = (env: Env, hubs: string[]) =>
+  Promise.all(
+    hubs.map((id) =>
+      hubOf(env, id)
+        .end()
+        .catch((error) => console.error('hub', error)),
+    ),
+  );
 
 /** The way to one shocker of a hub. */
 export function hubDriver(env: Env, hub: string, radio: Radio): DeviceDriver & { send(command: Parameters<DeviceDriver['send']>[0]): Promise<SendResult> } {
@@ -46,6 +53,9 @@ hubs.put(onePath, async (c) => {
   const id = z.uuid().safeParse(c.req.param('hubId')).data;
   if (!id) throw new HTTPException(400, { message: 'invalid_id' });
   const { name } = await body(c, HubInputSchema);
+  // The hub that is there goes away with its token. What it plays ends first, and one that does not answer gets its new token all the same.
+  const linked = await c.env.DB.prepare('SELECT deviceId FROM device_connections WHERE connectionId=? AND spaceId=?').bind(id, space.id).all<{ deviceId: string }>();
+  await Promise.all(linked.results.map(({ deviceId }) => sessionOf(c.env, deviceId).release(deviceId, 'account').catch(() => false)));
   const secret = newSecret(HUB_PREFIX);
   const saved = await c.env.DB.prepare(
     `INSERT INTO connections(id,spaceId,kind,label,createdAt,ciphertext,tokenHash) VALUES (?1,?2,'openshock',?3,?4,'',?5)
