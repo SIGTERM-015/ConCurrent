@@ -31,7 +31,7 @@ function world(...names) {
   return { space, ids: w.devices.map((d) => d.id) };
 }
 const program = (id, name, grants, more) => ({ id, name, returnsTo: 'lights.example', modes: ['vibrate', 'sound'], userId: 'ada', grants, ...more });
-const button = (id, deviceId, userId, name) => ({ id, deviceId, userId, name, shot: null, notice: false, cable: false, createdAt: '2026-01-01T00:00:00.000Z' });
+const button = (id, deviceId, userId, name) => ({ id, deviceId, userId, name, shot: null, widget: false, notice: false, cable: false, createdAt: '2026-01-01T00:00:00.000Z' });
 /** One of each. */
 function everything() {
   const { space, ids } = world('Collar', 'Pulsera', 'Tobillera');
@@ -42,7 +42,9 @@ function everything() {
   w.invitations.set('DDDD-EEEE-FFFF', { kind: 'key', name: 'Bot', grant: { ...GRANT, paused: true }, devices: [a] });
   w.integrations.push(program('i1', 'Luces del salón', { [a]: GRANT, [b]: { ...GRANT, sound: true, maxIntensity: 15 }, [c]: { ...GRANT, paused: true } }));
   w.integrations.push(program('i2', 'Asistente', { [a]: GRANT }, { mcp: true, userId: 'vera', returnsTo: null }));
-  w.keys.push(button('k1', a, 'ada', 'iPhone · Electro 20 % · 1 s'), button('k2', b, 'vera', 'Widget · hasta 12 %'));
+  w.keys.push(button('k1', a, 'ada', 'iPhone · Electro 20 % · 1 s'), button('k2', b, 'vera', 'iPhone · Parar'));
+  // What a phone has for itself is not here.
+  w.keys.push({ ...button('k3', b, 'vera', 'Widget · hasta 12 %'), widget: true }, { ...button('k4', a, 'ada', 'Notificación de Android'), notice: true });
   return { space, ids };
 }
 
@@ -59,7 +61,7 @@ for (const [size, options] of SIZES)
     await fold.focus();
     await page.keyboard.press('Enter');
     await page.getByRole('button', { name: 'Integraciones', exact: true, expanded: true }).waitFor();
-    expect(await page.getByRole('heading', { level: 3 }).allInnerTexts()).toEqual(['Claves de API', 'OAuth', 'MCP', 'Webhooks', 'Botones y widgets']);
+    expect(await page.getByRole('heading', { level: 3 }).allInnerTexts()).toEqual(['Claves de API', 'OAuth', 'MCP', 'Webhooks', 'Botones']);
     // One row for a program, whatever the devices that it reaches.
     expect(await page.getByText('Luces del salón').count()).toBe(1);
     await link(page, 'Luces del salón Collar y Pulsera · En pausa: Tobillera').waitFor();
@@ -205,12 +207,12 @@ it('somebody who only uses a device of another person has what is theirs there, 
   const page = await open(PHONE, { user: 'vera', path: '/#/access' });
   await heading(page, 'Compartido contigo', 2);
   await unfold(page, 'Integraciones 2');
-  expect(await page.getByRole('heading', { level: 3 }).allInnerTexts()).toEqual(['MCP', 'Botones y widgets']);
-  expect(await page.getByText(/Crear clave|OpenAPI|Luces|iPhone/).count()).toBe(0);
+  expect(await page.getByRole('heading', { level: 3 }).allInnerTexts()).toEqual(['MCP', 'Botones']);
+  expect(await page.getByText(/Crear clave|OpenAPI|Luces|Electro|Widget/).count()).toBe(0);
   await page.getByText(/^Pulsera de /).waitFor();
   await look(page, 'guest-390');
-  await page.getByRole('button', { name: 'Quitar Widget · hasta 12 %' }).tap();
-  await until(() => w.keys.map(({ id }) => id).join() === 'k1');
+  await page.getByRole('button', { name: 'Quitar iPhone · Parar' }).tap();
+  await until(() => w.keys.map(({ id }) => id).join() === 'k1,k3,k4');
   await link(page, /^Asistente/).tap();
   await heading(page, 'Asistente');
   // What it may do is for the owner of the device to change.

@@ -266,6 +266,8 @@ export const DeviceKeyInputSchema = z
     id: z.uuid().optional(),
     name: text.max(128),
     shot: DeviceKeyShotSchema.nullable().optional(),
+    /** It is for a widget of the Android app, which reads the device with it all day. One that stops doing it is taken back. */
+    widget: z.boolean().optional(),
     /** For the owner's notification: the key reads the device, pauses it and takes it off, and its phone is told of changes. */
     notice: z.strictObject({ push: PushEndpointSchema }).optional(),
     /**
@@ -274,7 +276,7 @@ export const DeviceKeyInputSchema = z
      */
     cable: z.union([RadioSchema, z.strictObject({ shocker: z.int().nonnegative() })]).optional(),
   })
-  .refine((key) => [key.shot, key.notice, key.cable].filter(Boolean).length <= 1, 'A key is for one thing');
+  .refine((key) => [key.shot || key.widget, key.notice, key.cable].filter(Boolean).length <= 1, 'A key is for one thing');
 /** PUT /api/v1/push. What a browser gives for a subscription, and the language of its messages. */
 export const PushSubscriptionSchema = z.strictObject({
   endpoint: PushEndpointSchema,
@@ -295,6 +297,8 @@ export const DeviceKeyViewSchema = z.object({
   userId: z.string().min(1),
   name: z.string(),
   shot: DeviceKeyShotSchema.nullable(),
+  /** Whether it is for a widget of the Android app. */
+  widget: z.boolean(),
   /** Whether it is for the notification of a phone. */
   notice: z.boolean(),
   /** Whether it is for a phone or a computer that can have the hub on its cable. */

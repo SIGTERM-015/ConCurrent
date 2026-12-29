@@ -78,7 +78,7 @@ export function Widget({ api, request }: { api: ApiClient; request: WidgetReques
   const create = (shot: DeviceKeyShot | null) =>
     run(async () => {
       const what = request ? `${t('hasta', 'up to')} ${percent(device!.cap)}` : shot ? `${modeLabel[shot.mode]} ${percent(shot.intensity)} · ${secondsText(shot.durationMs)}` : t('Parar', 'Stop');
-      const key = await api.createKey(device!.id, { name: `${request ? 'Widget' : 'iPhone'} · ${what}`, shot: request && shot ? widgetShot(shot) : shot });
+      const key = await api.createKey(device!.id, { name: `${request ? 'Widget' : 'iPhone'} · ${what}`, shot: request && shot ? widgetShot(shot) : shot, ...(request && { widget: true }) });
       if (request) {
         const href = returnIntent(request, location.origin, device!, key, level);
         setBack(href);

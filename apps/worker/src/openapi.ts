@@ -57,7 +57,7 @@ function document() {
   for (const [name, description, bearerFormat] of [
     ['ClerkBearer', 'Clerk session JWT', 'JWT'],
     ['GuestToken', 'An API key (cc_sk_...), or cg_ and the code of a public link. Make a key in the app, in Access, Integrations', 'opaque'],
-    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, revoking itself, and optionally sending one fixed shot on one device. One made for a notification also reads the device, pauses it and takes it off. One made for a cable also puts it on, and takes the orders for the hub', 'opaque'],
+    ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, revoking itself, and optionally sending one fixed shot on one device. One made for a widget or a notification ends when it is not used for 30 days. One made for a notification also reads the device, pauses it and takes it off. One made for a cable also puts it on, and takes the orders for the hub', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {
       type: 'http',

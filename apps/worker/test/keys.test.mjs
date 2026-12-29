@@ -67,7 +67,7 @@ it('creates, lists, and revokes per-device keys with proper visibility and hash-
   // Member lists only their own keys; owner lists everybody's. Never includes secret.
   const memberList = await json(f.device + '/keys', member);
   expect(memberList).toEqual([
-    { id: memberKey.id, deviceId: f.id, userId: 'member', name: 'Member phone', shot, notice: false, cable: false, createdAt: memberKey.createdAt },
+    { id: memberKey.id, deviceId: f.id, userId: 'member', name: 'Member phone', shot, widget: false, notice: false, cable: false, createdAt: memberKey.createdAt },
   ]);
   expect(memberList[0].secret).toBeUndefined();
 

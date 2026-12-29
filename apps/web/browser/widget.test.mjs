@@ -19,7 +19,7 @@ for (const [size, options] of [['phone', PHONE], ['short', short]]) {
     await send.click();
     await back(page).waitFor();
     await shot(page, `widget-ready-${size}`);
-    expect(keys()).toEqual([{ name: 'Widget · hasta 100 %', shot: { mode: 'shock', intensity: 100, durationMs: 2500, otherModes: ['vibrate', 'sound'] } }]);
+    expect(keys()).toEqual([{ name: 'Widget · hasta 100 %', shot: { mode: 'shock', intensity: 100, durationMs: 2500, otherModes: ['vibrate', 'sound'] }, widget: true }]);
     expect(await back(page).getAttribute('href')).toMatch(/^intent:\/\/widget#Intent;.*S\.mode=shock;S\.modes=shock%2Cvibrate%2Csound;i\.intensity=45;i\.max=100;i\.durationMs=2500;end$/);
     expect(w.hits('POST', /commands$/)).toEqual([]);
   });
@@ -50,11 +50,11 @@ it('makes the address of a button for an iPhone, and takes it back', async () =>
   expect(w.hits('POST', /commands$/)).toEqual([]);
   // The owner of the device sees them in Access, whatever phone they are on, and those of other people too.
   w.lend(w.spaces[0], 'vera');
-  w.keys.push({ ...w.keys[0], id: 'hers', userId: 'vera', name: 'Widget · hasta 12 %' });
+  w.keys.push({ ...w.keys[0], id: 'hers', userId: 'vera', name: 'iPhone · Parar' });
   const android = await open(PHONE);
   await android.getByRole('button', { name: 'Acceso' }).click();
   await android.getByRole('link', { name: /^Vera/ }).waitFor();
-  expect(await android.getByRole('heading', { name: /Botones y widgets|API/ }).count()).toBe(0);
+  expect(await android.getByRole('heading', { name: /Botones|API/ }).count()).toBe(0);
   await android.getByRole('button', { name: 'Integraciones 2' }).waitFor();
   await shot(android, 'access-phone');
   await android.getByRole('button', { name: 'Integraciones 2' }).click();
@@ -62,7 +62,7 @@ it('makes the address of a button for an iPhone, and takes it back', async () =>
   await shot(android, 'buttons-phone');
   await android.getByRole('button', { name: 'Quitar iPhone · Electro 20 % · 1 s' }).click();
   await android.getByText('iPhone · Electro 20 % · 1 s').waitFor({ state: 'detached' });
-  await android.getByRole('button', { name: 'Quitar Widget · hasta 12 %' }).click();
-  await android.getByRole('heading', { name: 'Botones y widgets' }).waitFor({ state: 'detached' });
+  await android.getByRole('button', { name: 'Quitar iPhone · Parar' }).click();
+  await android.getByRole('heading', { name: 'Botones' }).waitFor({ state: 'detached' });
   expect(w.keys).toEqual([]);
 });

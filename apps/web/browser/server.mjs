@@ -137,7 +137,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     lend: (space, userId, grants = {}, more) => w.members.push({ spaceId: space.id, userId, name: userId[0].toUpperCase() + userId.slice(1), grants, ...more }),
     /** The key of the phone of Ada that can have the hub of a device on its cable, or what `more` makes of it. */
     keyOf(deviceId, more) {
-      const key = { id: 'k1', deviceId, userId: 'ada', name: 'Pixel 9', shot: null, notice: false, cable: true, createdAt: '2026-01-01T00:00:00.000Z', ...more };
+      const key = { id: 'k1', deviceId, userId: 'ada', name: 'Pixel 9', shot: null, widget: false, notice: false, cable: true, createdAt: '2026-01-01T00:00:00.000Z', ...more };
       w.keys.push(key);
       return key;
     },
@@ -531,7 +531,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(StateFrameSchema, frameOf(id, actor));
       }
       case 'POST devices/:id/keys': {
-        const { id: chosen = randomUUID(), name, shot = null, notice, cable } = read(DeviceKeyInputSchema);
+        const { id: chosen = randomUUID(), name, shot = null, widget = false, notice, cable } = read(DeviceKeyInputSchema);
         if (shot && !access.owner) {
           const { grant } = access;
           if (![shot.mode, ...(shot.otherModes ?? [])].every((mode) => grant[mode])) return fail(403, 'mode_denied');
@@ -546,8 +546,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         if (cable && typeof linked === 'number' && linked !== cable.shocker) return fail(409, 'other_shocker');
         if (cable) for (const key of w.keys.filter((k) => k.deviceId === id && k.cable && k.shocker !== undefined && k.shocker !== cable.shocker)) w.revoke(key);
         const secret = 'ck_' + randomUUID().replaceAll('-', '').padEnd(43, 'x');
-        const key = { id: chosen, deviceId: id, userId: actor.id, name, shot, notice: !!notice, cable: !!cable, createdAt: new Date().toISOString() };
-        w.keys.push({ ...key, secret, shocker: cable?.shocker, model: cable?.model });
+        const key = { id: chosen, deviceId: id, userId: actor.id, name, shot, widget, notice: !!notice, cable: !!cable, createdAt: new Date().toISOString() };
+        if (notice) w.keys = w.keys.filter((k) => k.deviceId !== id || k.push !== notice.push);
+        w.keys.push({ ...key, secret, push: notice?.push, shocker: cable?.shocker, model: cable?.model });
         if (cable) call(id, cable);
         if (cable) changedOn(id);
         return ok(DeviceKeyCreatedSchema, { ...key, secret }, 201);
@@ -600,7 +601,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       case 'GET push-key':
         return ok(PushKeyViewSchema, { publicKey: 'BPush---' });
       case 'GET devices/:id/keys':
-        return ok(z.array(DeviceKeyViewSchema), w.keys.filter((k) => k.deviceId === id && (access.owner || k.userId === actor.id)).map(({ secret: _, shocker: __, model: ___, ...k }) => k));
+        return ok(z.array(DeviceKeyViewSchema), w.keys.filter((k) => k.deviceId === id && (access.owner || k.userId === actor.id)).map(({ secret: _, shocker: __, model: ___, push: ____, ...k }) => k));
       case 'GET devices/:id/radio':
         return ok(RadioViewSchema, { radio: accountOf(id) ? access.device.radio || null : radioOf(id) });
       case 'PUT devices/:id/radio': {

@@ -70,7 +70,7 @@ Devices that other people shared with you appear in the **Shared with you** sect
 - **OAuth.** Programs that you or the people you invited authorised. Tap one to see what it may do on each device, change it, switch it off or use **Remove access**.
 - **MCP.** The same, for the AI assistants that connected by themselves. See [MCP server](../developers/mcp.md).
 - **Webhooks.** What another service may do on one device. See [Webhooks](../developers/webhooks.md).
-- **Buttons and widgets.** The ones on phones, with **Remove**. They are made [on each phone](android.md).
+- **Buttons.** The ones [for an iPhone](android.md#iphone-button), with **Remove**. Android widgets and the notification of a phone are not here: each is taken off on its phone.
 
 If you only use the devices of others, you find there the programs you authorised and your buttons, to take them back.
 

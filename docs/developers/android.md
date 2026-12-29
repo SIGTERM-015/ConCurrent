@@ -16,7 +16,8 @@ Add the widget from the Android launcher's widget picker (**ConCurrent**). You c
 2. Pick the device, the mode, the level it starts at and the time. The page creates a revocable per-device key (`POST /api/v1/devices/:id/keys`) and returns via `intent://widget#Intent;scheme=concurrent;package=app.concurrent.android;...;end`.
 3. The app checks that `S.server` matches the built-in host and `S.state` matches the pending configuration nonce for `S.widget`, encrypts the key with an AES-256-GCM key in Android Keystore (excluded from cloud and device backups), and updates the widget.
 4. Long-press a widget to reconfigure it at any time.
-5. When a widget is removed or set up again, the app takes its old key back (`DELETE /api/v1/devices/:id/keys/self`), as soon as there is a network.
+5. When a widget is removed or set up again, the app takes its old key back (`DELETE /api/v1/devices/:id/keys/self`), as soon as there is a network. The key of a phone that cannot do it, because the app or its data are gone, ends after 30 days without use. So does the one of a phone that was off for that long: set its widgets up again.
+6. The keys of widgets and of the notification are not in **Integrations**. They are of the phone, and each is turned off where it was turned on. Another client can list and revoke them with the [API](api.md).
 
 ### What the widget does
 
