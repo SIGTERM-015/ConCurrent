@@ -21,6 +21,8 @@ const type = async (page, ssid = SSID, secret = PASSWORD) => {
 };
 const computer = (options = DESKTOP, { hub, ...rest } = {}) => open(options, { path: '/#/devices/add/openshock', init: usbHub({ firmware: 'openshock', ...hub }), ...rest });
 const hubs = () => w.connections.filter((c) => c.hub);
+/** The page tidies up what it began once the steps are over. */
+const nothingLeft = (page) => expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('concurrent-unfinished')))).toEqual([]);
 const settings = (page) => page.evaluate(() => window.__settings);
 const vibrates = () => w.hits('POST', /commands$/).map((r) => r.body);
 const pair = async (page) => {
@@ -195,7 +197,7 @@ it('a hub that did not take its settings is told so, and goes away with whoever 
   await through(page, 'OpenShock');
   await until(() => hubs().length === 0);
   await until(() => page.evaluate(() => !window.__isOpen()));
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('concurrent-unfinished')))).toEqual([]);
+  await nothingLeft(page);
 });
 
 it('a hub that was made in a page that is gone before its settings is taken back on the next visit', async () => {
@@ -461,7 +463,7 @@ it('on a phone the app gives the hub its networks, and the steps go on where the
   await button(page, 'Conectar').click();
   await heading(page, 'Collar');
   expect(hubs()).toMatchObject([{ id: hub.id, deviceIds: [device.id] }]);
-  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('concurrent-unfinished')))).toEqual([]);
+  await nothingLeft(page);
 });
 
 it('on a phone a hub that the app was not asked to set up is taken back, and one that it did set up is waited for', async () => {
