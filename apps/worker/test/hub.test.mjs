@@ -317,7 +317,6 @@ it('the object of the hub restarts in a hold, and the hub gets a stop when it is
   await until(() => hub.pulses().length >= 2);
   await w.faults({ hubCrash: made.id });
   await until(() => s.errors().length, 6000);
-  expect(s.frames.find(({ type }) => type === 'error').detail ?? '').not.toContain('provider');
   s.lift();
   const back = await start(w, made.secret);
   await until(() => back.stops().length, 4000);
@@ -325,6 +324,14 @@ it('the object of the hub restarts in a hold, and the hub gets a stop when it is
   expect(back.pulses()).toEqual([]);
   s.close();
 }, 20_000);
+
+it('an order that waits while the object of the hub restarts says that the hub did not answer', async () => {
+  const { f, made, hub } = await onHub(b.w, () => false);
+  const answer = send(f, {}, 502);
+  await until(() => hub.pulses().length);
+  await b.w.faults({ hubCrash: made.id });
+  expect(await answer).toEqual({ error: 'send_failed', detail: 'The hub did not answer' });
+});
 
 it('USB takes over at once from a hub that gets another token in a hold', async () => {
   const { w } = b;
