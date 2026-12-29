@@ -4,7 +4,7 @@ import { origin } from './worker.mjs';
 
 // A hub with OpenShock that has this server as its own. It asks what its firmware asks, reads each message like it and answers
 // every ping at once, in order.
-const PONG = Buffer.from('0c00000008000c000700080008000000000000010c000000080010000800040008000000c3ffffff40e2010000000000', 'hex');
+export const PONG = Buffer.from('0c00000008000c000700080008000000000000010c000000080010000800040008000000c3ffffff40e2010000000000', 'hex');
 const MODELS = ['caixianlin', 'petrainer', 'petrainer998dr', 'wellturnt330'];
 const MODES = ['stop', 'shock', 'vibrate', 'sound'];
 
@@ -43,10 +43,13 @@ export async function start(w, secret, answers = () => true) {
   expect(response.status).toBe(101);
   const ws = response.webSocket;
   const orders = [];
+  /** What it got, one after the other. */
+  const heard = [];
   let pings = 0;
   let closed;
   ws.addEventListener('message', ({ data }) => {
     const said = read(Buffer.from(data));
+    heard.push(said.mode ?? said.type);
     if (said.type === 'order') orders.push({ ...said, came: Date.now() });
     else pings++;
     if (said.type === 'ping' && answers(orders.at(-1)) && !closed) ws.send(PONG);
@@ -59,6 +62,7 @@ export async function start(w, secret, answers = () => true) {
     self,
     ws,
     orders,
+    heard,
     pings: () => pings,
     pulses: () => orders.filter(({ mode }) => mode !== 'stop'),
     stops: () => orders.filter(({ mode }) => mode === 'stop'),

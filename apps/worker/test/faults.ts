@@ -1,7 +1,8 @@
-import worker, { DeviceSession as Base } from '../src/index';
-export { HubSession } from '../src/index';
-// The real Worker, plus a way to slow down or fail the database and storage of a device session, or restart it.
-const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, arrivals: [] as any[] });
+import worker, { DeviceSession as Base, HubSession as HubBase } from '../src/index';
+// The real Worker, plus a way to slow down or fail the database and storage of a device session, or restart it. Also of the
+// object of a hub: `hubDelay` slows down how it opens a socket, `lookFail` fails when it is asked whether its hub is there, and
+// `tellFail` when it tells the devices.
+const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, hubDelay: 0, lookFail: 0, tellFail: 0, arrivals: [] as any[] });
 const gate = async (sql: string) => {
   if (p.dbDelay) await new Promise((r) => setTimeout(r, p.dbDelay));
   if (p.dbFail > 0 && !sql.includes('audit_log')) {
@@ -47,15 +48,49 @@ export class DeviceSession extends Base {
     (this as any).ctx.abort('injected restart');
   }
 }
+export class HubSession extends HubBase {
+  constructor(ctx: any, env: any) {
+    const prepare = (sql: string) => {
+      if (p.tellFail > 0 && sql.includes('FROM device_connections')) {
+        p.tellFail--;
+        throw new Error('D1_ERROR: injected');
+      }
+      return env.DB.prepare(sql);
+    };
+    super(ctx, { ...env, DB: { prepare } });
+  }
+  async fetch(req: Request) {
+    if (p.hubDelay) await new Promise((r) => setTimeout(r, p.hubDelay));
+    return super.fetch(req);
+  }
+  async online() {
+    if (p.lookFail > 0) {
+      p.lookFail--;
+      throw new Error('injected');
+    }
+    return super.online();
+  }
+  /** What is kept of the hub, and in how long it is asked again whether it is there. */
+  async kept() {
+    const { storage } = (this as any).ctx;
+    const alarm = await storage.getAlarm();
+    return { keys: [...(await storage.list()).keys()], alarm: alarm && alarm - Date.now() };
+  }
+  crash() {
+    (this as any).ctx.abort('injected restart');
+  }
+}
 export default {
   scheduled: (worker as any).scheduled,
   async fetch(req: Request, env: any, ctx: any) {
     const url = new URL(req.url);
     if (url.pathname !== '/__faults') return (worker as any).fetch(req, env, ctx);
-    const { set, crash, instance } = (await req.json()) as any;
+    const { set, crash, instance, hub, hubCrash } = (await req.json()) as any;
     if (set) Object.assign(p, set);
     const of = (id: string) => env.SESSIONS.get(env.SESSIONS.idFromName(id));
     if (crash) await of(crash).crash().catch(() => {});
-    return Response.json({ arrivals: p.arrivals, instance: instance && (await of(instance).instance()) });
+    const hubOf = (id: string) => env.HUBS.get(env.HUBS.idFromName(id));
+    if (hubCrash) await hubOf(hubCrash).crash().catch(() => {});
+    return Response.json({ arrivals: p.arrivals, instance: instance && (await of(instance).instance()), hub: hub && (await hubOf(hub).kept()) });
   },
 };

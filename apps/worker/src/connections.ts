@@ -198,10 +198,13 @@ export async function driverOf(env: Env, deviceId: string, linked: Linked, known
     // OpenShock takes an order for a hub that is offline as if it had arrived. PiShock cannot say.
     look() {
       if (driver.kind === 'pishock' || (!lane.down && Date.now() - askedAt < THERE_MS)) return null;
-      return (asking ??= driver.status().then(({ online }) => {
-        asking = null;
-        lane.found(online);
-      }));
+      return (asking ??= driver
+        .status()
+        .then(({ online }) => lane.found(online))
+        // One that failed is not the answer for ever.
+        .finally(() => {
+          asking = null;
+        }));
     },
     found(online: boolean | null) {
       askedAt = Date.now();
