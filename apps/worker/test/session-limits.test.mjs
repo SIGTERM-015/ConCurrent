@@ -1,7 +1,6 @@
-import { createHmac, randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { grant, setup, sleep, until } from './faults.mjs';
-import { origin } from './worker.mjs';
+import { fire } from './worker.mjs';
 
 const b = setup();
 
@@ -55,16 +54,12 @@ it('accepts a webhook stop over the limit of the webhook', async () => {
     { when: [], command: { mode: 'vibrate', intensity: 5, durationMs: 100 } },
   ];
   const h = await w.json(f.device + '/webhooks', w.owner, 'POST', { name: 'h', rules, grant }, 201);
-  const fire = (e) => {
-    const body = JSON.stringify({ e }), t = Math.floor(Date.now() / 1000), n = randomUUID();
-    const v1 = createHmac('sha256', h.secret).update(`${t}.${n}.${body}`).digest('hex');
-    return w.mf.dispatchFetch(origin + h.url, { method: 'POST', body, headers: { 'X-Concurrent-Signature': `t=${t},n=${n},v1=${v1}` } });
-  };
+  const go = (e) => fire(w, h, { e });
   // The limit is counted per clock minute.
   if (new Date().getSeconds() > 50) await sleep(11_000);
-  for (let i = 0; i < 60; i += 10) await Promise.all(Array.from({ length: 10 }, () => fire('go')));
-  expect((await fire('go')).status).toBe(429);
-  const r = await fire('stop');
+  for (let i = 0; i < 60; i += 10) await Promise.all(Array.from({ length: 10 }, () => go('go')));
+  expect((await go('go')).status).toBe(429);
+  const r = await go('stop');
   expect(r.status).toBe(200);
 });
 

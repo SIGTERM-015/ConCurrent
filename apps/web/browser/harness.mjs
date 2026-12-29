@@ -1,5 +1,6 @@
 // The built app in Chromium, on a touch phone and on a desktop, against the stand-in Worker. Each test file runs
 // in its own process with its own server and browser. SHOTS=<folder> keeps a screenshot of every screen.
+import { OWNER_GRANT } from '@concurrent/core';
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest';
@@ -69,7 +70,59 @@ export const holds = () => w.messages.filter((m) => m.type === 'hold');
 export const last = () => w.messages.at(-1)?.type;
 /** A number at one side of the print, by its name. */
 export const knob = (page, name) => page.getByRole('slider', { name, exact: true });
-export const number = (page) => page.locator('.number').innerText();
+export const number = (page) => page.locator('.number').first().innerText();
+/** What each knob says, the highest first. */
+export const saysOf = (knobs) => knobs.locator('input').evaluateAll((all) => all.map((one) => one.getAttribute('aria-valuetext')));
+/** The line under the print. */
+export const line = (page, text) => page.locator('.line p', { hasText: text }).waitFor();
+/** The light beside the name while something is sent. */
+export const sending = (page) => page.locator('.link', { hasText: 'Enviando' }).waitFor();
+/** Why the print cannot be used, on the print itself. */
+export const stamp = (page, text) => page.locator('.stamp', { hasText: text }).waitFor();
+/** What somebody may do: only vibrate, up to 40 and for 10 s, but for `change`. */
+export const lent = (change) => ({ view: true, vibrate: true, sound: false, shock: false, maxIntensity: 40, maxDuration: 10, cooldown: 0, games: false, webhooks: false, ...change });
+/** The keyboard is on it. The focus moves just after what it goes to is there. */
+export const focused = (one) => expect.poll(() => one.evaluate((el) => el === document.activeElement), { timeout: 5000 }).toBe(true);
+/** How much of the page is out of the window, to the side and down. */
+export const spare = (page) => page.evaluate(() => [document.documentElement.scrollWidth - innerWidth, document.documentElement.scrollHeight - innerHeight]);
+/** Nothing is cut at the side. */
+export const fits = async (page, where) => expect((await spare(page))[0], where).toBeLessThanOrEqual(0);
+/** Opens a list by its button and takes one. `Cada 10 min` is the number inside the list of the vibration before a shock. */
+export async function choose(button, what) {
+  const page = button.page();
+  await button.click();
+  const list = page.locator('.unfolded');
+  const [, n, unit] = /^Cada (\d+) (min|h)$/.exec(what) ?? [];
+  if (n && (await list.locator('.num').count())) {
+    // With only one unit there is nothing to choose.
+    const units = list.getByRole('button', { name: unit === 'h' ? 'Horas' : 'Minutos' });
+    if (await units.count()) await units.click();
+    await list.locator('.num').fill(n);
+    await list.locator('.num').press('Enter');
+  } else await list.getByText(what, { exact: true }).click();
+  await list.waitFor({ state: 'detached' });
+}
+/** All that a list offers. */
+export async function optionsOf(button) {
+  await button.click();
+  const all = await button.page().locator('.unfolded .option').allInnerTexts();
+  await button.page().keyboard.press('Escape');
+  return all;
+}
+/** Unfolds the modes and takes one. */
+export async function pick(page, mode) {
+  await page.getByRole('button', { name: /^(Modo|Mode): / }).click();
+  await page.locator('.stack').getByRole('button', { name: mode, exact: true }).click();
+}
+/** The modes that there are: the one in use, and the ones that it unfolds. */
+export async function modesOf(page) {
+  const button = page.getByRole('button', { name: /^Modo: / });
+  if (!(await button.count())) return [(await page.locator('.mode.only').getAttribute('aria-label')).replace('Modo: ', '')];
+  await button.click();
+  const all = await page.locator('.stack .mode').allInnerTexts();
+  await button.click();
+  return all.map((one) => one.trim());
+}
 
 /** Real touches, several fingers at once. */
 export async function fingers(page) {
@@ -97,9 +150,9 @@ export async function holding(page) {
 }
 
 export const HUB_VIEW = {
-  id: 'd1', name: 'Collar', spaceId: 's1', kind: 'pishock', owner: true, ownerName: 'Ada', linked: true, cable: true, shocker: 420, worn: true, warn: null, told: false, takes: null,
+  id: 'd1', name: 'Collar', spaceId: 's1', kind: 'pishock', owner: true, ownerName: 'Ada', linked: true, ways: [{ way: 'usb', online: true }], shocker: 420, worn: true, warn: null, ownWarn: false, told: false, takes: null,
   paused: false, pausedUntil: null, online: true, lastUse: null,
-  grant: { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: null, cooldown: 0, games: true, webhooks: true },
+  grant: OWNER_GRANT,
 };
 /** The Android app around the offline panel: it puts the hub in the page, keeps what the page says and answers every order. */
 export const hubApp = (devices = [HUB_VIEW]) => `(() => {
@@ -108,7 +161,7 @@ export const hubApp = (devices = [HUB_VIEW]) => `(() => {
   let devices = ${JSON.stringify(devices)};
   const say = (message) => hub.onmessage?.({ data: JSON.stringify(message) });
   window.__takes = true;
-  window.__online = (online) => say({ devices: (devices = devices.map((d) => ({ ...d, online }))) });
+  window.__online = (online) => say({ devices: (devices = devices.map((d) => ({ ...d, online, ways: [{ way: 'usb', online }] }))) });
   const hub = (window.concurrentHub = {
     onmessage: null,
     postMessage(text) {
@@ -122,3 +175,79 @@ export const hubApp = (devices = [HUB_VIEW]) => `(() => {
   // A phone that could use a band.
   Object.defineProperty(navigator, 'bluetooth', { value: {}, configurable: true });
 })();`;
+
+/**
+ * A hub on the USB of this computer, behind the port that the browser gives. It answers as the real one does, and what it
+ * prints has secrets in it. Every line that it is told goes to the storage, where another tab can read it after this one
+ * is gone. `radio: false` is one that is still starting, and `granted` one that this browser may use without asking.
+ */
+export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = true, granted = false } = {}) => `(() => {
+  if (self !== top) return;
+  const LOG = 'test-hub';
+  if (${granted} && !localStorage.getItem(LOG + '-granted')) localStorage.setItem(LOG + '-granted', '1');
+  const listeners = { connect: [], disconnect: [] };
+  const lines = [];
+  let out = null, opened = false, plugged = localStorage.getItem(LOG + '-out') === null, radio = ${radio};
+  const print = (line) => out?.enqueue(new TextEncoder().encode(line + '\\r\\n'));
+  const info = () => 'TERMINALINFO: ' + JSON.stringify({ version: '1.0.5', type: 3, connected: radio, shockers: ${JSON.stringify(shockers)}.map((id) => ({ id, type: 1, paused: false })), networks: [{ ssid: 'home', password: 'hunter2' }], otk: 'pairing-key' });
+  const take = (line) => {
+    if (window.__mute) return;
+    if (line.startsWith('{"cmd":"info"}')) return print(${firmware === 'pishock'} ? info() : '$SYS$|Error|Command "{"cmd":"info"}" not found');
+    if (line === '$version') return print('  Version:  1.6.0\\r\\n  Board:    Pishock-2023');
+    localStorage.setItem(LOG, JSON.stringify([...JSON.parse(localStorage.getItem(LOG) ?? '[]'), { t: Date.now(), tab: window.__tab ?? 1, line }]));
+    if (window.__deaf) return;
+    print(line.startsWith('$rftransmit') ? '$SYS$|Success|Command sent' : 'Received JSON: ' + line);
+  };
+  const port = {
+    readable: null,
+    writable: null,
+    getInfo: () => ({ usbVendorId: 0x1a86, usbProductId: 0x7523 }),
+    async open({ baudRate }) {
+      if (!plugged || opened || baudRate !== 115200) throw new DOMException('Failed to open serial port.', 'NetworkError');
+      opened = true;
+      window.__signals = [];
+      port.readable = new ReadableStream({ start: (c) => void (out = c), cancel: () => void (port.readable = out = null) });
+      let rest = '';
+      port.writable = new WritableStream({
+        write(bytes) {
+          const all = (rest + new TextDecoder().decode(bytes)).split('\\n');
+          rest = all.pop();
+          for (const line of all) take(line);
+        },
+        close: () => void (port.writable = null),
+      });
+    },
+    async setSignals(signals) { window.__signals.push(signals); },
+    // As the real one: not while somebody reads or writes.
+    async close() {
+      if (port.readable?.locked || port.writable?.locked) throw new TypeError('Cannot cancel a locked stream');
+      opened = false;
+      out = port.readable = port.writable = null;
+    },
+  };
+  window.__print = print;
+  window.__radioOn = () => ((radio = true), print('Transmitter loop starting'));
+  window.__isOpen = () => opened;
+  window.__plug = (there) => {
+    plugged = there;
+    if (!there && out) {
+      const gone = out;
+      port.readable = out = null;
+      gone.error(new DOMException('The device has been lost.', 'NetworkError'));
+    }
+    for (const fn of listeners[there ? 'connect' : 'disconnect']) fn({ target: port });
+  };
+  const serial = {
+    getPorts: async () => (plugged && localStorage.getItem(LOG + '-granted') ? [port] : []),
+    async requestPort({ filters }) {
+      window.__filters = filters;
+      if (window.__picksNone) throw new DOMException('No port selected by the user.', 'NotFoundError');
+      localStorage.setItem(LOG + '-granted', '1');
+      return port;
+    },
+    addEventListener: (type, fn) => listeners[type].push(fn),
+  };
+  Object.defineProperty(navigator, 'serial', { value: serial, configurable: true });
+})();`;
+/** What the hub was told, by any tab of this browser. */
+export const told = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('test-hub') ?? '[]'));

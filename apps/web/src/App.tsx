@@ -1,63 +1,58 @@
-import type { InvitationPreview } from '@concurrent/core';
-import type { ComponentChildren } from 'preact';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { ApiError, type ApiClient, type Device, type DeviceChange } from './api/client';
-import { explain, unreachable } from './api/errors';
+import type { WornChange, DeviceChange } from '@concurrent/core';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { ApiError, type ApiClient, type Device } from './api/client';
+import { explain } from './api/errors';
+import { z } from 'zod';
 import type { Auth } from './auth';
 import type { Haptic } from './control/gesture';
 import { endNotice, noticeUndecided, offlineLink, permission, refuseNotice, renewNotice, startNotice } from './control/notice';
 import { canTake, forget, given, leaveOut, needsHomeScreen, renewTaking, take, takingOf, type Taking } from './control/told';
 import { findUpdate, postpone, postponed, type Update } from './control/update';
 import { ControlSession, type ControlState } from './control/session';
-import { Bloqueadas } from './screens/Bloqueadas';
-import { Bienvenida, CodeForm, CodeSheet } from './screens/Bienvenida';
-import { Aparatos } from './screens/Aparatos';
-import { Compartido } from './screens/Compartido';
+import { Blocked } from './screens/Blocked';
+import { cleanUp } from './api/made';
+import { band, canUseBand } from './control/heart';
+import { Welcome } from './screens/Welcome';
+import { Add, waysFor, waysHref } from './screens/Add';
+import { OneDevice, canPair } from './screens/OneDevice';
+import { Devices, OneBand } from './screens/Devices';
+import { Shared } from './screens/Shared';
 import { Control } from './screens/Control';
-import { later, Puesto } from './screens/Puesto';
-import { Cuenta } from './screens/Cuenta';
-import { Acceso, summary } from './screens/Acceso';
-import { LegalLinks } from './screens/Legal';
-import { Avanzado } from './screens/Avanzado';
-import { draftStore, Setup, type Draft } from './screens/Setup';
+import { later, Worn } from './screens/Worn';
+import { HISTORY, Uses } from './screens/History';
+import { Account } from './screens/Account';
+import { Access } from './screens/Access';
+import { Integrations } from './screens/Integrations';
+import { OneProgram } from './screens/OneProgram';
+import { Entry, Failed, OFFLINE } from './ui/entry';
 import { Brand, Icon } from './ui/icons';
-import { listText, pageLabel, untilTime } from './ui/format';
-import { language, LANGUAGES, setLanguage, t } from './ui/language';
+import { computer } from './cable/computer';
+import { toPair } from './cable/keys';
+import { useTogether } from './screens/ConnectHub';
+import type { Done } from './screens/Setup';
+import { listText, pageLabel, PAUSED, untilTime } from './ui/format';
+import { t } from './ui/language';
 import { ConfirmSheet } from './ui/sheet';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
 import { SkyBanner } from './ui/sky';
+import { storedJson } from './ui/stored';
+import { endSteps, goUp } from './ui/leave';
+import { DEVICES, Heading, hrefTo, PAGES, placeInHash, type Page } from './ui/screen';
 
-const PAGES = ['Control', 'Acceso', 'Aparatos'] as const;
-type Page = (typeof PAGES)[number];
-
-/** Pages live in the hash so a static host never needs to know them, and /g/<code> keeps its path. */
-function pageInHash(): Page | undefined {
-  const name = location.hash.replace(/^#\/?/, '').toLowerCase();
-  return PAGES.find((p) => p.toLowerCase() === name);
-}
+const HOME = { page: 'Control', at: [] } as const;
 
 const buzz = (p: Haptic) => navigator.vibrate?.(p);
 
 /** Everything about a device that changes what its control may do. The way to it does not. */
-const accessKey = ({ online: _, paused: __, pausedUntil: ___, lastUse: ____, cable: _____, shocker: ______, ...rest }: Device) => JSON.stringify(rest);
+const accessKey = ({ online: _, paused: __, pausedUntil: ___, lastUse: ____, ways: _____, shocker: ______, ...rest }: Device) => JSON.stringify(rest);
 
-const CHOSEN_KEY = 'concurrent-aparatos';
-function savedChoice(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(CHOSEN_KEY) ?? '[]');
-    return Array.isArray(saved) ? saved.filter((id) => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-const OFFLINE = t('Modo offline', 'Offline mode');
+const choice = storedJson('concurrent-devices', z.array(z.string()), []);
 
 /** The connection to PiShock closes after 30 s without use. */
 const WARM_MS = 20_000;
 
-/** Keeps a session linked while the page is in use. */
-function attach(session: ControlSession, onState: (state: ControlState) => void) {
+/** Keeps a session linked while the page is in use. `onLeft` gets one that is not in use any more and whose output may go on. */
+function attach(session: ControlSession, onState: (state: ControlState) => void, onLeft: (session: ControlSession) => void) {
   const off = session.subscribe(onState);
   session.connect();
   const release = () => session.release();
@@ -82,21 +77,49 @@ function attach(session: ControlSession, onState: (state: ControlState) => void)
     removeEventListener('online', wake);
     removeEventListener('offline', lose);
     off();
-    session.close();
+    session.release();
+    if (session.settled()) session.close();
+    else onLeft(session);
   };
+}
+
+/** The ones that somebody left before the device confirmed its stop. Each stays linked until it does, and so does its warning. */
+function useLeft(current: readonly ControlSession[]) {
+  const [left, setLeft] = useState<readonly ControlSession[]>([]);
+  const [, redraw] = useState({});
+  const drop = (session: ControlSession) => {
+    session.close();
+    setLeft((all) => all.filter((one) => one !== session));
+  };
+  const gone = useRef(false);
+  const keep = (session: ControlSession) => {
+    if (gone.current) return session.close();
+    setLeft((all) => [...all, session]);
+    session.subscribe(() => (session.settled() || session.state.link === 'ended' ? drop(session) : redraw({})));
+  };
+  // One that is in use again says it itself.
+  const ids = current.map(({ device }) => device.id);
+  useEffect(() => {
+    for (const session of left) if (ids.includes(session.device.id)) drop(session);
+  }, [left, ids.join()]);
+  const latest = useRef(left);
+  latest.current = left;
+  useEffect(() => () => ((gone.current = true), latest.current.forEach((session) => session.close())), []);
+  return { left, keep };
 }
 
 /** `joined` is the device of an invitation that was just accepted: the first thing to show. */
 export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?: string }) {
-  const [asked, setAsked] = useState<Page>(() => pageInHash() ?? 'Control');
+  const [asked, setAsked] = useState<{ page: Page; at: readonly string[] }>(() => placeInHash() ?? HOME);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   /** The devices in use. The first leads and the screens are about it, the others go along with the print. */
-  const [chosen, setChosen] = useState<string[]>(savedChoice);
+  const [chosen, setChosen] = useState<string[]>(choice.read);
   const [userId, setUserId] = useState<string | null>(null);
-  const [draft, setDraftState] = useState<Draft | null>(null);
+  /** The vibration this person wants before the shocks of everyone else, on their devices without one of its own. */
+  const [general, setGeneral] = useState<number | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [sheet, setSheet] = useState<'account' | 'delete' | 'invited' | 'worn' | 'blocked' | null>(null);
+  const [sheet, setSheet] = useState<'account' | 'delete' | 'worn' | 'blocked' | null>(null);
   const [message, setMessage] = useState('');
   const [update, setUpdate] = useState<Update | null>(null);
   const [hidden, setHidden] = useState(false);
@@ -130,7 +153,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       if (!old) reads.current.shown = turn;
       setLoadError(null);
       setUserId(me.actor.kind === 'member' ? me.actor.id : null);
-      if (me.actor.kind === 'member' && devices === null && !joined) setDraftState(draftStore.read(me.actor.id));
+      if (!old) setGeneral(me.warn);
       if (!old) setDevices(list);
       setChosen((ids) => {
         const here = old ? ids : ids.filter((id) => list.some((d) => d.id === id));
@@ -155,18 +178,9 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     return () => document.removeEventListener('visibilitychange', look);
   }, []);
 
-  const setDraft = (next: Draft | null) => {
-    setDraftState(next);
-    if (userId) draftStore.write(userId, next);
-  };
-
   const choose = (ids: string[]) => {
     setChosen(ids);
-    try {
-      localStorage.setItem(CHOSEN_KEY, JSON.stringify(ids));
-    } catch {
-      /* It lasts as long as the page. */
-    }
+    choice.write(ids);
   };
 
   const [device = null, ...along] = chosen.flatMap((id) => devices?.find((d) => d.id === id) ?? []);
@@ -180,27 +194,46 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     [api, along.map(accessKey).join()],
   );
   const [, redraw] = useState(0);
-  useEffect(() => (session ? attach(session, setLive) : setLive(null)), [session]);
+  const { left, keep } = useLeft(session ? [session, ...others] : []);
+  useEffect(() => (session ? attach(session, setLive, keep) : setLive(null)), [session]);
+  // Only for as long as they are the same ones: whoever leads may change under them.
   useEffect(() => {
-    const ends = others.map((other) => attach(other, () => redraw((n) => n + 1)));
-    session?.lead(others);
+    const ends = others.map((other) => attach(other, () => redraw((n) => n + 1), keep));
     return () => {
-      session?.lead([]);
       for (const end of ends) end();
     };
-  }, [session, others]);
+  }, [others]);
+  useEffect(() => session?.lead(others), [session, others]);
   const there = (devices ?? []).filter((d) => d.online).map((d) => d.id);
   useEffect(() => {
     for (const s of [session, ...others]) if (s && there.includes(s.device.id)) s.forget();
   }, [there.join()]);
+  useEffect(() => {
+    for (const s of [session, ...others]) if (s) s.ways = devices?.find((d) => d.id === s.device.id)?.ways ?? s.ways;
+  }, [devices, session, others]);
+  // The hub on the USB of this computer, for as long as the page is open.
+  useEffect(() => void (userId && api.kind === 'http' && computer.start(api, userId)), [api, userId]);
+  // Its devices were read before it was there, and maybe nobody was listening when the server said that it came.
+  useEffect(() => {
+    let was = computer.at;
+    return computer.subscribe(() => {
+      const came = computer.at === 'on' && was !== 'on';
+      was = computer.at;
+      if (came) void reload.current();
+    });
+  }, []);
   /** The one whose stop needs a word, if any. */
-  const unstopped = others.find(({ state }) => state.stop !== 'idle' || state.stopUnconfirmed);
+  const unstopped = [...others, ...left].find(({ state }) => state.stop !== 'idle' || state.stopUnconfirmed);
   const troubled = live && (live.stop !== 'idle' || live.stopUnconfirmed) ? session : (unstopped ?? session);
+
+  // What a sheet covers cannot be touched, and that is where whatever goes on by itself is stopped.
+  useEffect(() => void (sheet && session?.release()), [sheet]);
 
   useEffect(() => {
     const on = () => {
-      setAsked(pageInHash() ?? 'Control');
+      setAsked(placeInHash() ?? HOME);
       setSheet(null);
+      scrollTo(0, 0);
     };
     addEventListener('hashchange', on);
     return () => removeEventListener('hashchange', on);
@@ -214,9 +247,8 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     return () => clearTimeout(timer);
   }, [devices]);
 
-  const go = (p: Page) => {
-    setDraft(null);
-    location.hash = p === 'Control' ? '' : `/${p.toLowerCase()}`;
+  const go = (p: Page, ...at: string[]) => {
+    location.hash = p === 'Control' && !at.length ? '' : hrefTo(p.toLowerCase(), ...at);
     scrollTo(0, 0);
   };
   /** What the owner changes in one tap: whether it is worn, and the pause. */
@@ -225,10 +257,20 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       const next = await api.updateDevice(d.id, what);
       setDevices((list) => list && list.map((x) => (x.id === next.id ? next : x)));
       if ('paused' in what) toast(what.paused ? t('Todos en pausa', 'Everyone paused') : t('Todos reanudados', 'Everyone resumed'));
-      if ('warn' in what) toast(t('Guardado', 'Saved'));
+      if ('warn' in what || 'ownWarn' in what) toast(t('Guardado', 'Saved'));
     } catch (error) {
       toast(explain(error));
     }
+  };
+  const changeGeneral = async (warn: number | null) => {
+    try {
+      setGeneral((await api.updateMe({ warn })).warn);
+      toast(t('Guardado', 'Saved'));
+    } catch (error) {
+      return toast(explain(error));
+    }
+    // The devices that follow it.
+    await load();
   };
   const notice = async (d: Device, on: boolean) => {
     try {
@@ -243,6 +285,18 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
     await change(d, { worn: true });
     // The first time is when it makes sense to offer it. The phone asks.
     if (noticeUndecided(d)) await notice(d, true);
+  };
+  /** Several at once, all or none. The sheet stays until it is done. */
+  const wear = async (spaceId: string, what: WornChange) => {
+    try {
+      const next = await api.wear(spaceId, what);
+      setDevices((list) => list && list.map((x) => next.find((d) => d.id === x.id) ?? x));
+      setSheet(null);
+      toast(t('Guardado', 'Saved'));
+      for (const d of next) if (what.on?.includes(d.id) && noticeUndecided(d)) await notice(d, true);
+    } catch (error) {
+      toast(explain(error));
+    }
   };
   useEffect(() => {
     if (!userId) return;
@@ -277,23 +331,74 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   useEffect(() => {
     for (const d of devices ?? []) if (d.owner) void renewNotice(api, d).then(() => noticeChanged({}), console.error);
   }, [owned, allowed]);
-  const link = (d: Device) => setDraft({ deviceId: d.id, spaceId: d.spaceId, name: d.name, kind: d.kind });
 
-  const mine = device?.owner ? device : devices?.find((d) => d.owner);
+  const own = useMemo(() => (devices ?? []).filter((d) => d.owner), [devices]);
+  const mine = device?.owner ? device : own[0];
   const offline = api.kind === 'offline';
   // Offline there is only the control. Only the owner manages people, others see who shared with them, and a guest has no account to connect anything with.
-  const pages = PAGES.filter((p) => (offline ? p === 'Control' : p === 'Acceso' ? device?.owner || (auth.kind !== 'guest' && theirs.length > 0) : p === 'Aparatos' ? auth.kind !== 'guest' : true));
-  const page = pages.includes(asked) ? asked : 'Control';
-  useEffect(() => void (document.title = `${pageLabel[page]} · ConCurrent`), [page]);
-  const sharedWithMe = <Compartido devices={theirs} here={taking === 'on'} onTake={answer} />;
-  const firstTime = auth.kind !== 'guest' && !offline && devices?.length === 0;
-  const setup = !loadError && draft;
+  const pages = PAGES.filter((p) => (offline ? p === 'Control' : p === 'Access' ? own.length > 0 || (auth.kind !== 'guest' && theirs.length > 0) : p === 'Devices' ? auth.kind !== 'guest' : true));
+  const { page, at } = pages.includes(asked.page) ? asked : HOME;
+  /** Who used the device in use. It is for its owner, and the server has it. */
+  const history = page === 'Control' && at[0] === 'history' && !offline && !!device?.owner;
+  const title = history ? HISTORY : pageLabel[page];
+  // Before the screens under it, which say their own.
+  useLayoutEffect(() => void (document.title = `${title} · ConCurrent`), [title]);
+  const sharedWithMe = theirs.length > 0 && <Shared devices={theirs} here={taking === 'on'} onTake={answer} />;
+  /** The address that programs and keys had when they were of one device. */
+  const advanced = page === 'Devices' && at[1] === 'advanced' && pages.includes('Access');
+  useEffect(() => void (advanced && location.replace(hrefTo('access', at[2] === 'key' ? 'key' : 'integrations'))), [advanced]);
+  /** One of this person, whose screens are open. */
+  const opened = page === 'Devices' && own.find((d) => d.id === at[0]);
+  const opensBand = page === 'Devices' && at[0] === 'band' && band.known.find(({ key }) => key === at[1]);
+  const adding = page === 'Devices' && at[0] === 'add';
+  /** In the middle of some steps nothing else asks for anything. */
+  const steps = adding || (opened && at[2] === 'add');
+  // A band may be all that there is.
+  const firstTime = auth.kind !== 'guest' && !offline && devices?.length === 0 && !(page === 'Devices' && (adding || band.known.length > 0));
+  useEffect(() => void (canUseBand() && !offline && band.resume()), []);
+  // What the steps made and never connected, when the page that did it is gone.
+  useEffect(() => {
+    if (!userId || api.kind !== 'http' || steps) return;
+    void cleanUp(api, userId).then((gone) => gone && reload.current(), console.error);
+  }, [api, userId, !!steps]);
+  useTogether(api, userId ? devices : null, (names) => (toast(`USB · ${listText(names)}`), void reload.current()));
+  /** The steps are over. They stay up until what they made is really here, and repeating the last one is harmless. */
+  const reread = async (select?: string) => {
+    if (!(await load(select))) throw new TypeError('offline');
+  };
+  /** The next device whose shocker still has to learn its number, if any. Each is offered once. */
+  const nextToPair = async () => {
+    const waiting = toPair.read();
+    if (!waiting.length) return null;
+    const there = await api.devices();
+    const next = waiting.find((id) => there.some((d) => d.id === id && d.owner && canPair(d)));
+    toPair.write(next ? waiting.filter((id) => id !== next) : []);
+    return next ? hrefTo('devices', next, 'connection', 'pair') : null;
+  };
+  /** From a set-up, and not from the connections of the device. */
+  const settingUp = useRef(false);
+  const pairNext = async (go: (to: string) => void) => {
+    const to = await nextToPair().catch(() => null);
+    settingUp.current = to !== null;
+    if (to) go(to);
+    return to !== null;
+  };
+  // The Android app opens this page again after its set-up.
+  useEffect(() => void (auth.kind === 'clerk' && void pairNext((to) => (location.hash = to))), []);
+  const added: Done = async (ids, made, here) => {
+    const [one, ...more] = ids;
+    const single = one !== undefined && !more.length;
+    await reread(single && made && here() ? one : undefined);
+    // Whoever went somewhere else meanwhile stays there.
+    if (!here() || (await pairNext((to) => endSteps(hrefTo('devices', 'add'), to)))) return;
+    endSteps(hrefTo('devices', 'add'), !single ? hrefTo('devices') : made ? '#/' : hrefTo('devices', one));
+  };
   /** The hub is on the cable of this phone, and the server is out of reach. */
   const wayOffline = live?.link === 'lost' ? offlineLink() : null;
   const guestOver = auth.kind === 'guest' && loadError instanceof ApiError && loadError.status === 401;
 
   return (
-    <ShellContext.Provider value={{ live: troubled === session ? session && live : troubled!.state, about: others.length ? troubled?.device.name : undefined, stop: () => void troubled?.stop(), toast, message }}>
+    <ShellContext.Provider value={{ live: troubled === session ? session && live : troubled!.state, about: others.length || troubled !== session ? troubled?.device.name : undefined, stop: () => void troubled?.stop(), toast, message }}>
       <a class="skip" href="#main" onClick={(e) => (e.preventDefault(), document.getElementById('main')?.focus())}>
         {t('Ir al contenido', 'Skip to content')}
       </a>
@@ -303,7 +408,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         {device && !loadError && (
           <nav class="nav" aria-label={t('Pantallas', 'Screens')}>
             {pages.map((p) => (
-              <button key={p} aria-current={p === page && !setup ? 'page' : undefined} onClick={() => go(p)}>
+              <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => go(p)}>
                 <Icon name={p} />
                 <span>{pageLabel[p]}</span>
               </button>
@@ -312,7 +417,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         )}
         <div class="top-end">
           <button class="account" aria-label={offline ? t('Ajustes', 'Settings') : t('Tu cuenta', 'Your account')} onClick={() => setSheet('account')}>
-            <Icon name="cuenta" />
+            <Icon name="account" />
           </button>
         </div>
       </header>
@@ -326,7 +431,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         <p class="strip">
           <b>Demo.</b> {t('No hay ningún aparato conectado.', 'No device is connected.')}
         </p>
-      ) : !device || setup || loadError ? null : wayOffline ? (
+      ) : !device || steps || loadError ? null : wayOffline ? (
         <aside class="strip">
           <a href={wayOffline}>{OFFLINE}</a>
         </aside>
@@ -336,9 +441,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             {device.pausedUntil ? (
               <b>{t(`En pausa hasta ${untilTime(device.pausedUntil)}`, `Paused until ${untilTime(device.pausedUntil)}`)}</b>
             ) : (
-              <>
-                <b>{t('En pausa.', 'Paused.')}</b> {t(`Solo tú puedes usar ${device.name}.`, `Only you can use ${device.name}.`)}
-              </>
+              <b>{PAUSED}</b>
             )}
           </span>
           <span class="strip-actions">
@@ -379,7 +482,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             <span>
               <b>{t('Simulador.', 'Simulator.')}</b> {t(`${device.name} no está conectado.`, `${device.name} is not connected.`)}
             </span>
-            {device.owner && <button onClick={() => link(device)}>{t('Conectar', 'Connect')}</button>}
+            {device.owner && <button onClick={() => (location.hash = waysHref(['devices', device.id, 'connection', 'add'], waysFor(api, device.kind, device)))}>{t('Conectar', 'Connect')}</button>}
           </p>
         )
       )}
@@ -393,22 +496,18 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <Failed title={t('Tus aparatos no han cargado', 'Your devices did not load')} error={loadError} retry={() => load()} />
         ) : !devices ? (
           <Entry title={t('Cargando', 'Loading')} text="" />
-        ) : setup ? (
-          <Setup
-            api={api}
-            draft={setup}
-            onDraft={setDraft}
-            onLeave={() => setDraft(null)}
-            onDone={async (id) => {
-              // The steps stay up until the new device is really here. Repeating the last one is harmless.
-              if (!(await load(id))) throw new TypeError('offline');
-              go('Control');
-            }}
-          />
         ) : firstTime ? (
-          <Bienvenida onAdd={() => setDraft({})} />
+          <Welcome />
+        ) : adding && userId ? (
+          <Add api={api} userId={userId} at={at.slice(1)} back={DEVICES} onDone={added} onBand={() => (toast(t('Hecho', 'Done')), endSteps(hrefTo('devices', 'add'), hrefTo('devices')))} />
+        ) : opensBand ? (
+          <OneBand key={opensBand.key} of={opensBand.key} name={opensBand.name} back={DEVICES} onGone={() => goUp(hrefTo('devices'))} />
+        ) : page === 'Devices' && !device ? (
+          <Devices devices={own} />
         ) : !device || !session || !live ? (
           <Entry title={t('Sin aparatos', 'No devices')} text={offline ? '' : t('Esta invitación ya no tiene ningún aparato.', 'This invitation no longer has any device.')} retry={() => void load()} />
+        ) : history ? (
+          <Uses key={device.id} api={api} device={device} />
         ) : page === 'Control' ? (
           <Control
             session={session}
@@ -418,35 +517,65 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             others={others}
             onChoose={choose}
             onCheck={() => void load()}
+            offline={offline}
             onWorn={() => setSheet('worn')}
             onPutOn={() => putOn(device)}
           />
-        ) : page === 'Acceso' && !device.owner ? (
-          <section class="side" aria-labelledby="acceso-title">
-            <h1 id="acceso-title">{t('Acceso', 'Access')}</h1>
+        ) : page === 'Access' && at[0] === 'program' && userId ? (
+          <OneProgram key={at[1]} api={api} devices={devices} at={at.slice(1)} />
+        ) : page === 'Access' && (!own.length || !userId) ? (
+          <section class="side people" aria-labelledby="access-title">
+            <Heading id="access-title" title={pageLabel.Access} />
             {sharedWithMe}
-            <Avanzado api={api} device={device} />
+            <Integrations api={api} devices={devices} asked={at[0] === 'integrations'} />
           </section>
-        ) : page === 'Acceso' ? (
-          <Acceso api={api} device={device} shared={theirs.length > 0 && sharedWithMe} onPause={() => void change(device, { paused: true })} onWarn={(warn) => void change(device, { warn })} onChange={() => void load()} />
-        ) : (
-          <Aparatos
+        ) : page === 'Access' && userId ? (
+          <Access api={api} userId={userId} devices={own} all={devices} at={at} shared={sharedWithMe} onChange={() => load()} />
+        ) : opened && userId ? (
+          <OneDevice
+            key={opened.id}
             api={api}
-            devices={devices.filter((d) => d.owner)}
-            onAdd={() => setDraft({})}
-            onInvited={() => setSheet('invited')}
-            onLink={link}
-            onChange={async () => void (await load())}
+            userId={userId}
+            device={opened}
+            at={at.slice(1)}
+            general={general}
+            onWarn={(what) => void change(opened, what)}
+            onChange={() => load()}
+            onDone={async (_ids, _made, here) => {
+              await reread();
+              const up = ['devices', opened.id, 'connection'];
+              if (!here() || (await pairNext((to) => endSteps(hrefTo(...up, 'add'), to)))) return;
+              endSteps(hrefTo(...up, 'add'), hrefTo(...up));
+            }}
+            devices={own}
+            onPaired={async () => {
+              const fromSetUp = settingUp.current;
+              if (fromSetUp && (await pairNext((to) => location.replace(to)))) return;
+              if (fromSetUp) location.replace('#/');
+              else goUp(hrefTo('devices', opened.id, 'connection'));
+            }}
           />
+        ) : (
+          <Devices devices={own} />
         )}
       </main>
-      {sheet === 'worn' && device?.owner && <Puesto device={device} onChange={(what) => void change(device, what)} onNotice={(on) => void notice(device, on)} onClose={() => setSheet(null)} />}
-      {sheet === 'blocked' && <Bloqueadas onClose={() => setSheet(null)} />}
-      {sheet === 'invited' && <CodeSheet onClose={() => setSheet(null)} />}
+      {sheet === 'worn' && device?.owner && (
+        <Worn
+          device={device}
+          mine={(devices ?? []).filter((d) => d.owner && d.spaceId === device.spaceId)}
+          onChange={(what) => void change(device, what)}
+          onPutOn={() => void putOn(device)}
+          onWear={(what) => wear(device.spaceId, what)}
+          onNotice={(on) => void notice(device, on)}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'blocked' && <Blocked onClose={() => setSheet(null)} />}
       {sheet === 'account' && (
-        <Cuenta
+        <Account
           auth={auth}
           name={mine?.ownerName ?? undefined}
+          warn={mine && userId ? { value: general, onChange: (warn) => void changeGeneral(warn) } : null}
           update={update}
           onRename={
             mine && userId
@@ -488,116 +617,5 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
       )}
       <Toast />
     </ShellContext.Provider>
-  );
-}
-
-/** A page with nothing but a sentence, and maybe one way on. `offline` leads to the panel that needs no server. */
-export function Entry({ title, text, retry, offline, home }: { title: ComponentChildren; text: string; retry?: () => void; offline?: string | null; home?: boolean }) {
-  return (
-    <section class="side entry">
-      <h1>{title}</h1>
-      {text && <p class="intro">{text}</p>}
-      {retry && (
-        <div class="actions">
-          <button class="action" onClick={retry}>
-            {t('Reintentar', 'Try again')}
-          </button>
-          {offline && (
-            <a class="plain link" href={offline}>
-              {OFFLINE}
-            </a>
-          )}
-        </div>
-      )}
-      {home && (
-        <div class="actions">
-          <a class="action link" href="/">
-            {t('Ir a ConCurrent', 'Go to ConCurrent')}
-          </a>
-        </div>
-      )}
-    </section>
-  );
-}
-
-const RETRY_MS = 5000;
-
-/** Something did not load. Without a network it tries again by itself, as soon as there is one. */
-export function Failed({ title, error, retry }: { title: string; error: unknown; retry: () => Promise<unknown> }) {
-  const waiting = unreachable(error);
-  const latest = useRef(retry);
-  latest.current = retry;
-  const trying = useRef(false);
-  /** One try at a time: a slow one must not meet the next. */
-  const go = () => {
-    if (trying.current) return;
-    trying.current = true;
-    void latest.current().finally(() => (trying.current = false));
-  };
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = setInterval(() => document.hidden || go(), RETRY_MS);
-    addEventListener('online', go);
-    return () => {
-      clearInterval(timer);
-      removeEventListener('online', go);
-    };
-  }, [waiting]);
-  return waiting ? (
-    <Entry title={t('Sin conexión', 'Offline')} text={t('Se abrirá en cuanto vuelva.', 'It will open as soon as you are back online.')} retry={go} offline={offlineLink()} />
-  ) : (
-    <Entry title={title} text={explain(error)} retry={go} />
-  );
-}
-
-/** Signed-out view: Clerk's sign-in, in the house colours. With an invitation, who sends it and what it allows. `consent` is on the way to authorising an integration. */
-export function SignIn({ auth, invitation, consent }: { auth: Auth; invitation?: InvitationPreview; consent?: boolean }) {
-  const el = useRef<HTMLDivElement>(null);
-  const other = language === 'es' ? 'en' : 'es';
-  useEffect(() => {
-    // The form routes in the hash too, and would take one of our pages for a step of its own.
-    if (pageInHash()) history.replaceState(null, '', location.pathname + location.search);
-    if (el.current) auth.mountSignIn?.(el.current);
-  }, []);
-  return (
-    <main id="main" class="side signin">
-      <Brand />
-      {invitation && !invitation.used ? (
-        <>
-          <h1>
-            {t(<>{invitation.ownerName ?? 'Alguien'} te <i>invita</i></>, <>{invitation.ownerName ?? 'Someone'} <i>invited</i> you</>)}
-          </h1>
-          <p class="offer">
-            {listText(invitation.devices)}. {summary({ grant: invitation.grant })}.
-          </p>
-          <p class="intro">{t('Entra o crea una cuenta para usarlo. No necesitas tener un aparato.', 'Sign in or create an account to use it. You do not need a device of your own.')}</p>
-        </>
-      ) : (
-        <>
-          <h1>{t('Entra', 'Sign in')}</h1>
-          <p class="intro">
-            {invitation
-              ? t('Este enlace ya se ha usado. Si fuiste tú, entra con la misma cuenta.', 'This link was already used. If it was you, sign in with the same account.')
-              : consent
-                ? t('Después eliges qué puede hacer la integración.', 'Then you choose what the integration can do.')
-                : t('Controla tu PiShock u OpenShock, o el de quien te invite.', 'Control your PiShock or OpenShock, or the one of whoever invites you.')}
-          </p>
-        </>
-      )}
-      <div ref={el} />
-      {!invitation && !consent && (
-        <details class="by-hand">
-          <summary>{t('Tengo un código de invitación', 'I have an invitation code')}</summary>
-          <CodeForm />
-        </details>
-      )}
-      <p class="sub">
-        <a href="/?demo">{t('Probar sin cuenta', 'Try it without an account')}</a> ·{' '}
-        <button class="quiet" lang={other} onClick={() => setLanguage(other)}>
-          {LANGUAGES[other]}
-        </button>
-      </p>
-      <LegalLinks accept />
-    </main>
   );
 }

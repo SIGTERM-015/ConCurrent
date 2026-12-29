@@ -12,28 +12,34 @@ import {
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
   PushKeyViewSchema,
+  RadioSchema,
+  RadioViewSchema,
   PushSubscriptionSchema,
   ToldAnswerSchema,
   DeviceLinkSchema,
-  DeviceMemberViewSchema,
   DeviceViewSchema,
   ErrorBodySchema,
   InvitationAcceptedSchema,
   InvitationPreviewSchema,
   InvitationViewSchema,
+  MeChangeSchema,
   MeViewSchema,
   ShockerOptionSchema,
   StateFrameSchema,
   DeviceSchema,
+  GrantChangeSchema,
   GrantSchema,
   HistoryViewSchema,
+  InvitationChangeSchema,
   InvitationSchema,
   MemberSchema,
+  PauseSchema,
+  PersonViewSchema,
   SpaceSchema,
+  WornChangeSchema,
 } from '@concurrent/core';
 import { z } from 'zod';
 import {
-  DeviceInvitationInput,
   DeviceInput,
   DeviceUpdate,
   MemberInput,
@@ -41,13 +47,16 @@ import {
   SpaceInput,
 } from './contracts';
 import { allowedForIntegration, AUTHORIZE, SCOPES } from './oauth';
-import { webhookRoutes } from './webhooks';
+import { WebhookInput, WebhookUpdate, WebhookViewSchema } from './webhooks';
+
+/** What stops a device first, and goes on without a confirmation when it is told to. */
+const FORCED = ['delete /me', 'delete /spaces/{spaceId}', 'patch /devices/{deviceId}', 'delete /devices/{deviceId}', 'put /devices/{deviceId}/radio', 'put /devices/{deviceId}/link', 'delete /devices/{deviceId}/link', 'delete /spaces/{spaceId}/connections/{connectionId}'];
 
 function document() {
   const r = new OpenAPIRegistry();
   for (const [name, description, bearerFormat] of [
     ['ClerkBearer', 'Clerk session JWT', 'JWT'],
-    ['GuestToken', 'cg_ and the code of an API key or a public link. Make a key in the app, under Access, Advanced, API', 'opaque'],
+    ['GuestToken', 'An API key (cc_sk_...), or cg_ and the code of a public link. Make a key in the app, in Access, Integrations', 'opaque'],
     ['DeviceKey', 'Per-device key (ck_...) scoped to reading state, stopping, revoking itself, and optionally sending one fixed shot on one device. One made for a notification also reads the device, pauses it and takes it off. One made for a cable also puts it on, and takes the orders for the hub', 'opaque'],
   ] as const)
     r.registerComponent('securitySchemes', name, {
@@ -101,7 +110,7 @@ function document() {
     );
     const security: Array<Record<string, string[]>> = /\/(?:keys\/self|cable)$/.test(path) ? [] : [{ ClerkBearer: [] }];
     if (guest) security.push({ GuestToken: [] });
-    if (path.endsWith('/live')) security.push({ LiveProtocol: [] });
+    if (/\/(?:live|cable)$/.test(path)) security.push({ LiveProtocol: [] });
     if (deviceKey) security.push({ DeviceKey: [] });
     if (allowedForIntegration(method.toUpperCase(), '/api/v1' + path)) security.push({ OAuth: [] });
     r.registerPath({
@@ -110,7 +119,7 @@ function document() {
       summary,
       request: {
         params: z.object(params),
-        query: path.endsWith('/history') ? z.object({ before: z.int().positive().optional() }) : undefined,
+        query: path.endsWith('/history') ? z.object({ before: z.int().positive().optional() }) : FORCED.includes(`${method} ${path}`) ? z.object({ force: z.enum(['true']).optional() }) : undefined,
         body: input ? { required: true, content: { 'application/json': { schema: input } } } : undefined,
       },
       security,
@@ -137,6 +146,7 @@ function document() {
     undefined,
     true,
   );
+  route('patch', '/me', 'Set the vibration before the shocks of everyone else, on each of your devices without one of its own', 200, MeViewSchema, MeChangeSchema);
   route('delete', '/me', 'Delete everything about you: your spaces and devices, and your place in those of others', 204);
   route(
     'get',
@@ -147,16 +157,6 @@ function document() {
     undefined,
     true,
   );
-  route('get', devices + '/members', 'List people and webhooks with their grant on this device', 200, z.array(DeviceMemberViewSchema));
-  route(
-    'post',
-    devices + '/invitations',
-    'Issue a single-device invitation',
-    201,
-    invitationView,
-    DeviceInvitationInput,
-  );
-  route('get', devices + '/invitations', 'List the invitations that can still be used', 200, z.array(invitationView));
   route('get', spaces + '/connections', 'List connection metadata', 200, z.array(ConnectionViewSchema));
   route(
     'post',
@@ -175,36 +175,39 @@ function document() {
     z.array(ShockerOptionSchema),
   );
   route('put', devices + '/link', 'Link a device to a provider account', 200, view, DeviceLinkSchema);
-  route('delete', devices + '/link', 'Unlink a device, back to the simulator', 200, view);
+  route('delete', devices + '/link', 'Unlink a device from its account. Without another way to its hub it goes back to the simulator', 200, view);
   route('get', '/spaces', 'List accessible spaces', 200, z.array(space), undefined, true);
   route('post', '/spaces', 'Create a space', 201, space, SpaceInput);
-  route('get', spaces, 'Read space', 200, space, undefined, true);
   route('patch', spaces, 'Rename space', 200, space, SpaceInput);
   route('delete', spaces, 'Delete space', 204);
   route('get', spaces + '/devices', 'List visible devices', 200, z.array(device), undefined, true);
   route('post', spaces + '/devices', 'Register device', 201, view, DeviceInput);
   route('get', devices, 'Read device', 200, view, undefined, true, true);
-  route('patch', devices, 'Change a device: its name, whether it is worn, its pause, and the vibration before the shocks of the others', 200, view, DeviceUpdate, false, true);
+  route('patch', devices, 'Change a device: its name, the firmware of its hub, whether it is worn, its pause, and the vibration before the shocks of the others, or that it follows your general one', 200, view, DeviceUpdate, false, true);
   route('delete', devices, 'Delete device', 204);
   route('get', devices + '/history', 'Read what reached a device in the last 30 days, newest first. Owner only', 200, HistoryViewSchema);
+  route('patch', spaces + '/worn', 'Put several devices on or take them off, all or none', 200, z.array(view), WornChangeSchema);
+  route('get', spaces + '/people', 'List everyone in a space with their general permission and what each may do on each device. Owner only', 200, z.array(PersonViewSchema));
   route('get', members, 'List members', 200, z.array(member));
   route('post', members, 'Add member', 201, member, MemberInput);
-  route('get', members + '/{userId}', 'Read member', 200, member);
   route('patch', members + '/{userId}', 'Set member display name', 200, member, MemberUpdate);
   route('delete', members + '/{userId}', 'Remove member and grants', 204);
-  route('get', devices + '/grants', 'List grants', 200, z.array(z.object({ userId: z.string(), grant })));
-  route('get', grants, 'Read grant', 200, grant);
-  route('put', grants, 'Create or replace grant', 200, grant, grant);
+  route('put', members + '/{userId}/grant', 'Set the general permission of a member, and of every device that follows it', 200, grant, grant);
+  route('put', grants, 'Give a member a permission of its own on this device', 200, grant, grant);
+  route('patch', grants, 'Make a device follow the general permission of a member, or hold them back on it alone', 200, grant, GrantChangeSchema);
   route('delete', grants, 'Delete grant', 204);
   route('post', spaces + '/invitations', 'Issue an invitation', 201, invitationView, invitation);
+  route('get', spaces + '/invitations', 'List the invitations to any device of a space that can still be used, newest first', 200, z.array(invitationView));
+  route('put', spaces + '/invitations/{invitationId}', 'Change what an invitation allows, in general and on each device', 200, invitationView, InvitationChangeSchema);
+  route('patch', spaces + '/invitations/{invitationId}', 'Hold an invitation back on all of its devices, or let it on again', 200, invitationView, PauseSchema);
   route('delete', spaces + '/invitations/{invitationId}', 'Revoke invitation', 204);
-  route('put', spaces + '/invitations/{invitationId}/grant', 'Change what an invitation allows', 200, invitationView, grant);
   route('post', '/invitations/{invitationId}/accept', 'Accept a member invitation', 200, InvitationAcceptedSchema);
   route('get', devices + '/state', 'Read current device state', 200, state, undefined, true, true);
   route('post', devices + '/commands', 'Send a command to the device', 200, state, cmd, true, true);
   route('post', devices + '/stop', 'Stop the device and everyone using it', 200, state, undefined, true, true);
   route('get', devices + '/integrations', 'List the integrations on a device: all of them for its owner, their own for anyone else', 200, z.array(IntegrationViewSchema));
   route('put', devices + '/integrations/{integrationId}/grant', 'Change what an integration may do on this device', 200, IntegrationViewSchema, grant);
+  route('patch', devices + '/integrations/{integrationId}/grant', 'Hold an integration back on this device, or let it on again', 200, IntegrationViewSchema, PauseSchema);
   route('delete', devices + '/integrations/{integrationId}', 'Revoke an integration', 204);
   route('get', '/oauth/request', 'Read what an integration asks for, with the query of the authorization endpoint', 200, ConsentViewSchema);
   route('post', '/oauth/request', 'Authorise an integration, with the query of the authorization endpoint', 200, ConsentAnswerSchema, ConsentInputSchema);
@@ -227,7 +230,9 @@ function document() {
     undefined,
     true,
   );
-  route('get', devices + '/cable', 'WebSocket upgrade for the phone that has the hub on its cable, with its key. It takes the orders for the hub and answers each', 101, undefined, undefined, false, true);
+  route('get', devices + '/radio', 'Read the number and the model of the shocker by radio, from its OpenShock account or its cable keys. Owner only', 200, RadioViewSchema);
+  route('put', devices + '/radio', 'Change the number or the model of the shocker on the cable of a hub with OpenShock, and tell whoever has the hub. Owner only', 200, RadioViewSchema, RadioSchema);
+  route('get', devices + '/cable', 'WebSocket upgrade for a phone or a computer that has the hub on its cable, with its key in Authorization or in the bearer subprotocol. It takes the orders for the hub and answers each', 101, undefined, undefined, false, true);
   for (const [path, summary, schema] of [
     [
       '/healthz',
@@ -303,7 +308,12 @@ function document() {
       request: { body: { required: true, content: { [type]: { schema: input } } } },
       responses: { [status]: { description: summary, content: output && { 'application/json': { schema: output } } }, default: oauthError },
     });
-  webhookRoutes(route);
+  const webhooks = devices + '/webhooks';
+  route('get', webhooks, 'List webhooks', 200, z.array(WebhookViewSchema));
+  route('post', webhooks, 'Create a webhook, returns its secret once', 201, WebhookViewSchema.extend({ secret: z.string() }), WebhookInput);
+  route('patch', webhooks + '/{webhookId}', 'Update webhook name, rules or grant', 200, WebhookViewSchema, WebhookUpdate);
+  route('post', webhooks + '/{webhookId}/secret', 'Rotate webhook secret, returns it once', 200, z.object({ secret: z.string() }));
+  route('delete', webhooks + '/{webhookId}', 'Delete webhook', 204);
   return new OpenApiGeneratorV31(r.definitions).generateDocument({
     openapi: '3.1.0',
     info: { title: 'ConCurrent API', version: 'v1' },

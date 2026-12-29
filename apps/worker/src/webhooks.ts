@@ -2,6 +2,8 @@ import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { GrantSchema, type Grant } from '@concurrent/core';
 import {
+  hex,
+  hmac,
   renderCommand,
   SIGNATURE_HEADER,
   TOLERANCE_SECONDS,
@@ -9,8 +11,10 @@ import {
   WebhookRulesSchema,
 } from '@concurrent/integrations';
 import { z } from 'zod';
-import { access, sessionOf, type AppEnv } from './access';
+import { deviceFor, refreshAll, sessionOf, type AppEnv } from './access';
 import { body, reply } from './http';
+import { underLimit } from './limits';
+import { grantOf, setOwn } from './permissions';
 
 // A webhook is a member of the space named `webhook:<id>` with its own grant on one device. Every mode starts off.
 export const closedGrant: Grant = {
@@ -30,81 +34,49 @@ export const WebhookInput = z.strictObject({
   grant: GrantSchema.optional(),
 });
 export const WebhookUpdate = WebhookInput.partial();
+export const WebhookViewSchema = z.object({
+  id: z.string(),
+  deviceId: z.string(),
+  name: z.string(),
+  url: z.string(),
+  rules: WebhookRulesSchema,
+  grant: GrantSchema,
+  createdAt: z.string(),
+});
 const MAX_BODY = 64 * 1024;
 const PER_ADDRESS = 120;
 const PER_WEBHOOK = 60;
 
 type Row = { id: string; spaceId: string; deviceId: string; name: string; rules: string; salt: string; createdAt: number };
 const memberOf = (id: string) => 'webhook:' + id;
-const encoder = new TextEncoder();
 
 // The signing secret is derived from the Worker's signing key and a per-webhook salt, so D1 never stores it.
 async function secretOf(env: AppEnv['Bindings'], row: Pick<Row, 'id' | 'salt'>) {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(env.GUEST_TOKEN_SECRET),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`concurrent:webhook:${row.id}:${row.salt}`));
-  return 'whsec_' + Array.from(new Uint8Array(mac), (b) => b.toString(16).padStart(2, '0')).join('');
+  return 'whsec_' + (await hmac(env.GUEST_TOKEN_SECRET, `concurrent:webhook:${row.id}:${row.salt}`));
 }
-const salt = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+const salt = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 
-function view(row: Row, grant: Grant) {
+function view(row: Row, grant: Grant): z.infer<typeof WebhookViewSchema> {
   return {
     id: row.id,
     deviceId: row.deviceId,
     name: row.name,
     url: '/hooks/' + row.id,
-    rules: JSON.parse(row.rules) as unknown,
+    rules: JSON.parse(row.rules) as z.infer<typeof WebhookRulesSchema>,
     grant,
     createdAt: new Date(row.createdAt).toISOString(),
   };
 }
-async function ownedDevice(c: Context<AppEnv>) {
-  const deviceId = c.req.param('deviceId')!;
-  const permission = await access(c.env.DB, c.get('actor'), deviceId);
-  if (!permission?.owner) throw new HTTPException(404, { message: 'device_not_found' });
-  return { deviceId, spaceId: permission.spaceId };
-}
-async function grantOf(db: D1Database, row: Row) {
-  const policy = await db
-    .prepare('SELECT policy FROM grants WHERE deviceId=? AND userId=?')
-    .bind(row.deviceId, memberOf(row.id))
-    .first<string>('policy');
-  return policy ? GrantSchema.parse(JSON.parse(policy)) : closedGrant;
-}
+/** Whose grant it is. */
+const memberIn = ({ id, spaceId, deviceId }: Row) => ({ spaceId, deviceId, userId: memberOf(id) });
+const viewNow = async (db: D1Database, row: Row) => view(row, (await grantOf(db, row.deviceId, memberOf(row.id))) ?? closedGrant);
 async function hook(c: Context<AppEnv>) {
-  const { deviceId } = await ownedDevice(c);
+  const { deviceId } = await deviceFor(c, 'owner');
   const row = await c.env.DB.prepare('SELECT * FROM webhooks WHERE id=? AND deviceId=?')
     .bind(c.req.param('webhookId'), deviceId)
     .first<Row>();
   if (!row) throw new HTTPException(404, { message: 'webhook_not_found' });
   return row;
-}
-const putGrant = (db: D1Database, row: Pick<Row, 'id' | 'spaceId' | 'deviceId'>, grant: Grant) =>
-  db
-    .prepare(
-      `INSERT INTO grants(spaceId,deviceId,userId,policy) VALUES (?,?,?,?)
-      ON CONFLICT(deviceId,userId) DO UPDATE SET policy=excluded.policy`,
-    )
-    .bind(row.spaceId, row.deviceId, memberOf(row.id), JSON.stringify(grant));
-
-/** Counts one hit in the current minute and says whether the key is still under `limit`. */
-export async function underLimit(db: D1Database, key: string, limit: number, now: number) {
-  const window = Math.floor(now / 60_000);
-  const count = await db
-    .prepare(
-      `INSERT INTO rate_limits(key,window,count) VALUES (?,?,1)
-      ON CONFLICT(key,window) DO UPDATE SET count=count+1 RETURNING count`,
-    )
-    .bind(key, window)
-    .first<number>('count');
-  if (count === 1)
-    await db.prepare('DELETE FROM rate_limits WHERE window<?').bind(window - 1).run();
-  return (count ?? Infinity) <= limit;
 }
 
 export const webhooks = new Hono<AppEnv>();
@@ -112,19 +84,20 @@ const list = '/api/v1/devices/:deviceId/webhooks';
 const one = list + '/:webhookId';
 
 webhooks.get(list, async (c) => {
-  const { deviceId } = await ownedDevice(c);
+  const { deviceId } = await deviceFor(c, 'owner');
   const rows = await c.env.DB.prepare('SELECT * FROM webhooks WHERE deviceId=? ORDER BY createdAt, id')
     .bind(deviceId)
     .all<Row>();
-  return c.json(await Promise.all(rows.results.map(async (row) => view(row, await grantOf(c.env.DB, row)))));
+  return c.json(await Promise.all(rows.results.map((row) => viewNow(c.env.DB, row))));
 });
 webhooks.post(list, async (c) => {
-  const device = await ownedDevice(c);
+  const { deviceId, spaceId } = await deviceFor(c, 'owner');
   const input = await body(c, WebhookInput);
   const db = c.env.DB;
   const row: Row = {
     id: crypto.randomUUID(),
-    ...device,
+    spaceId,
+    deviceId,
     name: input.name,
     rules: JSON.stringify(input.rules),
     salt: salt(),
@@ -137,14 +110,10 @@ webhooks.post(list, async (c) => {
       .bind(row.id, row.spaceId, row.deviceId, row.name, row.rules, row.salt, row.createdAt),
     db.prepare('INSERT OR IGNORE INTO users(id) VALUES (?)').bind(memberOf(row.id)),
     db.prepare('INSERT INTO members(spaceId,userId,name) VALUES (?,?,?)').bind(row.spaceId, memberOf(row.id), row.name),
-    putGrant(db, row, grant),
+    setOwn(db, memberIn(row), grant),
   ]);
   c.header('Cache-Control', 'no-store');
   return c.json({ ...view(row, grant), secret: await secretOf(c.env, row) }, 201);
-});
-webhooks.get(one, async (c) => {
-  const row = await hook(c);
-  return c.json(view(row, await grantOf(c.env.DB, row)));
 });
 webhooks.patch(one, async (c) => {
   const row = await hook(c);
@@ -158,9 +127,10 @@ webhooks.patch(one, async (c) => {
   await db.batch([
     db.prepare('UPDATE webhooks SET name=?, rules=? WHERE id=?').bind(next.name, next.rules, row.id),
     db.prepare('UPDATE members SET name=? WHERE spaceId=? AND userId=?').bind(next.name, row.spaceId, memberOf(row.id)),
-    ...(input.grant ? [putGrant(db, row, input.grant)] : []),
+    ...(input.grant ? [setOwn(db, memberIn(row), input.grant)] : []),
   ]);
-  return c.json(view(next, input.grant ?? (await grantOf(db, row))));
+  if (input.grant) await refreshAll(c.env, [row.deviceId]);
+  return c.json(await viewNow(db, next));
 });
 webhooks.post(one + '/secret', async (c) => {
   const row = await hook(c);
@@ -172,6 +142,7 @@ webhooks.post(one + '/secret', async (c) => {
 webhooks.delete(one, async (c) => {
   const row = await hook(c);
   await c.env.DB.prepare('DELETE FROM webhooks WHERE id=?').bind(row.id).run();
+  await refreshAll(c.env, [row.deviceId]);
   return c.body(null, 204);
 });
 
@@ -210,32 +181,3 @@ webhooks.post('/hooks/:webhookId', async (c) => {
   const client = { device: row.deviceId, actor, socket: null };
   return reply(c, await sessionOf(c.env, row.deviceId).command(client, match.command), { matched: match.rule });
 });
-
-type Route = (
-  method: 'get' | 'post' | 'patch' | 'delete',
-  path: string,
-  summary: string,
-  status: number,
-  response?: z.ZodType,
-  input?: z.ZodType,
-) => void;
-/** Adds the webhook management routes to the OpenAPI document. */
-export function webhookRoutes(route: Route) {
-  const hook = z.object({
-    id: z.string(),
-    deviceId: z.string(),
-    name: z.string(),
-    url: z.string(),
-    rules: WebhookRulesSchema,
-    grant: GrantSchema,
-    createdAt: z.string(),
-  });
-  const list = '/devices/{deviceId}/webhooks';
-  const one = list + '/{webhookId}';
-  route('get', list, 'List webhooks', 200, z.array(hook));
-  route('post', list, 'Create a webhook, returns its secret once', 201, hook.extend({ secret: z.string() }), WebhookInput);
-  route('get', one, 'Read webhook', 200, hook);
-  route('patch', one, 'Update webhook name, rules or grant', 200, hook, WebhookUpdate);
-  route('post', one + '/secret', 'Rotate webhook secret, returns it once', 200, z.object({ secret: z.string() }));
-  route('delete', one, 'Delete webhook', 204);
-}

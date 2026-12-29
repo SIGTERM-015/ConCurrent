@@ -15,7 +15,7 @@ const leaving = {
 for (const [how, leave] of Object.entries(leaving))
   it(`stops when ${how}, and can hold again`, async () => {
     w.seed();
-    const page = await open(PHONE, { path: '/#/acceso' });
+    const page = await open(PHONE, { path: '/#/access' });
     await page.locator('.nav button', { hasText: 'Control' }).click();
     await linked(page);
     const { touch } = await holding(page);

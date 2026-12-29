@@ -1,17 +1,16 @@
 // The built Worker and web app as they are deployed, in the local Workers runtime, with a browser in front and
 // fake providers behind. Every outgoing request is answered here, so nothing can reach a real service.
 import { randomBytes } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { convertV4MiniflareOptions, fetch as fetchSocket, Miniflare } from 'miniflare';
 import { chromium } from 'playwright';
 import { createClerkStandIn, encodePublishableKey } from '../clerk.mjs';
 import { createProvidersServer } from '../providers.mjs';
-import { splitSqlStatements } from '../../scripts/setup-local.mjs';
+import { migrate } from '../../apps/worker/test/migrate.mjs';
 
 const CLERK_HOST = 'clerk.example.test';
 const output = new URL('../../apps/worker/.cloudflare/output/v1/workers/default/', import.meta.url);
-const migrations = new URL('../../apps/worker/migrations/', import.meta.url);
 
 export async function startWorld({ version } = {}) {
 	const clerk = createClerkStandIn({ issuer: `https://${CLERK_HOST}` });
@@ -22,15 +21,15 @@ export async function startWorld({ version } = {}) {
 	async function outbound(request) {
 		const url = new URL(request.url);
 		if (url.href === `https://${CLERK_HOST}/.well-known/jwks.json`) return Response.json({ keys: [clerk.jwk] });
-		if (url.host === 'broker.pishock.com') return fetchSocket(provider.url + url.pathname + url.search, { headers: { Upgrade: 'websocket' } });
-		if (url.host !== 'api.pishock.com' && url.host !== 'api.openshock.app') {
+		if (url.host === 'broker.pishock.com') return fetchSocket(provider + url.pathname + url.search, { headers: { Upgrade: 'websocket' } });
+		if (url.host !== 'api.pishock.com') {
 			unexpected.push(request.url);
 			return new Response(null, { status: 502 });
 		}
 		const body = request.method === 'GET' ? undefined : await request.text();
 		// Fetch sets these two itself, and in Node 22 it refuses a request that brings its own length.
 		const { host: _host, 'content-length': _length, ...headers } = Object.fromEntries(request.headers);
-		return fetch(provider.url + url.pathname + url.search, { method: request.method, headers, body });
+		return fetch(provider + url.pathname + url.search, { method: request.method, headers, body });
 	}
 
 	const config = JSON.parse(await readFile(new URL('worker.config.json', output), 'utf8'));
@@ -66,8 +65,7 @@ export async function startWorld({ version } = {}) {
 	);
 	const origin = (await mf.ready).origin;
 	const db = await mf.getD1Database('DB');
-	for (const file of (await readdir(migrations)).filter((f) => f.endsWith('.sql')).sort())
-		await db.batch(splitSqlStatements(await readFile(new URL(file, migrations), 'utf8')).map((sql) => db.prepare(sql)));
+	await migrate(db);
 
 	const browser = await chromium.launch();
 	const errors = [];
@@ -82,7 +80,7 @@ export async function startWorld({ version } = {}) {
 			locale: 'es-ES',
 			serviceWorkers: 'block',
 		});
-		await context.exposeFunction('__token', (sub) => clerk.mintToken({ sub, ttlSeconds }).token);
+		await context.exposeFunction('__token', (sub) => clerk.mintToken({ sub, ttlSeconds }));
 		await context.addInitScript((id) => {
 			if (id && !localStorage.getItem('clerk-user')) localStorage.setItem('clerk-user', id);
 		}, user);
@@ -164,6 +162,12 @@ export async function fingers(page) {
 			await send('touchEnd');
 		},
 	};
+}
+
+/** Unfolds the modes and takes one. */
+export async function pick(page, mode) {
+	await page.getByRole('button', { name: /^Modo: / }).tap();
+	await page.locator('.stack').getByRole('button', { name: mode, exact: true }).tap();
 }
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

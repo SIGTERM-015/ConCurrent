@@ -1,11 +1,11 @@
 package app.concurrent.android.cable
 
 import android.content.Context
-import android.net.Uri
 import android.util.AtomicFile
+import androidx.core.util.writeBytes
 import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
-import okhttp3.Request
+import app.concurrent.android.data.deviceRequest
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -23,11 +23,13 @@ data class CableKey(
     val view: String? = null,
     /** What was changed offline, `worn` or `pause`, and the server does not know yet. */
     val unsent: Set<String> = emptySet(),
+    /** Of the shocker, for a hub with OpenShock. Null for one with PiShock. */
+    val model: String? = null,
 ) {
+    val address get() = Address(shocker, model)
     val name: String? get() = view?.let { JSONObject(it).getString("name") }
 
-    fun request(path: String = ""): Request.Builder =
-        Request.Builder().url("$server/api/v1/devices/${Uri.encode(device)}$path").header("Authorization", "Bearer $secret")
+    fun request(path: String = "") = deviceRequest(server, device, secret, path)
 
     /** After a change made in the offline panel. It does as the server does. */
     fun changed(change: JSONObject): CableKey {
@@ -95,14 +97,14 @@ class CableKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyS
 
     fun turnedOff(): List<CableKey> = synchronized(LOCK) { read().off }
 
-    /** The answer of a set-up. The server already forgot the last key of each of its devices. */
+    /** The answer of a set-up. The keys that its devices had here are given back: the server lets a device have several. */
     fun save(keys: List<CableKey>) = change { saved ->
         val (again, others) = saved.keys.partition { old -> keys.any { it.device == old.device } }
         // The shocker is another device now.
-        val (moved, rest) = others.partition { old -> keys.any { it.shocker == old.shocker } }
+        val (moved, rest) = others.partition { old -> keys.any { it.address == old.address } }
         // Also what was changed before the mode was turned off here, when the server does not know yet.
         val known = saved.off + again
-        Saved(rest + keys.map { key -> known.findLast { it.device == key.device && it.view != null }?.let { key.copy(view = it.view, unsent = it.unsent) } ?: key }, saved.off + moved)
+        Saved(rest + keys.map { key -> known.findLast { it.device == key.device && it.view != null }?.let { key.copy(view = it.view, unsent = it.unsent) } ?: key }, saved.off + again.map { it.copy(unsent = emptySet()) } + moved)
     }
 
     /** Keys that the page made and this phone will not use. The server is told, or their devices could not be used at all. */
@@ -157,13 +159,15 @@ class CableKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyS
         CableKey(
             o.getString("device"), o.getInt("shocker"), o.getString("secret"), o.getString("server"),
             o.optString("view").ifEmpty { null }, o.getString("unsent").split(",").filter(String::isNotEmpty).toSet(),
+            // Those from before OpenShock have none.
+            o.optString("model").ifEmpty { null },
         )
     }
 
     private fun jsonOf(keys: List<CableKey>) = JSONArray(
         keys.map {
             JSONObject().put("device", it.device).put("shocker", it.shocker).put("secret", it.secret).put("server", it.server)
-                .put("view", it.view).put("unsent", it.unsent.joinToString(","))
+                .put("view", it.view).put("unsent", it.unsent.joinToString(",")).put("model", it.model)
         },
     )
 
@@ -171,15 +175,7 @@ class CableKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyS
         val before = read()
         val after = what(before)
         if (after == before) return
-        val bytes = cipher.encrypt(JSONObject().put("keys", jsonOf(after.keys)).put("off", jsonOf(after.off)).toString().toByteArray())
-        val out = file.startWrite()
-        try {
-            out.write(bytes)
-            file.finishWrite(out)
-        } catch (e: java.io.IOException) {
-            file.failWrite(out)
-            throw e
-        }
+        file.writeBytes(cipher.encrypt(JSONObject().put("keys", jsonOf(after.keys)).put("off", jsonOf(after.off)).toString().toByteArray()))
     }
 
     private companion object {

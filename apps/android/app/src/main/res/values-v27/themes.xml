@@ -8,6 +8,6 @@
         <item name="android:windowLightNavigationBar">@bool/light_bars</item>
         <item name="colorPrimary">@color/ink</item>
         <item name="colorPrimaryDark">@color/ink</item>
-        <item name="colorAccent">@color/accent</item>
+        <item name="colorAccent">@color/ink</item>
     </style>
 </resources>

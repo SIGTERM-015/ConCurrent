@@ -2,14 +2,15 @@
 // keeps. Here is whether this browser takes the notifications.
 import type { ApiClient } from '../api/client';
 import { language } from '../ui/language';
+import { storedText } from '../ui/stored';
 import { permission, subscribe } from './notice';
 
-const TOLD_KEY = 'concurrent-told';
+const told = storedText('concurrent-told');
 /** What this person said on this browser. Null is nothing yet. Another account here is asked again. */
 export type Taking = 'on' | 'off' | null;
 
 function saidBy(userId: string): Taking {
-  const [who, what] = (localStorage.getItem(TOLD_KEY) ?? '').split(' ');
+  const [who, what] = (told.read() ?? '').split(' ');
   return who === userId && (what === 'on' || what === 'off') ? what : null;
 }
 /** A yes lasts as long as the permission. When that has to be given again, so has the yes. */
@@ -20,7 +21,7 @@ export function takingOf(userId: string): Taking {
 }
 /** Whether the server may still have this browser for this person. */
 export const given = (userId: string) => saidBy(userId) === 'on';
-const say = (userId: string, what: 'on' | 'off') => localStorage.setItem(TOLD_KEY, `${userId} ${what}`);
+const say = (userId: string, what: 'on' | 'off') => told.write(`${userId} ${what}`);
 
 export const canTake = () => 'PushManager' in window && 'serviceWorker' in navigator;
 /** Safari on an iPhone only has notifications for a page on the home screen. */

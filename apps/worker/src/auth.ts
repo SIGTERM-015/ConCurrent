@@ -1,5 +1,6 @@
 import type { DeviceKeyShot } from '@concurrent/core';
 import { z } from 'zod';
+import { fromBase64url } from './bytes';
 
 export type AuthEnv = { CLERK_PUBLISHABLE_KEY: string };
 
@@ -26,7 +27,7 @@ export type Actor =
       shot: DeviceKeyShot | null;
       /** Made for the notification of a phone, so it may pause the device and take it off. */
       notice: boolean;
-      /** Made for the phone that has the hub on its cable, so it may also put the device on, and it takes the orders. */
+      /** Made for a phone or a computer that can have the hub on its cable, so it may also put the device on, and it takes the orders. */
       cable: boolean;
       expires: number;
     }
@@ -34,11 +35,7 @@ export type Actor =
   | { kind: 'integration'; id: string; session: string; userId: string; name: string; expires: number };
 
 const encoder = new TextEncoder();
-function decode(input: string) {
-  if (!/^[\w-]+$/.test(input)) throw new Error('Malformed token');
-  return Uint8Array.from(atob(input.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-}
-const json = (input: string) => JSON.parse(new TextDecoder().decode(decode(input))) as unknown;
+const json = (input: string) => JSON.parse(new TextDecoder().decode(fromBase64url(input))) as unknown;
 const rsa = { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
 const Keys = z.object({
   keys: z.array(
@@ -97,7 +94,7 @@ export function createVerifier(fetcher: typeof fetch = fetch) {
       );
       if (!jwk || !jwk.n || !jwk.e) return null;
       const key = await crypto.subtle.importKey('jwk', jwk, rsa, false, ['verify']);
-      return (await crypto.subtle.verify(rsa, key, decode(s), data))
+      return (await crypto.subtle.verify(rsa, key, fromBase64url(s), data))
         ? { kind: 'member', id: claims.sub, expires: claims.exp * 1000 }
         : null;
     } catch {

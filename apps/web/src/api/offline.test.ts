@@ -1,6 +1,7 @@
 import type { CableOrder, DeviceView, LiveFrame, StateFrame } from '@concurrent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ControlSession, PLAYING } from '../control/session';
+import { VIEW } from '../samples';
 import type { LiveLink } from './client';
 import { OfflineClient, type ConcurrentHub } from './offline';
 
@@ -19,22 +20,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const view: DeviceView = {
-  id: 'd1',
-  name: 'Collar',
-  spaceId: 's1',
-  kind: 'pishock',
-  owner: true,
-  ownerName: 'Ada',
-  linked: true,
-  cable: true,
-  shocker: 420,
-  worn: true, warn: null, told: false, takes: null, paused: false, pausedUntil: null, online: true, lastUse: null,
-  grant: { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 100, maxDuration: null, cooldown: 0, games: true, webhooks: true },
-};
-
 /** The app with the hub on its cable. It takes every order after `delay` ms, until told otherwise. */
-async function setup({ views = [view], delay = 20 } = {}) {
+async function setup({ views = [VIEW], delay = 20 } = {}) {
   const orders: Array<{ sent: number; device: string } & CableOrder> = [];
   const told: unknown[] = [];
   const hub: ConcurrentHub = {
@@ -261,6 +248,45 @@ describe('a shock on the cable', () => {
   });
 });
 
+describe('a hub with OpenShock', () => {
+  const shock: DeviceView = { ...VIEW, kind: 'openshock' };
+
+  // The app refuses anything under 300 ms for it.
+  it.each([
+    [900, [[0, 'vibrate', 30, 900], [900, 'stop']]],
+    [1050, [[0, 'vibrate', 30, 1000], [1050, 'stop']]],
+    [1100, [[0, 'vibrate', 30, 1000], [800, 'vibrate', 30, 300], [1100, 'stop']]],
+    [1850, [[0, 'vibrate', 30, 1000], [800, 'vibrate', 30, 1000], [1850, 'stop']]],
+  ])('gets no piece that is too short for it, and never more than was asked for (%i ms)', async (forMs, expected) => {
+    const { link, orders, frames } = await setup({ views: [shock] });
+    await hold(link, 2400, { level: 30, mode: 'vibrate', forMs });
+    expect(brief(orders)).toEqual(expected);
+    expect(errors(frames).filter((e) => e.type === 'error' && e.error !== 'release_required')).toEqual([]);
+  });
+
+  it('is stopped when a new level comes too late for a pulse of its own', async () => {
+    const { link, orders, frames } = await setup({ views: [shock] });
+    link.send({ type: 'hold', mode: 'vibrate', level: 30, forMs: 1000 });
+    await pass(400);
+    link.send({ type: 'hold', mode: 'vibrate', level: 30 });
+    await pass(400);
+    link.send({ type: 'hold', mode: 'vibrate', level: 10 });
+    await pass(1000);
+    expect(brief(orders)).toEqual([[0, 'vibrate', 30, 1000], [800, 'stop']]);
+    expect(errors(frames)).toEqual([]);
+  });
+});
+
+it('says that it goes over USB while something plays', async () => {
+  const { link, frames } = await setup();
+  link.send({ type: 'hold', mode: 'vibrate', level: 30 });
+  await pass(100);
+  expect(lastState(frames)).toMatchObject({ mode: 'vibrate', way: 'usb' });
+  link.send({ type: 'release' });
+  await pass(100);
+  expect(lastState(frames)).toMatchObject({ mode: null, way: null });
+});
+
 describe('when something is missing', () => {
   it('an order without an answer in 1500 ms has failed, and the output ends', async () => {
     const { app, link, orders, frames } = await setup();
@@ -275,7 +301,7 @@ describe('when something is missing', () => {
     link.send({ type: 'hold', mode: 'vibrate', level: 40 });
     await pass(100);
     app.takes = () => null;
-    say({ devices: [{ ...view, online: false }] });
+    say({ devices: [{ ...VIEW, online: false }] });
     expect(brief(orders)).toEqual([[0, 'vibrate', 40, 1000], [100, 'stop']]);
     await pass(6000);
     expect(frames).toContainEqual({ type: 'access' });
@@ -287,7 +313,7 @@ describe('when something is missing', () => {
     await pass(1000);
     expect(orders).toHaveLength(before);
     app.takes = () => true;
-    say({ devices: [view] });
+    say({ devices: [VIEW] });
     link.send({ type: 'release' });
     link.send({ type: 'hold', mode: 'vibrate', level: 40 });
     await pass(20);
@@ -295,9 +321,9 @@ describe('when something is missing', () => {
   });
 
   it('a device that lost its key is gone', async () => {
-    const { say, client, link, orders } = await setup({ views: [view, { ...view, id: 'd2' }] });
+    const { say, client, link, orders } = await setup({ views: [VIEW, { ...VIEW, id: 'd2' }] });
     link.send({ type: 'hold', mode: 'vibrate', level: 40 });
-    say({ devices: [{ ...view, id: 'd2' }] });
+    say({ devices: [{ ...VIEW, id: 'd2' }] });
     expect(orders.at(-1)).toMatchObject({ type: 'stop', device: 'd1' });
     expect((await client.devices()).map((d) => d.id)).toEqual(['d2']);
   });
@@ -344,7 +370,7 @@ describe('what the owner changes', () => {
 });
 
 it('several devices of one hub follow one print', async () => {
-  const { client, orders } = await setup({ views: [view, { ...view, id: 'd2', name: 'Banda' }] });
+  const { client, orders } = await setup({ views: [VIEW, { ...VIEW, id: 'd2', name: 'Banda' }] });
   const [first, second] = (await client.devices()).map((d) => new ControlSession(client, d));
   first!.connect();
   second!.connect();
@@ -357,9 +383,15 @@ it('several devices of one hub follow one print', async () => {
   expect(orders.map((o) => [o.sent, o.device, o.type])).toEqual([[0, 'd1', 'pulse'], [0, 'd2', 'pulse'], [100, 'd2', 'stop'], [100, 'd1', 'stop']]);
 });
 
+it('takes a device that the app kept from before a device could follow the account', async () => {
+  const { ownWarn: _, ...before } = VIEW;
+  const { device } = await setup({ views: [{ ...before, warn: 600 } as DeviceView] });
+  expect(device).toMatchObject({ id: 'd1', warn: 600, ownWarn: false });
+});
+
 it('takes a device from a newer server, and asks the server for nothing', async () => {
-  const { client, device } = await setup({ views: [{ ...view, ground: 'new', grant: { ...view.grant, dance: true } } as DeviceView] });
-  expect(device).toMatchObject({ id: 'd1', online: true, cap: 100, cable: false });
+  const { client, device } = await setup({ views: [{ ...VIEW, ground: 'new', grant: { ...VIEW.grant, dance: true } } as DeviceView] });
+  expect(device).toMatchObject({ id: 'd1', online: true, cap: 100, ways: [{ way: 'usb', online: true }] });
   expect(await client.me()).toMatchObject({ spaces: [] });
   await expect(client.history('d1')).rejects.toThrow('Offline');
 });

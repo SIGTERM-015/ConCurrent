@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.appcompat.app.AppCompatActivity
+import app.concurrent.android.AppColours
 import app.concurrent.android.AppLanguage
 import app.concurrent.android.LauncherActivity
 import app.concurrent.android.data.WidgetKeyStore
@@ -36,6 +37,7 @@ class CableReturnActivity : AppCompatActivity() {
         store.save(keys)
         AppLanguage.choose(this, intent.getStringExtra("language"))
         store.chooseTheme(intent.getStringExtra("theme"))
+        AppColours.choose(this, intent.getStringExtra("vision"))
         CableTellWorker.run(this)
         CableService.start(this)
         if (Build.VERSION.SDK_INT >= 33) asked.launch(Manifest.permission.POST_NOTIFICATIONS) else done()
@@ -64,11 +66,14 @@ class CableReturnActivity : AppCompatActivity() {
             val keys = List(list.length()) { i ->
                 val o = list.getJSONObject(i)
                 val shocker = o.get("shocker") as? Int ?: return null
-                val key = CableKey(o.getString("device"), shocker, o.getString("key"), server)
+                // It goes into the orders as it is.
+                val model = if (o.isNull("model")) null else o.getString("model")
+                if (model != null && (model !in OpenShock.MODELS || shocker > OpenShock.HIGHEST_ID)) return null
+                val key = CableKey(o.getString("device"), shocker, o.getString("key"), server, model = model)
                 if (shocker < 0 || !DEVICE.matches(key.device) || !SECRET.matches(key.secret)) return null
                 key
             }
-            return keys.takeIf { all -> all.distinctBy { it.device }.size == all.size && all.distinctBy { it.shocker }.size == all.size }
+            return keys.takeIf { all -> all.distinctBy { it.device }.size == all.size && all.distinctBy { it.address }.size == all.size }
         }
     }
 }

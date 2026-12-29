@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -171,10 +171,10 @@ test('PATHS watches everything that ships and ignores tests and docs', () => {
 		'apps/android/README.md',
 		'packages/core/src/contracts.test.ts',
 		'packages/drivers/test/pishock.test.ts',
-		'packages/drivers/README.md',
 		'packages/integrations/test/mcp.test.ts',
-		'docs/deploy.md',
-		'apps/docs/src/content/docs/quick-start.md',
+		'docs/README.md',
+		'docs/guide/deploy.md',
+		'docs/developers/api.md',
 		'README.md',
 		'e2e/providers.mjs',
 		'.github/workflows/ci.yml',
@@ -186,4 +186,18 @@ test('PATHS watches everything that ships and ignores tests and docs', () => {
 			assert.deepEqual(gitIo.log(baseSha, nextSha, PATHS, dir), []);
 		});
 	}
+});
+
+test('APP_PATHS counts what makes another Android app: its code and the rules of the offline panel', () => {
+	// A path that moved away would count nothing, and say nothing.
+	for (const path of APP_PATHS.filter((one) => !one.startsWith(':'))) assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path);
+	withGitRepo(({ dir, commitFile }) => {
+		const count = (file) => gitIo.countOf(commitFile(file, 'x\n', `feat: touch ${file}`), APP_PATHS, dir);
+		assert.equal(count('apps/android/app/src/main/a.kt'), 1);
+		assert.equal(count('apps/web/src/api/offline.ts'), 2);
+		assert.equal(count('apps/web/src/api/hub-device.ts'), 3);
+		assert.equal(count('apps/web/src/App.tsx'), 3);
+		assert.equal(count('apps/web/src/api/offline.test.ts'), 3);
+		assert.equal(count('apps/android/app/src/test/java/a.kt'), 3);
+	});
 });

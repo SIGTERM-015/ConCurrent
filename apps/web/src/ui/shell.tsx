@@ -4,7 +4,7 @@ import { useContext } from 'preact/hooks';
 import type { ControlState } from '../control/session';
 import { t } from './language';
 
-export type Shell = {
+type Shell = {
   /** Null when there is no device. */
   live: ControlState | null;
   /** The device `live` is about, when there are several. */

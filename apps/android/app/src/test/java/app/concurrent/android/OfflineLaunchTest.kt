@@ -6,14 +6,12 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import app.concurrent.android.cable.CableKey
 import app.concurrent.android.cable.CableKeyStore
 import app.concurrent.android.cable.HubInfo
 import app.concurrent.android.cable.OfflineActivity
-import app.concurrent.android.cable.Shocker
-import app.concurrent.android.data.KeyCipher
+import app.concurrent.android.cable.OpenShock
+import app.concurrent.android.cable.PiShock
 import app.concurrent.android.data.WidgetKeyStore
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -30,17 +28,11 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en")
 class OfflineLaunchTest {
-    private object Plain : KeyCipher {
-        override fun encrypt(plaintext: ByteArray) = plaintext
-        override fun decrypt(ciphertext: ByteArray) = ciphertext
-    }
-
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Before
     fun setUp() {
-        WidgetKeyStore.setTestCipherOverride(Plain)
-        runCatching { WorkManager.initialize(context, Configuration.Builder().build()) }
+        prepareStores(context)
     }
 
     @After
@@ -87,7 +79,10 @@ class OfflineLaunchTest {
 
     @Test
     fun `the set-up says what the hub has`() {
-        val hub = HubInfo(3, listOf(Shocker(420, false), Shocker(421, true)))
-        assertEquals("https://concurrent.sigterm.vodka/?cable=a-word&hub=Next&shockers=420%2C421&phone=robolectric", LauncherActivity.resolveSetUpUri("concurrent.sigterm.vodka", "a-word", hub).toString())
+        fun address(hub: HubInfo) = LauncherActivity.resolveSetUpUri("concurrent.sigterm.vodka", "a-word", hub).toString()
+        val piShock = PiShock(3, listOf(PiShock.Shocker(420, false), PiShock.Shocker(421, true)))
+        assertEquals("https://concurrent.sigterm.vodka/?cable=a-word&hub=Next&shockers=420%2C421&phone=robolectric", address(piShock))
+        // It does not know its shockers. The page does.
+        assertEquals("https://concurrent.sigterm.vodka/?cable=a-word&hub=Lite&firmware=openshock&phone=robolectric", address(OpenShock("Lite")))
     }
 }

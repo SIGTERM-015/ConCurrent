@@ -1,7 +1,12 @@
 import type { Grant, LiveMessage, StateFrame } from '@concurrent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, toDevice, type ApiClient, type LiveHandlers } from '../api/client';
+import { lent, QUIET } from '../samples';
 import { ControlSession, PLAYING } from './session';
+import type { Haptic } from './gesture';
+import { heartPlayer } from './heart';
+import { player } from './touch';
+import { choose } from './way';
 
 const START = new Date('2026-12-13T20:15:00Z').getTime();
 beforeEach(() => {
@@ -10,31 +15,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const quiet: StateFrame = {
-  type: 'state',
-  simulated: false,
-  mode: null,
-  requestedLevel: 0,
-  acknowledgedLevel: 0,
-  lastAckAt: null,
-  stopUnconfirmed: false,
-  busy: false,
-  warning: false,
-};
-const grant: Grant = {
-  view: true,
-  vibrate: true,
-  sound: true,
-  shock: true,
-  maxIntensity: 60,
-  maxDuration: 15,
-  cooldown: 0,
-  games: true,
-  webhooks: false,
-};
-
 /** A Worker that answers every message at once with what was asked, until told otherwise. */
-function setup({ owner = false, warn = undefined as number | undefined, id = 'd1' } = {}) {
+function setup({ owner = false, warn = undefined as number | undefined, id = 'd1', cap = 60, buzz = (_: Haptic) => {} } = {}) {
   const sent: LiveMessage[] = [];
   const at: number[] = [];
   const links: LiveHandlers[] = [];
@@ -49,7 +31,7 @@ function setup({ owner = false, warn = undefined as number | undefined, id = 'd1
           at.push(Date.now() - START);
           if (!world.answering) return true;
           const level = message.type === 'hold' ? message.level : 0;
-          handlers.onFrame({ ...quiet, mode: message.type === 'hold' && level > 0 ? message.mode : null, requestedLevel: level, acknowledgedLevel: level, lastAckAt: Date.now() });
+          handlers.onFrame({ ...QUIET, mode: message.type === 'hold' && level > 0 ? message.mode : null, requestedLevel: level, acknowledgedLevel: level, lastAckAt: Date.now() });
           return true;
         },
         close() {},
@@ -58,30 +40,11 @@ function setup({ owner = false, warn = undefined as number | undefined, id = 'd1
     stop: () => new Promise<StateFrame>((resolve, reject) => stops.push({ resolve, reject })),
     device: async () => device,
   } as unknown as ApiClient;
-  const device = toDevice({
-    id,
-    name: 'Collar',
-    spaceId: 's1',
-    kind: 'pishock',
-    owner,
-    ownerName: 'Inés',
-    linked: true,
-    cable: false,
-    shocker: null,
-    worn: true,
-    warn: null,
-    told: false,
-    takes: null,
-    paused: false,
-    pausedUntil: null,
-    online: null,
-    lastUse: null,
-    grant: { ...grant, ...(warn !== undefined && { warn }) },
-  });
+  const device = toDevice({ ...lent({ maxIntensity: cap, maxDuration: 15, ...(warn !== undefined && { warn }) }), id, owner });
   const changed = vi.fn();
-  const session = new ControlSession(api, device, () => {}, changed);
+  const session = new ControlSession(api, device, buzz, changed);
   session.connect();
-  links[0]!.onFrame(quiet);
+  links[0]!.onFrame(QUIET);
   return { ...world, world, session, changed };
 }
 const levels = (sent: LiveMessage[]) => sent.map((m) => (m.type === 'hold' ? m.level : m.type));
@@ -143,7 +106,7 @@ describe('holding', () => {
 });
 
 describe('playing by itself', () => {
-  it('follows a rhythm, rests at 0 without letting go, and stops on Parar', () => {
+  it('follows a rhythm, rests at 0 without letting go, and stops on Stop', () => {
     const { session, sent } = setup({ owner: true });
     session.play(PLAYING, (ms) => (ms % 1000 < 500 ? 40 : 0));
     vi.advanceTimersByTime(1100);
@@ -185,8 +148,8 @@ describe('playing by itself', () => {
 });
 
 describe('with a vibration before the shock', () => {
-  const warned: StateFrame = { ...quiet, mode: 'shock', warning: true };
-  const shocked: StateFrame = { ...quiet, mode: 'shock', requestedLevel: 20, acknowledgedLevel: 20 };
+  const warned: StateFrame = { ...QUIET, mode: 'shock', warning: true };
+  const shocked: StateFrame = { ...QUIET, mode: 'shock', requestedLevel: 20, acknowledgedLevel: 20 };
 
   it('asks for what this person chose, and only for a shock', () => {
     const { session, sent } = setup({ owner: true });
@@ -212,7 +175,7 @@ describe('with a vibration before the shock', () => {
     expect(session.state).toMatchObject({ holding: true, warning: true });
     links[0]!.onFrame(shocked);
     vi.advanceTimersByTime(300);
-    links[0]!.onFrame(quiet);
+    links[0]!.onFrame(QUIET);
     expect(session.state).toMatchObject({ holding: false, warning: false, notice: null });
     expect(levels(sent).at(-1)).toBe('release');
   });
@@ -235,10 +198,10 @@ describe('with a vibration before the shock', () => {
     links[0]!.onFrame({ ...shocked, busy: true });
     session.play(PLAYING, () => 20, 300);
     links[0]!.onFrame({ ...shocked, busy: true });
-    links[0]!.onFrame(quiet);
+    links[0]!.onFrame(QUIET);
     expect(session.state.holding).toBe(true);
     links[0]!.onFrame(warned);
-    links[0]!.onFrame(quiet);
+    links[0]!.onFrame(QUIET);
     expect(session.state.holding).toBe(false);
   });
 
@@ -255,14 +218,14 @@ describe('with a vibration before the shock', () => {
     // Quiet since then, which is not a lost link.
     expect(lead.session.state).toMatchObject({ holding: true, link: 'up' });
     other.links[0]!.onFrame(shocked);
-    other.links[0]!.onFrame(quiet);
+    other.links[0]!.onFrame(QUIET);
     expect(other.session.state.holding).toBe(false);
     expect(lead.session.state.holding).toBe(false);
   });
 });
 
 describe('the level on screen is the level sent', () => {
-  it('starts Electro at the agreed level, whatever was chosen for another mode', () => {
+  it('starts Shock at the agreed level, whatever was chosen for another mode', () => {
     const { session, sent } = setup({ owner: true });
     session.step(60);
     expect(session.state.level).toBe(80);
@@ -330,7 +293,7 @@ describe('when the Worker ends a hold', () => {
     // Not while the other person goes on.
     expect(session.press(1)).toBe(session.device.owner);
     session.release();
-    links[0]!.onFrame(quiet);
+    links[0]!.onFrame(QUIET);
     expect(session.state.busy).toBe(false);
     expect(session.press(1)).toBe(true);
   });
@@ -356,7 +319,7 @@ describe('when the Worker ends a hold', () => {
     vi.advanceTimersByTime(500);
     links[0]!.onFrame({ type: 'error', error: 'send_failed', detail: 'The cable phone is not connected' });
     links[0]!.onFrame({ type: 'error', error: 'release_required' });
-    expect(session.state).toMatchObject({ holding: false, notice: 'El móvil del cable no está conectado.' });
+    expect(session.state).toMatchObject({ holding: false, notice: 'El USB no está conectado.' });
     vi.advanceTimersByTime(2000);
     expect(levels(sent)).toEqual([20, 'release']);
     session.forget();
@@ -382,7 +345,7 @@ describe('losing the link', () => {
     expect(stops).toHaveLength(1);
     vi.advanceTimersByTime(250);
     expect(links).toHaveLength(2);
-    links[1]!.onFrame(quiet);
+    links[1]!.onFrame(QUIET);
     expect(session.state).toMatchObject({ link: 'up', holding: false, level: 20 });
     vi.advanceTimersByTime(5000);
     expect(levels(sent)).toEqual([20, 42]);
@@ -426,8 +389,8 @@ describe('losing the link', () => {
     links[0]!.onClose(1006);
     vi.advanceTimersByTime(250);
     expect(changed).not.toHaveBeenCalled();
-    links[1]!.onFrame(quiet);
-    links[1]!.onFrame(quiet);
+    links[1]!.onFrame(QUIET);
+    links[1]!.onFrame(QUIET);
     expect(changed).toHaveBeenCalledOnce();
   });
 
@@ -449,14 +412,14 @@ describe('losing the link', () => {
   });
 });
 
-describe('Parar', () => {
+describe('Stop', () => {
   it('lifts first and always calls the HTTP stop, held or not', async () => {
     const { session, sent, stops } = setup();
     session.press(1);
     void session.stop();
     expect(levels(sent)).toEqual([20, 'release']);
     expect(session.state).toMatchObject({ holding: false, stop: 'sending' });
-    stops[0]!.resolve(quiet);
+    stops[0]!.resolve(QUIET);
     await vi.advanceTimersByTimeAsync(0);
     expect(session.state.stop).toBe('done');
     await vi.advanceTimersByTimeAsync(1600);
@@ -472,14 +435,14 @@ describe('Parar', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(session.state).toMatchObject({ stop: 'failed', stopReason: 'PiShock no responde.' });
     void session.stop();
-    stops[1]!.resolve(quiet);
+    stops[1]!.resolve(QUIET);
     await vi.advanceTimersByTimeAsync(0);
     expect(session.state).toMatchObject({ stop: 'done', stopReason: null });
   });
 
   it('shows a stop nobody confirmed, whoever asked for it', () => {
     const { session, links } = setup();
-    links[0]!.onFrame({ ...quiet, stopUnconfirmed: true });
+    links[0]!.onFrame({ ...QUIET, stopUnconfirmed: true });
     expect(session.state.stopUnconfirmed).toBe(true);
   });
 });
@@ -489,4 +452,184 @@ it('releases when it closes in the middle of a hold', () => {
   session.press(1);
   session.close();
   expect(levels(sent)).toEqual([20, 'release']);
+});
+
+describe('the way', () => {
+  const both = [{ way: 'usb' as const, online: true }, { way: 'wifi' as const, online: true }];
+  const holdsOf = (sent: LiveMessage[]) => sent.filter((m) => m.type === 'hold').map(({ way, failover }) => ({ way, failover }));
+
+  it('goes with every message of a hold, also when it is chosen meanwhile, and only when there are two', () => {
+    const { session, sent } = setup({ id: 'two-ways' });
+    choose('two-ways', { way: 'wifi', failover: false });
+    session.press(1);
+    session.ways = both;
+    vi.advanceTimersByTime(400);
+    choose('two-ways', { way: 'usb', failover: true });
+    vi.advanceTimersByTime(400);
+    session.release(1);
+    expect(holdsOf(sent)).toEqual([{ way: undefined, failover: undefined }, { way: 'wifi', failover: false }, { way: 'usb', failover: undefined }]);
+  });
+
+  it('that is playing is what the server says', () => {
+    const { session, links } = setup();
+    links[0]!.onFrame({ ...QUIET, mode: 'vibrate', requestedLevel: 20, way: 'wifi' });
+    expect(session.state.way).toBe('wifi');
+    links[0]!.onFrame(QUIET);
+    expect(session.state.way).toBe(null);
+  });
+});
+
+describe('several devices together', () => {
+  /** One that leads and the ones that go along, by their caps. `owner` leads with 100. */
+  function group(lead: number | 'owner', ...caps: number[]) {
+    const first = lead === 'owner' ? setup({ owner: true }) : setup({ cap: lead });
+    const along = caps.map((cap, i) => setup({ cap, id: `a${i}` }));
+    first.session.lead(along.map((a) => a.session));
+    return { lead: first, along, all: [first, ...along] };
+  }
+  const sentBy = (all: Array<{ sent: LiveMessage[] }>) => all.map(({ sent }) => levels(sent));
+
+  it('sends each one its share while the finger moves, and stops them all', () => {
+    const { lead, all } = group('owner', 100, 40, 25, 0);
+    lead.session.press(1);
+    for (const level of [50, 100, 1, 0]) vi.advanceTimersByTime(100), lead.session.move(level);
+    vi.advanceTimersByTime(100);
+    lead.session.release(1);
+    expect(sentBy(all)).toEqual([
+      [20, 50, 100, 1, 0, 'release'],
+      [20, 50, 100, 1, 0, 'release'],
+      [8, 20, 40, 1, 0, 'release'],
+      [5, 12, 25, 1, 0, 'release'],
+      [],
+    ]);
+  });
+
+  it('begins at a fifth of each one when the one that leads has the low cap, and tops them all at once', () => {
+    const { lead, all } = group(25, 100, 40);
+    expect(lead.session.state.level).toBe(5);
+    lead.session.press(1);
+    vi.advanceTimersByTime(100);
+    lead.session.move(24);
+    expect(lead.session.state.atCap).toBe(false);
+    vi.advanceTimersByTime(100);
+    lead.session.move(60);
+    expect(lead.session.state).toMatchObject({ level: 25, atCap: true });
+    lead.session.release(1);
+    expect(sentBy(all)).toEqual([[5, 24, 25, 'release'], [20, 96, 100, 'release'], [8, 38, 40, 'release']]);
+  });
+
+  it('gives nobody more for going along: what was chosen alone is a share from then on', () => {
+    const lead = setup({ cap: 40 });
+    const other = setup({ owner: true, id: 'd2' });
+    lead.session.aim(40);
+    lead.session.lead([other.session]);
+    expect(lead.session.state.level).toBe(16);
+    lead.session.press(1);
+    lead.session.release(1);
+    expect(sentBy([lead, other])).toEqual([[16, 'release'], [40, 'release']]);
+    // Another one in its place changes nothing, and alone again it stays where it was.
+    const third = setup({ cap: 100, id: 'd3' });
+    lead.session.lead([third.session]);
+    expect(lead.session.state.level).toBe(16);
+    lead.session.lead([]);
+    expect(lead.session.state.level).toBe(16);
+  });
+
+  it('begins at the same fifth when the cap is under it, before and after a change of mode', () => {
+    const { lead } = group(10, 100);
+    expect(lead.session.state.level).toBe(2);
+    lead.session.selectMode('sound');
+    expect(lead.session.state.level).toBe(2);
+  });
+
+  it('goes back to that fifth with every mode, and after a drop', () => {
+    const { lead, along } = group(40, 100);
+    lead.session.aim(40);
+    lead.session.selectMode('shock');
+    expect(lead.session.state.level).toBe(8);
+    lead.session.aim(40);
+    lead.session.press(1);
+    expect(levels(along[0]!.sent)).toEqual([100]);
+    lead.session.lose();
+    lead.session.connect();
+    lead.links.at(-1)!.onFrame(QUIET);
+    expect(lead.session.state.level).toBe(8);
+  });
+
+  it('changes nothing for an owner whose devices all have 100', () => {
+    const { lead, all } = group('owner', 100, 100);
+    expect(lead.session.state.level).toBe(20);
+    lead.session.aim(37);
+    lead.session.press(1);
+    expect(sentBy(all)).toEqual([[37], [37], [37]]);
+  });
+
+  it('a rhythm, a pulse and a tap keep the share too', () => {
+    const { lead, all } = group(40, 100);
+    lead.session.play(PLAYING, player(() => ({ rhythm: 'pulse', speed: 100, range: [10, 30] })));
+    vi.advanceTimersByTime(550);
+    lead.session.release(PLAYING);
+    expect(sentBy(all)).toEqual([[30, 30, 0, 'release'], [75, 75, 0, 'release']]);
+    for (const { sent } of all) sent.length = 0;
+    lead.session.play(PLAYING, heartPlayer(() => ({ rule: 'above', limit: 100, range: [5, 20], bpm: 120 })));
+    lead.session.release(PLAYING);
+    expect(sentBy(all)).toEqual([[20, 'release'], [50, 'release']]);
+    for (const { sent } of all) sent.length = 0;
+    lead.session.play(PLAYING, () => 13, 300);
+    vi.advanceTimersByTime(300);
+    // The one that leads says it when its time is over, and again when everyone's is.
+    expect(sentBy(all)).toEqual([[13, 'release', 'release'], [32, 'release']]);
+  });
+
+  it('one that is changed for another in the middle of a hold lets go, and the new one waits for the next touch', () => {
+    const { lead, along } = group('owner', 40);
+    lead.session.press(1);
+    const now = setup({ cap: 10, id: 'a0' });
+    lead.session.lead([now.session]);
+    vi.advanceTimersByTime(100);
+    lead.session.move(100);
+    expect(sentBy([lead, ...along, now])).toEqual([[20, 100], [8, 'release'], []]);
+    lead.session.release(1);
+    lead.session.press(2);
+    expect(levels(now.sent)).toEqual([2]);
+    // The one that leads is closed when its own cap changes, and takes everyone with it.
+    lead.session.close();
+    expect(levels(now.sent)).toEqual([2, 'release']);
+  });
+
+  it('knocks at the top of the one that leads, and not of the others', () => {
+    const felt: Haptic[] = [];
+    const lead = setup({ cap: 40, buzz: (pattern) => felt.push(pattern) });
+    lead.session.lead([setup({ cap: 10, id: 'low' }).session]);
+    lead.session.press(1);
+    lead.session.move(39);
+    lead.session.move(40);
+    expect(felt).toEqual([11, 7, [22, 18, 55]]);
+  });
+
+  it('one that leads with a cap of 0 sends nothing to anyone', () => {
+    const { lead, all } = group(0, 100);
+    expect(lead.session.press(1)).toBe(false);
+    lead.session.aim(50);
+    expect(lead.session.state.level).toBe(0);
+    expect(sentBy(all)).toEqual([[], []]);
+  });
+});
+
+describe('leaving a device', () => {
+  it('is settled only once the device said that the output ended', () => {
+    const { session, world, links } = setup();
+    expect(session.settled()).toBe(true);
+    session.press(1);
+    world.answering = false;
+    session.release(1);
+    expect(session.settled()).toBe(false);
+    // An answer to a message that was on its way.
+    links[0]!.onFrame({ ...QUIET, mode: 'vibrate', requestedLevel: 20, acknowledgedLevel: 20 });
+    expect(session.settled()).toBe(false);
+    links[0]!.onFrame({ ...QUIET, stopUnconfirmed: true });
+    expect(session.settled()).toBe(false);
+    links[0]!.onFrame(QUIET);
+    expect(session.settled()).toBe(true);
+  });
 });

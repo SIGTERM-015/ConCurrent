@@ -1,14 +1,9 @@
 import { readdir, readFile } from 'node:fs/promises';
+import { splitSqlStatements } from '../../../scripts/setup-local.mjs';
 
-/** Applies every migration in order. Triggers hold semicolons inside BEGIN..END, so those are kept whole. */
-export async function migrate(db) {
-  const dir = new URL('../migrations/', import.meta.url);
-  for (const file of (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort()) {
-    const sql = (await readFile(new URL(file, dir), 'utf8')).replace(/^--.*$/gm, '');
-    const statements = sql
-      .match(/\s*(?:CREATE TRIGGER[\s\S]*?END;|[^;]+;)/g)
-      .map((s) => s.trim())
-      .filter((s) => s !== ';');
-    await db.batch(statements.map((s) => db.prepare(s)));
-  }
+const dir = new URL('../migrations/', import.meta.url);
+/** Applies every migration in order, or only the one with this name. */
+export async function migrate(db, only) {
+  for (const file of only ? [only] : (await readdir(dir)).filter((f) => f.endsWith('.sql')).sort())
+    await db.batch(splitSqlStatements(await readFile(new URL(file, dir), 'utf8')).map((sql) => db.prepare(sql)));
 }

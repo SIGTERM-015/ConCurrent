@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { linked, open, PHONE, shot, w } from './harness.mjs';
+import { linked, open, PHONE, shot, w, fits } from './harness.mjs';
 
 const url = 'https://github.com/SIGTERM-015/ConCurrent/releases/download/v0.2.0-nightly.1/concurrent.apk';
 const releases = (revision) => [{ prerelease: true, assets: [{ label: `Android app, revision ${revision}`, browser_download_url: url }] }];
@@ -23,8 +23,8 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
     await strip(page).waitFor();
     expect(new URL(page.url()).search).toBe('');
     expect(await page.getByRole('link', { name: 'Descargar' }).getAttribute('href')).toBe(url);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
-    await shot(page, `actualizar-${size}`);
+    await fits(page);
+    await shot(page, `update-${size}`);
     await page.getByRole('button', { name: 'Luego' }).click();
     await strip(page).waitFor({ state: 'detached' });
     await page.reload();

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { linked, open, PHONE, shot, until, w } from './harness.mjs';
+import { linked, open, PHONE, shot, until, w, fits } from './harness.mjs';
 
 // Only an Android phone has the app and its push service. This stands in for both.
 const app = (permission) => `(() => {
@@ -38,7 +38,7 @@ it('gives the app a key for its notification the first time the device is put on
   await light(page);
   await row(page, /^Quitar la notificación/).waitFor();
   await page.waitForTimeout(150);
-  await shot(page, 'notificacion-phone');
+  await shot(page, 'notification-phone');
   await row(page, /^Quitar la notificación/).click();
   await until(() => w.keys.length === 0);
   // They said no, so putting it on does not ask again.
@@ -70,7 +70,7 @@ it('turns it on from the light, and makes another key when the app was installed
   expect(w.keys[0].id).not.toBe(first.id);
 });
 
-it('is off here too once its key is removed in Access, on this phone or on another', async () => {
+it('is off here too once its key is removed from the device, on this phone or on another', async () => {
   w.seed();
   const page = await openApp();
   const turnOn = async (keysMade) => {
@@ -80,8 +80,7 @@ it('is off here too once its key is removed in Access, on this phone or on anoth
   };
   await linked(page);
   await turnOn(1);
-  await row(page, 'Acceso').click();
-  await page.getByText('Avanzado').click();
+  await page.evaluate(() => (location.hash = '#/access/integrations'));
   await row(page, 'Quitar Notificación de Android').click();
   await until(() => w.keys.length === 0);
   await row(page, 'Control').click();
@@ -101,8 +100,8 @@ it('offers it to who already wears the device, and again when the app lacks the 
   const page = await openApp();
   await strip(page).waitFor();
   await page.waitForTimeout(150);
-  await shot(page, 'notificacion-ofrecida');
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await shot(page, 'notification-offered');
+  await fits(page);
   await page.getByRole('button', { name: 'Activar' }).click();
   await until(() => w.keys.length === 1);
   await strip(page).waitFor({ state: 'detached' });
@@ -138,6 +137,20 @@ it('tells the app the language chosen in the page, once, and only an app that as
   expect(await tags(older)).toEqual([]);
 });
 
+it('tells the app the colours chosen in the page, without loading it again', async () => {
+  w.seed();
+  const page = await openApp('granted', '/?android=1&language=es&colours=normal');
+  await linked(page);
+  expect(new URL(page.url()).search).toBe('');
+  expect(await tags(page)).toEqual([]);
+  await page.getByRole('button', { name: 'Tu cuenta' }).click();
+  await page.getByRole('button', { name: /^Daltonismo/ }).click();
+  await until(async () => (await tags(page)).length === 1);
+  await page.getByRole('button', { name: 'Oscuro' }).click();
+  await page.waitForTimeout(200);
+  expect(await tags(page)).toEqual(['app-colours~cvd']);
+});
+
 it('says so when the phone does not allow it, and offers nothing in a browser', async () => {
   w.seed();
   const page = await openApp('denied');
@@ -147,7 +160,7 @@ it('says so when the phone does not allow it, and offers nothing in a browser', 
   await page.getByRole('dialog', { name: 'Notificaciones bloqueadas' }).waitFor();
   await page.getByText(/^Reinicia el móvil/).waitFor();
   await page.waitForTimeout(150);
-  await shot(page, 'bloqueadas');
+  await shot(page, 'blocked');
   expect(keys()).toEqual([]);
   const browser = await openApp('granted', '/');
   await linked(browser);

@@ -3,6 +3,7 @@ package app.concurrent.android.widget
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import app.concurrent.android.AppColours
 import app.concurrent.android.R
 import app.concurrent.android.data.WidgetShot
 import java.text.NumberFormat
@@ -37,6 +38,8 @@ data class WidgetDisplayState(
     val waiting: Boolean = false,
     /** A long shot is playing, so the button stops it. */
     val running: Boolean = false,
+    /** Those of [AppColours]. */
+    val colours: String = AppColours.NORMAL,
 )
 
 object WidgetFormatting {

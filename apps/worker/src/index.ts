@@ -2,10 +2,7 @@ import type { Env } from './access';
 import { app } from './app';
 import { sweep } from './oauth';
 
-export { app };
 export { DeviceSession } from './session';
-export type { Env };
-export type { DeviceDriver, DriverCommand, DriverResult, DriverStatus } from '@concurrent/core';
 
 /** The privacy page says it: apps/web/src/screens/Legal.tsx. */
 const LOG_DAYS = 30;

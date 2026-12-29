@@ -5,13 +5,12 @@ import type {
   DriverCommand,
   DriverDependencies,
   DriverMode,
-  DriverResult,
   DriverStatus,
   PulseTiming,
   ShockerOption,
 } from '@concurrent/core';
 import { Broker } from './broker.ts';
-import { ProviderHttp } from './http.ts';
+import { ProviderHttp, type NumberResult, type SendResult, type StatusTexts } from './http.ts';
 
 export const PISHOCK_BASE_URL = 'https://api.pishock.com';
 export const PISHOCK_BROKER_URL = 'https://broker.pishock.com/v2';
@@ -33,19 +32,23 @@ export const NUDGE_MS = 300;
 type PiShockAccount = Extract<Account, { kind: 'pishock' }>;
 const OPERATION: Record<DriverMode, 0 | 1 | 2> = { shock: 0, vibrate: 1, sound: 2 };
 const LETTER: Record<DriverMode, 's' | 'v' | 'b'> = { shock: 's', vibrate: 'v', sound: 'b' };
-const TEXTS = {
-  405: 'share does not allow this mode',
-  406: 'hub needs V3 firmware',
-  410: 'share is locked',
-  412: 'intensity is above the limit set in PiShock',
-  416: 'duration is above the limit set in PiShock',
-  503: 'shocker or share is paused',
+const TEXTS: StatusTexts = {
+  refusals: {
+    403: 'permission denied',
+    405: 'share does not allow this mode',
+    410: 'share is locked',
+    412: 'intensity is above the limit set in PiShock',
+    416: 'duration is above the limit set in PiShock',
+    503: 'shocker or share is paused',
+  },
+  failures: { 406: 'hub needs V3 firmware' },
 };
 
 const Owned = z.array(z.object({ ShockerId: z.int(), Name: z.string(), IsV3: z.boolean(), Paused: z.boolean().optional() }));
 const Shared = z.array(
   z.object({
     ShareCode: z.string(),
+    Id: z.int().optional(),
     Name: z.string(),
     OwnedBy: z.string(),
     IsV3: z.boolean(),
@@ -159,7 +162,7 @@ export class PiShockDriver implements DeviceDriver {
     return broker.publish(route.target, { id: route.id, m, i, d, r, l: route.log });
   }
 
-  #operate(Operation: 0 | 1 | 2, Intensity: number, Duration: number): Promise<DriverResult> {
+  #operate(Operation: 0 | 1 | 2, Intensity: number, Duration: number): Promise<SendResult> {
     this.#heardAt = Date.now();
     return this.#http.post(this.#path, {
       AgentName: 'ConCurrent',
@@ -170,13 +173,14 @@ export class PiShockDriver implements DeviceDriver {
     });
   }
 
-  async send(command: DriverCommand): Promise<DriverResult> {
+  async send(command: DriverCommand): Promise<SendResult> {
     const duration = Math.min(Math.floor(command.durationMs), MAX_MS);
     if (duration < PISHOCK_TIMING.minMs) return { ok: false, error: `PiShock needs at least ${PISHOCK_TIMING.minMs} ms` };
     const turn = ++this.#latest;
     // The broker does not report the limits set in PiShock. HTTP refuses such a command and says why.
     const refused = this.#live !== null && !this.#live.route.allows(command, duration);
-    if (!refused && duration >= BROKER_MIN_MS && (await this.#publish(LETTER[command.mode], command.intensity, duration))) {
+    const published = !refused && duration >= BROKER_MIN_MS && this.#live?.broker.open === true;
+    if (published && (await this.#publish(LETTER[command.mode], command.intensity, duration))) {
       this.#prepare();
       return { ok: true };
     }
@@ -186,14 +190,15 @@ export class PiShockDriver implements DeviceDriver {
     const result = await operated;
     // The limits known here are old. The next connection reads them again.
     if (refused && result.ok) this.#live?.broker.close();
-    return result;
+    // What the broker did not answer may have reached the hub.
+    return published && !result.ok ? { ...result, unsure: true } : result;
   }
 
   /**
    * The broker has a command that ends an output. The HTTP API has not: a vibration at 0 is the closest it accepts,
    * and nobody documents that it cuts a running pulse. What bounds the output is that pulses are short.
    */
-  async stop(): Promise<DriverResult> {
+  async stop(): Promise<SendResult> {
     const turn = ++this.#latest;
     const ended = this.#publish('e', 0, 0);
     const late = new Promise<false>((resolve) => setTimeout(() => resolve(false), STOP_ANSWER_MS));
@@ -228,6 +233,14 @@ export class PiShockDriver implements DeviceDriver {
   }
 }
 
+/** The number of the shocker in its hub. */
+export async function piShockNumber(account: PiShockAccount, remoteId: string, deps: DriverDependencies = {}): Promise<NumberResult> {
+  const [type, id] = remoteId.split(':');
+  if (type === 'shocker') return { ok: true, number: Number(id) };
+  const found = await http(account, deps).get('/Share/GetShared', (json) => SharedRoute.parse(json).find((s) => s.ShareCode === id)?.Id);
+  return found.ok ? { ok: true, number: found.data ?? null } : found;
+}
+
 export async function listPiShockShockers(
   account: PiShockAccount,
   deps: DriverDependencies = {},
@@ -248,12 +261,14 @@ export async function listPiShockShockers(
         remoteId: `shocker:${s.ShockerId}`,
         name: s.Name,
         shared: false,
+        number: s.ShockerId,
         problem: problem(s.IsV3, s.Paused === true),
       })),
       ...shared.data.map((s) => ({
         remoteId: `share:${s.ShareCode}`,
         name: `${s.Name} (${s.OwnedBy})`,
         shared: true,
+        number: s.Id ?? null,
         problem: problem(s.IsV3, s.Paused || s.SharePaused || s.Locked),
       })),
     ],

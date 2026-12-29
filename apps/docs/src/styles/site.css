@@ -139,7 +139,7 @@ nav.sidebar a[aria-current='page'] {
 	font-weight: 600;
 }
 
-/* Status badges: one look in the title, the sidebar and the feature lists. */
+/* The status badges of the feature list. */
 .cc-status {
 	display: inline-flex;
 	align-items: center;
@@ -168,20 +168,6 @@ nav.sidebar a[aria-current='page'] {
 }
 .cc-status--built::before {
 	background: currentColor;
-}
-.cc-status--partial::before {
-	background: linear-gradient(90deg, currentColor 50%, transparent 50%);
-}
-.cc-status--planned {
-	color: var(--cc-text-muted);
-	border-style: dashed;
-}
-nav.sidebar .sl-badge.cc-status {
-	font-size: 0.68rem;
-	padding: 0.08em 0.5em;
-}
-a[aria-current='page'] .cc-status {
-	color: var(--cc-text);
 }
 
 /* The landing page drops the frame around its first panel. */

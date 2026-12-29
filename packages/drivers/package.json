@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "zod": "^4.3.0",
+    "zod": "4.6.7",
     "@concurrent/core": "workspace:*"
   },
   "devDependencies": {

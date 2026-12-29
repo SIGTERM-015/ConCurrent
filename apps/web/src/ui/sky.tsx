@@ -3,8 +3,9 @@
 // the app goes with it.
 import { useRef } from 'preact/hooks';
 import { appIntent, inNightlyApp } from '../control/notice';
+import { storedText } from './stored';
 
-const KEY = 'concurrent-sky';
+const chosen = storedText('concurrent-sky');
 export const SKIES = ['dusk', 'aurora'] as const;
 export type Sky = (typeof SKIES)[number];
 
@@ -14,12 +15,8 @@ export const iconOf = (sky: Sky) => (sky === 'aurora' ? '/nightly/aurora/icon.sv
 
 /** Null until they find the second one. */
 export function sky(): Sky | null {
-  try {
-    const saved = localStorage.getItem(KEY);
-    return SKIES.find((s) => s === saved) ?? null;
-  } catch {
-    return null;
-  }
+  const saved = chosen.read();
+  return SKIES.find((s) => s === saved) ?? null;
 }
 
 function apply(next: Sky) {
@@ -29,11 +26,7 @@ function apply(next: Sky) {
 }
 
 export function setSky(next: Sky) {
-  try {
-    localStorage.setItem(KEY, next);
-  } catch {
-    /* It lasts as long as the page. */
-  }
+  chosen.write(next);
   apply(next);
   // The app changes its icon and shows nothing: IconActivity.
   if (inNightlyApp()) location.href = appIntent(`icon/${next}`, true, {});

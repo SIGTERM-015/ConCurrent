@@ -11,6 +11,8 @@ after(() => world?.close());
 const SHOCKER = DEFAULT_PISHOCK.owned[0].ShockerId;
 const STATE = 'a-word-of-the-app-0123';
 const print = (page) => page.getByRole('button', { name: /^Huella\./ });
+/** With one device, its name on Control opens the ways to it, and with one way it opens nothing. */
+const name = (page) => page.locator('.name button');
 
 /** The app on the phone that has the hub: it takes every order and says so. */
 async function plug(device, key) {
@@ -27,7 +29,7 @@ async function plug(device, key) {
 	return phone;
 }
 
-test('with the hub on a cable everything goes through the phone, and nothing through PiShock', async (t) => {
+test('a hub on the cable of a phone gets its orders there, and through PiShock when the phone is not there', async (t) => {
 	const owner = await world.person({ user: 'user_owner' });
 	await owner.goto(world.origin);
 	const { device, link } = await owner.evaluate(async ({ username, apiKey, shocker }) => {
@@ -42,7 +44,7 @@ test('with the hub on a cable everything goes through the phone, and nothing thr
 		const connection = await call('POST', `/spaces/${space.id}/connections`, { label: 'Casa', account: { kind: 'pishock', username, apiKey } });
 		await call('PUT', `/devices/${device.id}/link`, { connectionId: connection.id, remoteId: `shocker:${shocker}` });
 		const grant = { view: true, vibrate: true, sound: false, shock: false, maxIntensity: 30, maxDuration: 10, cooldown: 0, games: false, webhooks: false };
-		return { device: device.id, link: (await call('POST', `/devices/${device.id}/invitations`, { kind: 'guest', grant })).id };
+		return { device: device.id, link: (await call('POST', `/spaces/${space.id}/invitations`, { kind: 'guest', grant, devices: [device.id] })).id };
 	}, { username: DEFAULT_PISHOCK.username, apiKey: DEFAULT_PISHOCK.apiKey, shocker: SHOCKER });
 	const guest = await world.person();
 	await guest.goto(`${world.origin}/g/${link}`);
@@ -52,9 +54,10 @@ test('with the hub on a cable everything goes through the phone, and nothing thr
 	await t.test('the page pairs the shocker with its device, and gives the app a key', async () => {
 		await owner.goto(`${world.origin}/?cable=${STATE}&hub=Next&shockers=${SHOCKER},999&phone=Pixel%209`);
 		await owner.getByRole('heading', { name: 'PiShock Next' }).waitFor();
-		assert.equal(await owner.getByLabel(`Shocker ${SHOCKER}`).inputValue(), device);
-		assert.equal(await owner.getByLabel('Shocker 999').inputValue(), '');
-		await owner.getByRole('button', { name: 'Activar el modo cable' }).tap();
+		// PiShock says its number, so nobody is asked. The other one is nobody's, and only added if somebody marks it.
+		await owner.locator('.formrow', { hasText: `Shocker ${SHOCKER}` }).getByText('Collar').waitFor();
+		assert.equal(await owner.getByRole('checkbox', { name: 'Shocker 999' }).isChecked(), false);
+		await owner.getByRole('button', { name: 'Activar USB' }).tap();
 		const href = await owner.getByRole('link', { name: 'Volver a la app' }).getAttribute('href');
 		const extras = Object.fromEntries([...href.matchAll(/S\.(\w+)=([^;]*);/g)].map(([, name, value]) => [name, decodeURIComponent(value)]));
 		assert.equal(extras.state, STATE);
@@ -79,24 +82,42 @@ test('with the hub on a cable everything goes through the phone, and nothing thr
 		assert.deepEqual(world.providers.commands, []);
 	});
 
-	await t.test('without the phone nothing is sent, not even through PiShock', async () => {
+	await t.test('without the phone, who wants USB only sends nothing', async () => {
+		await name(guest).tap();
+		await guest.getByRole('heading', { name: 'Conexión' }).waitFor();
+		await guest.getByRole('radio', { name: 'USB' }).check();
+		await guest.getByRole('checkbox', { name: 'Cambiar si falla' }).uncheck();
+		await guest.getByRole('button', { name: 'Listo' }).tap();
 		phone.ws.close();
-		await guest.getByText('El móvil del cable no está conectado').waitFor();
 		await touch.down(1, print(guest));
+		await guest.locator('.stamp', { hasText: 'Sin USB' }).waitFor();
 		await sleep(1500);
 		await touch.up(1);
 		assert.deepEqual(world.providers.commands, []);
 	});
 
-	await t.test('turning it off gives the device back to PiShock', async () => {
-		await owner.goto(`${world.origin}/#aparatos`);
-		await owner.getByRole('button', { name: /Collar/ }).first().tap();
-		await owner.getByRole('button', { name: 'Desactivar el modo cable' }).tap();
-		await owner.getByText('Hecho').waitFor();
+	await t.test('without the phone the others go through PiShock', async () => {
+		await guest.evaluate(() => localStorage.removeItem('concurrent-ways'));
 		await guest.reload();
 		await guest.locator('.dot.good').waitFor();
 		await touch.down(1, print(guest));
 		await until(() => world.providers.commands.some((c) => c.intensity > 0), 'PiShock');
+		await touch.up(1);
+		await until(() => world.sent().at(-1) === 'stop', 'the stop');
+	});
+
+	await t.test('turning USB off leaves the device with PiShock', async () => {
+		await owner.goto(`${world.origin}/#devices`);
+		await owner.getByRole('link', { name: /^Collar/ }).tap();
+		await owner.getByRole('link', { name: /^Conexión/ }).tap();
+		await owner.getByRole('button', { name: 'Quitar USB de Pixel 9' }).tap();
+		await owner.getByText('Hecho').waitFor();
+		await guest.reload();
+		await guest.locator('.dot.good').waitFor();
+		assert.equal(await name(guest).count(), 0);
+		const before = world.providers.commands.length;
+		await touch.down(1, print(guest));
+		await until(() => world.providers.commands.slice(before).some((c) => c.intensity > 0), 'PiShock');
 		await touch.up(1);
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');
 	});

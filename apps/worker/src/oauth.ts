@@ -1,13 +1,15 @@
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
-import { ConsentInputSchema, docsOf, GrantSchema, type ConsentAnswer, type ConsentView, type DriverMode, type Grant, type IntegrationView } from '@concurrent/core';
+import { ConsentInputSchema, docsOf, GrantSchema, isOver, MODES, PauseSchema, PUBLIC_NAME, type ConsentAnswer, type ConsentView, type DriverMode, type Grant, type IntegrationView } from '@concurrent/core';
+import { readText } from '@concurrent/drivers';
 import { z } from 'zod';
-import { access, canView, refreshAll, type AppEnv, type Env } from './access';
+import { access, canView, personOf, refreshAll, type AppEnv, type Env } from './access';
 import type { Actor } from './auth';
+import { base64url, hashSecret, newSecret } from './bytes';
 import { body } from './http';
-import { base64url, hashSecret, newSecret } from './keys';
+import { pausedAs, readGrant } from './permissions';
 import { channelOf } from './version';
-import { underLimit } from './webhooks';
+import { underLimit } from './limits';
 
 // The OAuth 2.1 authorization server of this API. A person authorises a program on some devices, with a grant for each,
 // and the program gets tokens. What a token may do is settled in `access()`, on every command.
@@ -15,7 +17,6 @@ import { underLimit } from './webhooks';
 export const TOKEN_PREFIX = 'co_';
 /** The authorization endpoint is a page of the app: the consent screen. */
 export const AUTHORIZE = '/oauth/authorize';
-const MODES = ['vibrate', 'sound', 'shock'] as const;
 /** Any of them brings `view`, without which a program cannot tell which devices it has. */
 export const SCOPES = ['view', ...MODES] as const;
 const CODE_MS = 60_000;
@@ -92,8 +93,6 @@ function sameRedirect(registered: string, asked: string) {
 }
 
 const MAX_DOCUMENT = 16 * 1024;
-/** A public name on the usual port: not an address, not a name of an inside network. */
-const PUBLIC_NAME = /^(?!.*\.(?:localhost|local|internal|intranet|lan|home|corp|test|invalid|onion|arpa)$)(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/;
 /** Reads what a program says of itself at the address it has for an id. Whoever sends a person here chose that address. */
 async function readDocument(id: string, ownHost: string): Promise<Client | null> {
   const url = parseUrl(id);
@@ -101,14 +100,11 @@ async function readDocument(id: string, ownHost: string): Promise<Client | null>
   if (!PUBLIC_NAME.test(url.hostname) || url.hostname === ownHost) return null;
   try {
     // A redirect could lead anywhere, so it is not followed.
-    const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(5000), headers: { Accept: 'application/json' } });
-    if (response.status !== 200 || !response.body) return null;
-    let text = '';
-    const decoder = new TextDecoder();
-    for await (const chunk of response.body) {
-      text += decoder.decode(chunk as Uint8Array, { stream: true });
-      if (text.length > MAX_DOCUMENT) return null;
-    }
+    const signal = AbortSignal.timeout(5000);
+    const response = await fetch(url, { redirect: 'manual', signal, headers: { Accept: 'application/json' } });
+    if (response.status !== 200) return null;
+    const text = await readText(response, MAX_DOCUMENT, signal);
+    if (text === null) return null;
     const document = MetadataDocument.parse(JSON.parse(text));
     if (document.client_id !== id) return null;
     return { id, name: document.client_name || url.hostname, redirectUris: document.redirect_uris, secretHash: null };
@@ -124,7 +120,7 @@ async function registered(db: D1Database, id: string): Promise<Client | null> {
 
 // The question and the answer
 
-type Question = { client: Client; redirectUri: string; challenge: string; view: ConsentView };
+type Question = { client: Client; redirectUri: string; challenge: string; /** Whether it asked for the MCP server. */ mcp: boolean; view: ConsentView };
 /** The address of the program with an answer on it. */
 function answer(c: Context<AppEnv>, redirectUri: string, state: string | null, what: Record<string, string>) {
   const url = new URL(redirectUri);
@@ -136,13 +132,8 @@ const ownResource = (c: Context, resource: string | null | undefined) => {
   const { origin } = new URL(c.req.url);
   return !resource || [origin, origin + '/', origin + '/mcp', origin + '/api/v1'].includes(resource);
 };
-function member(c: Context<AppEnv>) {
-  const actor = c.get('actor');
-  if (actor.kind !== 'member') throw new HTTPException(403, { message: 'member_required' });
-  return actor;
-}
 async function question(c: Context<AppEnv>): Promise<Question> {
-  const { id: userId } = member(c);
+  const { id: userId } = personOf(c);
   const { searchParams: query, hostname } = new URL(c.req.url);
   const get = (name: string) => query.get(name);
   const id = get('client_id') ?? '';
@@ -171,6 +162,7 @@ async function question(c: Context<AppEnv>): Promise<Question> {
     client,
     redirectUri,
     challenge,
+    mcp: get('resource') === new URL(c.req.url).origin + '/mcp',
     view: {
       name: client.name,
       returnsTo: returnsTo(redirectUri),
@@ -182,7 +174,7 @@ async function question(c: Context<AppEnv>): Promise<Question> {
 }
 function checkGrant(grant: Grant, asked: readonly DriverMode[]) {
   if (grant.games || grant.webhooks || MODES.some((mode) => grant[mode] && !asked.includes(mode))) throw new HTTPException(400, { message: 'not_asked' });
-  if (grant.expiresAt && Date.parse(grant.expiresAt) <= Date.now()) throw new HTTPException(400, { message: 'expired' });
+  if (isOver(grant)) throw new HTTPException(400, { message: 'expired' });
 }
 
 const devicesOf = async (db: D1Database, authorization: string) =>
@@ -213,11 +205,11 @@ export const sweep = (db: D1Database, now: number) =>
 export const consent = new Hono<AppEnv>();
 consent.get('/oauth/request', async (c) => c.json((await question(c)).view));
 consent.post('/oauth/request', async (c) => {
-  const { client, redirectUri, challenge, view } = await question(c);
+  const { client, redirectUri, challenge, mcp, view } = await question(c);
   if (view.problem) throw new HTTPException(400, { message: view.problem });
   const input = await body(c, ConsentInputSchema);
   checkGrant(input.grant, view.modes);
-  const actor = member(c);
+  const actor = personOf(c);
   const db = c.env.DB;
   const devices = [...new Set(input.devices)];
   for (const device of devices) if (!canView(await access(db, actor, device))) throw new HTTPException(404, { message: 'device_not_found' });
@@ -230,10 +222,10 @@ consent.post('/oauth/request', async (c) => {
   await db.batch([
     db
       .prepare(
-        `INSERT INTO oauth_authorizations(id,userId,clientId,name,returnsTo,modes,createdAt) VALUES (?,?,?,?,?,?,?)
-        ON CONFLICT(userId,clientId) DO UPDATE SET name=excluded.name,returnsTo=excluded.returnsTo,modes=excluded.modes`,
+        `INSERT INTO oauth_authorizations(id,userId,clientId,name,returnsTo,modes,mcp,createdAt) VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(userId,clientId) DO UPDATE SET name=excluded.name,returnsTo=excluded.returnsTo,modes=excluded.modes,mcp=excluded.mcp`,
       )
-      .bind(crypto.randomUUID(), actor.id, client.id, client.name, view.returnsTo ?? '', JSON.stringify(view.modes), now),
+      .bind(crypto.randomUUID(), actor.id, client.id, client.name, view.returnsTo ?? '', JSON.stringify(view.modes), Number(mcp), now),
     db.prepare(`DELETE FROM oauth_grants WHERE authorizationId=(${mine})`).bind(actor.id, client.id),
     db
       .prepare(
@@ -253,15 +245,15 @@ consent.post('/oauth/request', async (c) => {
 
 const list = '/devices/:deviceId/integrations';
 const one = list + '/:integrationId';
-type Row = Pick<IntegrationView, 'id' | 'name' | 'userName'> & { returnsTo: string; modes: string; policy: string; userId: string; spaceId: string };
+type Row = Pick<IntegrationView, 'id' | 'name' | 'userName'> & { returnsTo: string; modes: string; mcp: number; policy: string; userId: string; spaceId: string };
 /** The owner of a device sees every integration on it. Anyone else sees the ones they authorised. */
 async function integrationsOn(c: Context<AppEnv>, owned = false) {
-  const actor = member(c);
+  const actor = personOf(c);
   const deviceId = c.req.param('deviceId')!;
   const permission = await access(c.env.DB, actor, deviceId);
   if (!permission || (owned && !permission.owner)) throw new HTTPException(404, { message: 'device_not_found' });
   const rows = await c.env.DB.prepare(
-    `SELECT a.id,a.name,a.returnsTo,a.modes,a.userId,g.policy,g.spaceId,m.name AS userName FROM oauth_grants g
+    `SELECT a.id,a.name,a.returnsTo,a.modes,a.mcp,a.userId,g.policy,g.spaceId,m.name AS userName FROM oauth_grants g
     JOIN oauth_authorizations a ON a.id=g.authorizationId JOIN members m ON m.spaceId=g.spaceId AND m.userId=g.userId
     WHERE g.deviceId=?1 AND (?2 OR g.userId=?3) AND EXISTS (SELECT 1 FROM oauth_tokens WHERE authorizationId=a.id AND expiresAt>?4)
     ORDER BY a.createdAt,a.id`,
@@ -281,13 +273,14 @@ const viewOf = (row: Row, userId: string, grant: Grant): IntegrationView => ({
   name: row.name,
   returnsTo: row.returnsTo || null,
   modes: modesOf(row),
+  mcp: row.mcp === 1,
   mine: row.userId === userId,
   userName: row.userName,
   grant,
 });
 consent.get(list, async (c) => {
   const { actor, rows } = await integrationsOn(c);
-  return c.json(rows.map((row) => viewOf(row, actor.id, GrantSchema.parse(JSON.parse(row.policy)))));
+  return c.json(rows.map((row) => viewOf(row, actor.id, readGrant(row.policy))));
 });
 consent.put(one + '/grant', async (c) => {
   const { actor, deviceId, rows } = await integrationsOn(c, true);
@@ -297,6 +290,17 @@ consent.put(one + '/grant', async (c) => {
   await c.env.DB.prepare('UPDATE oauth_grants SET policy=? WHERE authorizationId=? AND deviceId=?').bind(JSON.stringify(grant), row.id, deviceId).run();
   await refreshAll(c.env, [deviceId]);
   return c.json(viewOf(row, actor.id, grant));
+});
+consent.patch(one + '/grant', async (c) => {
+  const { actor, deviceId, rows } = await integrationsOn(c, true);
+  const row = find(c, rows);
+  const { paused } = await body(c, PauseSchema);
+  const policy = await c.env.DB.prepare(`UPDATE oauth_grants SET policy=${pausedAs('policy', '?1')} WHERE authorizationId=?2 AND deviceId=?3 RETURNING policy`)
+    .bind(Number(paused), row.id, deviceId)
+    .first<string>('policy');
+  if (!policy) throw new HTTPException(404, { message: 'integration_not_found' });
+  await refreshAll(c.env, [deviceId]);
+  return c.json(viewOf(row, actor.id, readGrant(policy)));
 });
 consent.delete(one, async (c) => {
   const { actor, rows } = await integrationsOn(c);
@@ -335,7 +339,7 @@ oauth.get('/.well-known/oauth-authorization-server', (c) => {
     code_challenge_methods_supported: ['S256'],
     authorization_response_iss_parameter_supported: true,
     client_id_metadata_document_supported: true,
-    service_documentation: docsOf(channelOf(c.env.VERSION)) + 'oauth/',
+    service_documentation: docsOf(channelOf(c.env.VERSION)) + 'developers/oauth/',
   });
 });
 for (const path of ['', '/mcp'])
@@ -419,7 +423,7 @@ async function newTokens(line: string, now: number) {
 }
 async function tokenAnswer(c: Context<AppEnv>, authorization: string, { access, refresh }: { access: string; refresh: string }) {
   const rows = await c.env.DB.prepare('SELECT policy FROM oauth_grants WHERE authorizationId=?').bind(authorization).all<{ policy: string }>();
-  const grants = rows.results.map(({ policy }) => GrantSchema.parse(JSON.parse(policy)));
+  const grants = rows.results.map(({ policy }) => readGrant(policy));
   const scope = SCOPES.filter((name) => name === 'view' || grants.some((grant) => grant[name])).join(' ');
   return c.json({ access_token: access, token_type: 'Bearer', expires_in: ACCESS_MS / 1000, refresh_token: refresh, scope });
 }
@@ -442,7 +446,7 @@ oauth.post('/oauth/token', async (c) => {
       .first<{ authorizationId: string; redirectUri: string; challenge: string; used: number; expiresAt: number; clientId: string }>();
     if (!row || row.clientId !== client || (fields.redirect_uri ?? row.redirectUri) !== row.redirectUri) return bad();
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fields.code_verifier ?? ''));
-    if (base64url(new Uint8Array(digest)) !== row.challenge) return bad();
+    if (base64url(digest) !== row.challenge) return bad();
     const line = newSecret();
     const tokens = await newTokens(line, now);
     // Both at once, so that of two requests with one code only one gets tokens.

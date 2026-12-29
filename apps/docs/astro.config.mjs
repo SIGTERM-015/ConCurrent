@@ -1,20 +1,25 @@
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
-import { BASE, REPO, SIDEBAR, SITE } from './site.mjs';
+import { readFileSync } from 'node:fs';
+import { BASE, indexOf, MOVED, REPO, SITE } from './site.mjs';
+
+const { home, sections } = indexOf(readFileSync(new URL('../../docs/README.md', import.meta.url), 'utf8'));
 
 export default defineConfig({
 	site: SITE,
 	base: BASE || '/',
 	trailingSlash: 'always',
-	redirects: { '/': `${BASE}/introduction/` },
+	redirects: Object.fromEntries(Object.entries(MOVED).map(([from, to]) => [`/${from}`, to === 'index' ? `${BASE}/` : `${BASE}/${to}/`])),
+	// The pages and their pictures are in /docs, and the icon and the sky in the app.
+	vite: { server: { fs: { allow: ['../..'] } } },
 	integrations: [
 		starlight({
 			title: 'ConCurrent',
-			description: 'A shared remote for PiShock and OpenShock devices, on one Cloudflare Worker.',
+			description: home.tagline,
 			defaultLocale: 'root',
 			locales: { root: { label: 'English', lang: 'en' } },
 			social: [{ icon: 'github', label: 'GitHub', href: REPO }],
-			editLink: { baseUrl: `${REPO}/edit/main/apps/docs/` },
+			markdown: { processedDirs: ['../../docs'] },
 			credits: false,
 			customCss: [
 				'@fontsource-variable/gelasio/wght.css',
@@ -44,10 +49,11 @@ export default defineConfig({
 				Header: './src/components/Header.astro',
 				Hero: './src/components/Hero.astro',
 				PageTitle: './src/components/PageTitle.astro',
+				Sidebar: './src/components/Sidebar.astro',
 				SiteTitle: './src/components/SiteTitle.astro',
 			},
 			routeMiddleware: './src/route-data.ts',
-			sidebar: SIDEBAR,
+			sidebar: sections.map(({ label, groups }) => ({ label, items: groups.map((group) => ({ label: group.label, items: group.pages.map(({ id }) => id) })) })),
 		}),
 	],
 });

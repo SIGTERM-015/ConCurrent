@@ -57,7 +57,7 @@ class WidgetTapActivity : Activity() {
 
     private suspend fun perform(context: Context, widgetId: Int, entry: WidgetKeyEntry, tap: WidgetTap) {
         val glanceId = GlanceAppWidgetManager(context).getGlanceIdBy(widgetId)
-        val api = DeviceApiClient.create()
+        val api = DeviceApiClient()
         when (tap) {
             WidgetTap.STOP -> executeStop(context, glanceId, entry, api)
             WidgetTap.SEND -> entry.shot?.let { executeSend(context, glanceId, entry, it, api) }

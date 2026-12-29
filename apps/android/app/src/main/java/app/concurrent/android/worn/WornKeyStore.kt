@@ -2,6 +2,7 @@ package app.concurrent.android.worn
 
 import android.content.Context
 import android.util.AtomicFile
+import androidx.core.util.writeBytes
 import app.concurrent.android.BuildConfig
 import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
@@ -41,15 +42,7 @@ class WornKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeySt
     private fun read(): JSONObject = runCatching { JSONObject(String(cipher.decrypt(file.readFully()))) }.getOrDefault(JSONObject())
 
     private fun change(what: JSONObject.() -> Unit): Unit = synchronized(LOCK) {
-        val bytes = cipher.encrypt(read().apply(what).toString().toByteArray())
-        val out = file.startWrite()
-        try {
-            out.write(bytes)
-            file.finishWrite(out)
-        } catch (e: java.io.IOException) {
-            file.failWrite(out)
-            throw e
-        }
+        file.writeBytes(cipher.encrypt(read().apply(what).toString().toByteArray()))
     }
 
     private companion object {

@@ -1,0 +1,11 @@
+[
+  { "name": "taking it off", "before": { "worn": true, "paused": false, "pausedUntil": null }, "change": { "worn": false }, "after": { "worn": false, "paused": false, "pausedUntil": null } },
+  { "name": "taking it off ends a pause that had an end", "before": { "worn": true, "paused": true, "pausedUntil": "2099-01-01T10:00:00.000Z" }, "change": { "worn": false }, "after": { "worn": false, "paused": false, "pausedUntil": null } },
+  { "name": "taking it off leaves a pause without an end", "before": { "worn": true, "paused": true, "pausedUntil": null }, "change": { "worn": false }, "after": { "worn": false, "paused": true, "pausedUntil": null } },
+  { "name": "putting it on leaves a pause without an end", "before": { "worn": false, "paused": true, "pausedUntil": null }, "change": { "worn": true }, "after": { "worn": true, "paused": true, "pausedUntil": null } },
+  { "name": "putting it on leaves a pause with an end", "before": { "worn": false, "paused": true, "pausedUntil": "2099-01-01T10:00:00.000Z" }, "change": { "worn": true }, "after": { "worn": true, "paused": true, "pausedUntil": "2099-01-01T10:00:00.000Z" } },
+  { "name": "a pause until a moment", "before": { "worn": true, "paused": false, "pausedUntil": null }, "change": { "pausedUntil": "2099-01-01T10:00:00.000Z" }, "after": { "worn": true, "paused": true, "pausedUntil": "2099-01-01T10:00:00.000Z" } },
+  { "name": "more time", "before": { "worn": true, "paused": true, "pausedUntil": "2099-01-01T10:00:00.000Z" }, "change": { "pausedUntil": "2099-01-01T10:10:00.000Z" }, "after": { "worn": true, "paused": true, "pausedUntil": "2099-01-01T10:10:00.000Z" } },
+  { "name": "a pause without an end takes the end of the one before", "before": { "worn": true, "paused": true, "pausedUntil": "2099-01-01T10:00:00.000Z" }, "change": { "paused": true }, "after": { "worn": true, "paused": true, "pausedUntil": null } },
+  { "name": "ending a pause", "before": { "worn": true, "paused": true, "pausedUntil": "2099-01-01T10:00:00.000Z" }, "change": { "paused": false }, "after": { "worn": true, "paused": false, "pausedUntil": null } }
+]

@@ -15,6 +15,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -60,6 +61,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.concurrent.android.AppColours
 import app.concurrent.android.AppLanguage.inAppLanguage
 import app.concurrent.android.LauncherActivity
 import app.concurrent.android.R
@@ -79,7 +81,18 @@ private val PaperColor = ColorProvider(day = Color(0xFFF6F0E2), night = Color(0x
 private val PlateColor = ColorProvider(day = Color(0xFFEEE3CF), night = Color(0xFF261B21))
 private val InkColor = ColorProvider(day = Color(0xFF421D37), night = Color(0xFFDCCDBD))
 private val MutedColor = ColorProvider(day = Color(0xFF6A535C), night = Color(0xFFA99799))
-private val AccentColor = ColorProvider(day = Color(0xFFA84423), night = Color(0xFFE0805C))
+private val BadColor = ColorProvider(day = Color(0xFF8F1049), night = Color(0xFFF58FB2))
+
+/** The ink of a vibration or a sound, and the one that is only of Electro: `--live` and `--hot` in styles.css. */
+private class Inks(val live: GlanceColor, val hot: GlanceColor)
+private val Normal = Inks(InkColor, ColorProvider(day = Color(0xFFA84423), night = Color(0xFFE0805C)))
+private val Cvd = Inks(ColorProvider(day = Color(0xFF1E2254), night = Color(0xFFA9CFF8)), ColorProvider(day = Color(0xFFB93000), night = Color(0xFFEE7220)))
+private val Achroma = Inks(ColorProvider(day = Color(0xFF0B0305), night = Color(0xFFFEF8EA)), ColorProvider(day = Color(0xFF7B622D), night = Color(0xFFB07A5C)))
+private fun inksOf(colours: String) = when (colours) {
+    "cvd" -> Cvd
+    "achroma" -> Achroma
+    else -> Normal
+}
 
 private val WIDE = 270.dp
 private val TALL = 136.dp
@@ -156,6 +169,7 @@ class DeviceWidget : GlanceAppWidget() {
                 feedbackKind = feedbackKind,
                 feedbackText = prefs[WidgetStateKeys.FEEDBACK_TEXT],
                 waiting = prefs[WidgetStateKeys.WAITING] ?: false,
+                colours = AppColours.of(context),
                 running = feedbackKind == WidgetFeedbackKind.STOP_UNCONFIRMED ||
                     (prefs[WidgetStateKeys.RUNNING_UNTIL] ?: 0) > System.currentTimeMillis(),
             )
@@ -182,7 +196,7 @@ class DeviceWidget : GlanceAppWidget() {
             context: Context,
             glanceId: GlanceId,
             entry: WidgetKeyEntry,
-            api: DeviceApiClient = DeviceApiClient.create(),
+            api: DeviceApiClient = DeviceApiClient(),
         ) {
             val result = api.fetchState(entry)
             applyStateResult(context, glanceId, entry, result)
@@ -276,7 +290,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                     text = display.feedbackText?.takeIf { it.isNotBlank() } ?: display.statusLine,
                     style = TextStyle(
                         color = when (display.feedbackKind) {
-                            WidgetFeedbackKind.STOP_UNCONFIRMED, WidgetFeedbackKind.REFUSED -> AccentColor
+                            WidgetFeedbackKind.STOP_UNCONFIRMED, WidgetFeedbackKind.REFUSED -> BadColor
                             WidgetFeedbackKind.STOPPED, WidgetFeedbackKind.SENT -> InkColor
                             WidgetFeedbackKind.NONE -> MutedColor
                         },
@@ -294,7 +308,8 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
             Pill(context.getString(R.string.state_unconfigured), InkColor, PaperColor, GlanceModifier.fillMaxWidth().height(44.dp).clickable(configure))
             return@Column
         }
-        val tint = if (shot.mode == "shock") AccentColor else InkColor
+        val inks = inksOf(display.colours)
+        val tint = if (shot.mode == "shock") inks.hot else inks.live
         val switches = shot.modes.size > 1 && size.height >= TALL
         if (switches) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
@@ -304,7 +319,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                     Pill(
                         WidgetFormatting.modeLabel(context, mode),
                         if (chosen) tint else PlateColor,
-                        if (chosen) PaperColor else if (mode == "shock") AccentColor else MutedColor,
+                        if (chosen) PaperColor else if (mode == "shock") inks.hot else MutedColor,
                         GlanceModifier.defaultWeight().height(36.dp).clickable(on(WidgetTap.valueOf(mode.uppercase()))),
                         small = size.width < WIDE,
                     )
@@ -329,6 +344,8 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                 tint,
                 PaperColor,
                 GlanceModifier.defaultWeight().height(44.dp).clickable(on(if (display.running) WidgetTap.STOP else WidgetTap.SEND)),
+                // Without the names of the modes, only the colour would say which one it is.
+                mode = shot.mode.takeIf { size.width < WIDE && !display.waiting && !display.running },
             )
             Spacer(modifier = GlanceModifier.width(6.dp))
             Step("+", R.string.button_more, on(WidgetTap.MORE))
@@ -337,10 +354,30 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
 }
 
 @Composable
-private fun Pill(text: String, back: GlanceColor, ink: GlanceColor, modifier: GlanceModifier, small: Boolean = false) {
-    Box(modifier = modifier.background(back).cornerRadius(22.dp), contentAlignment = Alignment.Center) {
+private fun Pill(text: String, back: GlanceColor, ink: GlanceColor, modifier: GlanceModifier, small: Boolean = false, mode: String? = null) {
+    val context = LocalContext.current
+    Row(
+        modifier = modifier.background(back).cornerRadius(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (mode != null) {
+            Image(
+                provider = ImageProvider(symbolOf(mode)),
+                contentDescription = WidgetFormatting.modeLabel(context, mode),
+                modifier = GlanceModifier.size(20.dp),
+                colorFilter = ColorFilter.tint(ink),
+            )
+            Spacer(modifier = GlanceModifier.width(6.dp))
+        }
         Text(text = text, style = TextStyle(color = ink, fontSize = if (small) 11.sp else 14.sp, fontWeight = FontWeight.Bold), maxLines = 1)
     }
+}
+
+private fun symbolOf(mode: String) = when (mode) {
+    "shock" -> R.drawable.ic_mode_shock
+    "sound" -> R.drawable.ic_mode_sound
+    else -> R.drawable.ic_mode_vibrate
 }
 
 @Composable
@@ -369,6 +406,22 @@ private suspend fun showWaiting(context: Context, glanceId: GlanceId) {
     }.onFailure { Log.w("ConCurrent", "Widget redraw failed", it) }
 }
 
+/** What a tap did. [runsUntil] is for a shot that can still be stopped. */
+private suspend fun showDone(context: Context, glanceId: GlanceId, entry: WidgetKeyEntry, statusLine: String, kind: WidgetFeedbackKind, text: String, runsUntil: Long? = null) {
+    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+        prefs.toMutablePreferences().apply {
+            this[WidgetStateKeys.WAITING] = false
+            if (runsUntil != null) this[WidgetStateKeys.RUNNING_UNTIL] = runsUntil else remove(WidgetStateKeys.RUNNING_UNTIL)
+            this[WidgetStateKeys.CONFIGURED] = true
+            this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
+            this[WidgetStateKeys.STATUS_LINE] = statusLine
+            this[WidgetStateKeys.FEEDBACK_KIND] = kind.name
+            this[WidgetStateKeys.FEEDBACK_TEXT] = text
+        }
+    }
+    DeviceWidget().update(context, glanceId)
+}
+
 suspend fun executeStop(
     context: Context,
     glanceId: GlanceId,
@@ -394,18 +447,7 @@ suspend fun executeStop(
     }
 
     busy.join()
-    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-        prefs.toMutablePreferences().apply {
-            this[WidgetStateKeys.WAITING] = false
-            remove(WidgetStateKeys.RUNNING_UNTIL)
-            this[WidgetStateKeys.CONFIGURED] = true
-            this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
-            this[WidgetStateKeys.STATUS_LINE] = statusLine
-            this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
-            this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
-        }
-    }
-    DeviceWidget().update(context, glanceId)
+    showDone(context, glanceId, entry, statusLine, feedbackKind, feedbackText)
     result
 }
 
@@ -443,18 +485,7 @@ suspend fun executeSend(
     }
 
     busy.join()
-    updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-        prefs.toMutablePreferences().apply {
-            this[WidgetStateKeys.WAITING] = false
-            if (runsUntil != null) this[WidgetStateKeys.RUNNING_UNTIL] = runsUntil else remove(WidgetStateKeys.RUNNING_UNTIL)
-            this[WidgetStateKeys.CONFIGURED] = true
-            this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
-            this[WidgetStateKeys.STATUS_LINE] = statusLine
-            this[WidgetStateKeys.FEEDBACK_KIND] = feedbackKind.name
-            this[WidgetStateKeys.FEEDBACK_TEXT] = feedbackText
-        }
-    }
-    DeviceWidget().update(context, glanceId)
+    showDone(context, glanceId, entry, statusLine, feedbackKind, feedbackText, runsUntil)
     // When it is over the widget says so.
     if (sent) WidgetRefreshWorker.runAfter(context, shot.durationMs + 500L)
     result
@@ -467,7 +498,7 @@ class WidgetRefreshWorker(
     override suspend fun doWork(): Result {
         val manager = GlanceAppWidgetManager(applicationContext)
         val store = WidgetKeyStore.create(applicationContext)
-        val api = DeviceApiClient.create()
+        val api = DeviceApiClient()
         val ids = manager.getGlanceIds(DeviceWidget::class.java)
         for (glanceId in ids) {
             val appWidgetId = runCatching { manager.getAppWidgetId(glanceId) }.getOrDefault(AppWidgetManager.INVALID_APPWIDGET_ID)

@@ -1,9 +1,9 @@
 // The page is always the latest. The Android app around it is installed by hand from GitHub, so the page tells when
 // there is a newer one. Most releases leave the app as it was: each says which revision of the app it carries.
 import { z } from 'zod';
+import { storedJson, storedText } from '../ui/stored';
 
-const APP_KEY = 'concurrent-app-build';
-const LATER_KEY = 'concurrent-app-later';
+const later = storedText('concurrent-app-later');
 const RELEASES = 'https://api.github.com/repos/SIGTERM-015/ConCurrent/releases?per_page=100';
 const DOWNLOADS = 'https://github.com/SIGTERM-015/ConCurrent/releases/download/';
 
@@ -14,7 +14,9 @@ const ReleasesSchema = z.array(
   }),
 );
 /** Nightly and stable are two apps, and one cannot update the other. */
-export type Installed = { version: string; revision: number; nightly: boolean };
+const InstalledSchema = z.object({ version: z.string(), revision: z.number(), nightly: z.boolean() });
+export type Installed = z.infer<typeof InstalledSchema>;
+const app = storedJson('concurrent-app-build', InstalledSchema.nullable(), null, 'sessionStorage');
 export type Update = { revision: number; url: string };
 
 /** What an app from our releases says of itself in the address it opens. One that somebody built says nothing. */
@@ -22,7 +24,9 @@ export function installedIn(query: URLSearchParams): Installed | null {
   const version = query.get('version') ?? '', revision = Number(query.get('revision'));
   return version && Number.isInteger(revision) && revision > 0 ? { version, revision, nightly: query.get('app') === 'nightly' } : null;
 }
-export const noteInstalled = (app: Installed) => sessionStorage.setItem(APP_KEY, JSON.stringify(app));
+export const noteInstalled = app.write;
+/** The app that this page is open in. Null when it says nothing of itself. */
+export const installed = app.read;
 
 /** The newest app of the same channel, when it is newer than this one. */
 export function newerIn(releases: unknown, { revision, nightly }: Installed): Update | null {
@@ -34,12 +38,12 @@ export function newerIn(releases: unknown, { revision, nightly }: Installed): Up
 }
 
 export async function findUpdate(): Promise<Update | null> {
-  const saved = sessionStorage.getItem(APP_KEY);
-  if (!saved) return null;
+  const app = installed();
+  if (!app) return null;
   const response = await fetch(RELEASES, { headers: { Accept: 'application/vnd.github+json' }, credentials: 'omit', referrerPolicy: 'no-referrer' });
-  return response.ok ? newerIn(await response.json(), JSON.parse(saved) as Installed) : null;
+  return response.ok ? newerIn(await response.json(), app) : null;
 }
 
 /** "Later" holds until there is another one. */
-export const postponed = ({ revision }: Update) => localStorage.getItem(LATER_KEY) === String(revision);
-export const postpone = ({ revision }: Update) => localStorage.setItem(LATER_KEY, String(revision));
+export const postponed = ({ revision }: Update) => later.read() === String(revision);
+export const postpone = ({ revision }: Update) => later.write(String(revision));

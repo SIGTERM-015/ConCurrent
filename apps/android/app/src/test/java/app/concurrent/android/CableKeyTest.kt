@@ -5,17 +5,15 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import app.concurrent.android.cable.CableKey
 import app.concurrent.android.cable.CableKeyStore
 import app.concurrent.android.cable.CableTellWorker
 import app.concurrent.android.cable.CableReturnActivity
-import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,11 +34,6 @@ import java.time.Instant
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en")
 class CableKeyTest {
-    private object Xor : KeyCipher {
-        override fun encrypt(plaintext: ByteArray) = plaintext.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
-        override fun decrypt(ciphertext: ByteArray) = encrypt(ciphertext)
-    }
-
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val secretA = "ck_" + "a".repeat(43)
     private val secretB = "ck_" + "b".repeat(43)
@@ -49,8 +42,7 @@ class CableKeyTest {
 
     @Before
     fun setUp() {
-        WidgetKeyStore.setTestCipherOverride(Xor)
-        runCatching { WorkManager.initialize(context, Configuration.Builder().build()) }
+        prepareStores(context, XorCipher)
         store = CableKeyStore(context)
     }
 
@@ -72,11 +64,32 @@ class CableKeyTest {
     }
 
     @Test
-    fun `a second set-up takes the place of the first, and gives back the key of a device that lost its shocker`() {
+    fun `a second set-up takes the place of the first, and gives back its key and that of a device that lost its shocker`() {
         store.save(listOf(CableKey("dev-1", 420, secretA, site, view()), CableKey("dev-2", 421, secretB, site)))
         val again = "ck_" + "c".repeat(43)
         store.save(listOf(CableKey("dev-1", 421, again, site)))
         assertEquals(listOf(CableKey("dev-1", 421, again, site, view())), store.all())
+        assertEquals(listOf(secretA, secretB), store.turnedOff().map { it.secret })
+    }
+
+    @Test
+    fun `the model of a shocker is kept, and what the released app stored has none`() {
+        val file = File(context.noBackupFilesDir, "cable_keys.enc")
+        file.writeBytes(XorCipher.encrypt("""{"keys":[{"device":"dev-1","shocker":420,"secret":"$secretA","server":"$site","unsent":"worn"}],"off":[]}""".toByteArray()))
+        val old = CableKey("dev-1", 420, secretA, site, unsent = setOf("worn"))
+        assertEquals(listOf(old), store.all())
+        val new = CableKey("dev-2", 12345, secretB, site, model = "caixianlin")
+        store.save(listOf(new))
+        assertEquals(listOf(old, new), CableKeyStore(context).all())
+    }
+
+    @Test
+    fun `a set-up with the other firmware leaves the keys of the first alone, also with the same number`() {
+        store.save(listOf(CableKey("dev-1", 420, secretA, site)))
+        store.save(listOf(CableKey("dev-2", 420, secretB, site, model = "caixianlin")))
+        assertEquals(listOf("dev-1", "dev-2"), store.all().map { it.device })
+        store.save(listOf(CableKey("dev-3", 420, "ck_" + "c".repeat(43), site, model = "caixianlin")))
+        assertEquals(listOf("dev-1", "dev-3"), store.all().map { it.device })
         assertEquals(listOf("dev-2"), store.turnedOff().map { it.device })
     }
 
@@ -98,6 +111,19 @@ class CableKeyTest {
         store.refuse(listOf(CableKey("dev-1", 420, "ck_" + "d".repeat(43), site)))
         store.save(listOf(CableKey("dev-1", 420, secretB, site)))
         assertEquals("""{"worn":false}""", store.all().single().toTell(JSONObject(view())).toString())
+        // And once more, with the mode still on. Only the new key has something to tell.
+        store.save(listOf(CableKey("dev-1", 420, "ck_" + "e".repeat(43), site)))
+        assertEquals(setOf("worn"), store.all().single().unsent)
+        assertEquals(emptySet<String>(), store.turnedOff().last { it.secret == secretB }.unsent)
+    }
+
+    @Test
+    fun `a change made offline does to the device what the server does`() {
+        val cases = JSONArray(File("../../../packages/core/test/cases/device-change.json").readText())
+        for (case in List(cases.length(), cases::getJSONObject)) {
+            fun viewOf(side: String) = case.getJSONObject(side).let { view(it.getBoolean("worn"), it.getBoolean("paused"), if (it.isNull("pausedUntil")) null else it.getString("pausedUntil")) }
+            assertEquals(case.getString("name"), viewOf("after"), CableKey("dev-1", 420, secretA, site, viewOf("before")).changed(case.getJSONObject("change")).view)
+        }
     }
 
     @Test
@@ -173,7 +199,7 @@ class CableKeyTest {
 
     private fun answer(state: String?, server: String? = site, keys: String? = """[{"device":"dev-1","shocker":420,"key":"$secretA"}]""") {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("concurrent://cable")).putExtra("state", state).putExtra("server", server).putExtra("keys", keys)
-            .putExtra("language", "es").putExtra("theme", "dark")
+            .putExtra("language", "es").putExtra("theme", "dark").putExtra("vision", "cvd")
         Robolectric.buildActivity(CableReturnActivity::class.java, intent).create()
     }
     /** What the app opened last. */
@@ -187,11 +213,21 @@ class CableKeyTest {
         assertEquals(listOf(CableKey("dev-1", 420, secretA, site)), store.all())
         assertEquals("es", AppLanguage.of(context))
         assertEquals("dark", store.theme)
+        assertEquals("cvd", AppColours.of(context))
         // The way back was tapped twice.
         answer(state)
         assertEquals(emptyList<CableKey>(), store.turnedOff())
         answer(state, keys = """[{"device":"dev-1","shocker":420,"key":"$secretB"}]""")
         assertEquals(secretA, store.all().single().secret)
+    }
+
+    @Test
+    fun `takes the keys for a hub with OpenShock, with the model of each shocker`() {
+        // Two models may have the same number.
+        answer(store.beginSetUp(), keys = """[{"device":"dev-1","shocker":65535,"key":"$secretA","model":"caixianlin"},{"device":"dev-2","shocker":65535,"key":"$secretB","model":"d80"}]""")
+        assertEquals(listOf(CableKey("dev-1", 65535, secretA, site, model = "caixianlin"), CableKey("dev-2", 65535, secretB, site, model = "d80")), store.all())
+        answer(store.beginSetUp(), keys = """[{"device":"dev-3","shocker":420,"key":"ck_${"c".repeat(43)}","model":null}]""")
+        assertEquals(null, store.all().last().model)
     }
 
     @Test
@@ -231,6 +267,7 @@ class CableKeyTest {
         val wrong = listOf(
             null, "", "{", "[]", "{}", "[1]", "[$good", """[{"device":"dev-1","shocker":420}]""",
             good.replace("dev-1", "../dev-1"), good.replace("420", "-1"), good.replace("420", "\"420\""), good.replace("420", "4.5"), good.replace("420", "99999999999"),
+            good.replace("}", ""","model":"light\"}"}"""), good.replace("}", ""","model":""}"""), good.replace("}", ""","model":7}"""), good.replace("420", "65536").replace("}", ""","model":"d80"}"""),
             good.replace(secretA, "ck_short"), good.replace("ck_a", "ck_\\n"), good.replace("ck_a", "ck_ñ"),
         ).map { if (it != null && it.startsWith("{\"")) "[$it]" else it }
         for (keys in wrong + "[$good,$good]" + List(17) { good }.toString()) answer(state, keys = keys)

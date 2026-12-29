@@ -1,16 +1,12 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
-import { startWorker, token } from './worker.mjs';
+import { beforeAll, expect, it } from 'vitest';
+import { grant, setup, token } from './faults.mjs';
 
 const owner = token('owner');
-const grant = { view: true, vibrate: true, sound: false, shock: false, maxIntensity: 25, maxDuration: null, cooldown: 0, games: false, webhooks: false };
 const rules = [{ when: [], command: { mode: 'vibrate', intensity: 5, durationMs: 100 } }];
 const vibrate = { mode: 'vibrate', intensity: 10, durationMs: 300 };
+const b = setup();
 let w, json, db;
-beforeAll(async () => {
-  w = await startWorker();
-  ({ json, db } = w);
-});
-afterAll(() => w?.dispose());
+beforeAll(() => void ({ w, json, db } = b));
 
 /** Every row of every table that names this text. */
 async function traces(text) {
@@ -26,7 +22,7 @@ it('deletes everything of an owner, ends what others were doing there, and leave
   const f = await w.linked();
   const vera = await w.join(f, 'vera', grant);
   const veras = await json('/spaces', vera, 'POST', { name: 'Hers' }, 201);
-  await json(f.device + '/invitations', owner, 'POST', { kind: 'guest', grant }, 201);
+  await w.invite(f, { kind: 'guest', grant });
   await json(f.device + '/keys', owner, 'POST', { name: 'Widget', shot: vibrate }, 201);
   await json(f.device + '/webhooks', owner, 'POST', { name: 'Stream', rules }, 201);
   await json('/push', owner, 'PUT', push('owner'), 204);
@@ -51,7 +47,7 @@ it('deletes everything of an owner, ends what others were doing there, and leave
 
 it('takes someone out of the spaces of others, and those stay', async () => {
   const f = await w.fixture();
-  await json(f.space, owner);
+  expect(await json('/spaces')).toContainEqual({ id: f.space.split('/')[2], name: 'Local', ownerId: 'owner' });
   const leo = await w.join(f, 'leo', grant);
   // An id that ends like his is of another person.
   const other = await w.join(f, 'x:leo', grant);
@@ -64,11 +60,11 @@ it('takes someone out of the spaces of others, and those stay', async () => {
   await use(other);
   const key = await json(f.device + '/keys', leo, 'POST', { name: 'Widget', shot: vibrate }, 201);
   await use(key.secret);
-  const { id } = await json(f.device + '/invitations', owner, 'POST', { kind: 'member', grant }, 201);
+  const { id } = await w.invite(f, { kind: 'member', grant });
   await json(`/invitations/${id}/accept`, leo, 'POST');
 
   await json('/me', leo, 'DELETE', undefined, 204);
-  expect((await json(f.device + '/members')).map((m) => m.userId).sort()).toEqual(['owner', 'x:leo']);
+  expect((await json(f.space + '/people')).map((m) => m.userId).sort()).toEqual(['owner', 'x:leo']);
   expect((await db.prepare('SELECT actor FROM audit_log WHERE deviceId=?').bind(f.id).all()).results).toEqual([{ actor: 'member:x:leo' }]);
   expect(await db.prepare("SELECT 1 FROM users WHERE id='leo'").first()).toBe(null);
   await json(f.device, key.secret, 'GET', undefined, 401);
@@ -88,7 +84,7 @@ it('waits for a device to confirm its stop, unless told to go on', async () => {
 
 it('is only for a person with an account', async () => {
   const f = await w.fixture();
-  const { id } = await json(f.device + '/invitations', owner, 'POST', { kind: 'guest', grant }, 201);
+  const { id } = await w.invite(f, { kind: 'guest', grant });
   await json('/me', 'cg_' + id, 'DELETE', undefined, 403);
   const key = await json(f.device + '/keys', owner, 'POST', { name: 'Widget', shot: vibrate }, 201);
   await json('/me', key.secret, 'DELETE', undefined, 403);

@@ -7,7 +7,6 @@ import android.content.Context
 import android.os.Bundle
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
 import app.concurrent.android.widget.DeviceWidgetReceiver
@@ -32,11 +31,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
-
-private object PlainCipher : KeyCipher {
-    override fun encrypt(plaintext: ByteArray) = plaintext
-    override fun decrypt(ciphertext: ByteArray) = ciphertext
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])

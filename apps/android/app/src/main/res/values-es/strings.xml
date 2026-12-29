@@ -55,6 +55,7 @@
     <string name="cable_starting">Arrancando</string>
     <string name="cable_out">Sin cable</string>
     <string name="cable_turn_off">Desactivar</string>
+    <string name="cable_set_up">Configurar</string>
     <string name="old_webview">Actualiza Android System WebView</string>
 
     <string name="who_owner">Tú</string>

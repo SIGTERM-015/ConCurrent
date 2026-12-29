@@ -4,6 +4,9 @@
 type File = { moduleId: string };
 type Vitest = { config: { shard?: { index: number; count: number } } };
 
+/** Half of the processors on a computer that does other things too, where all of them make what measures time fail. CI keeps what Vitest does. */
+export const maxWorkers = process.env.CI ? undefined : '50%';
+
 /** `slow` has the slowest files, the slowest first. The rest go after them. Any file may be missing here: it only takes longer. */
 export const slowFirst = (slow: string[]) =>
 	class {

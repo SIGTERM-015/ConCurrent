@@ -7,9 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.Configuration
-import androidx.work.WorkManager
-import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.worn.WornDelegationService
 import app.concurrent.android.worn.WornKey
@@ -31,16 +28,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
 import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en")
 class WornNoticeTest {
-    private object Plain : KeyCipher {
-        override fun encrypt(plaintext: ByteArray) = plaintext
-        override fun decrypt(ciphertext: ByteArray) = ciphertext
-    }
-
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val server = MockWebServer()
     private lateinit var store: WornKeyStore
@@ -48,8 +41,7 @@ class WornNoticeTest {
 
     @Before
     fun setUp() {
-        WidgetKeyStore.setTestCipherOverride(Plain)
-        runCatching { WorkManager.initialize(context, Configuration.Builder().build()) }
+        prepareStores(context)
         server.start()
         store = WornKeyStore(context)
         key = WornKey("dev-1", "ck_" + "a".repeat(43), server.url("/").toString().trimEnd('/'))
@@ -239,9 +231,31 @@ class WornNoticeTest {
     }
 
     @Test
+    fun readsTheKeysThatAnInstalledAppHas() {
+        File(context.noBackupFilesDir, "worn_keys.enc").writeText("""{"dev-7":{"secret":"ck_7","server":"https://concurrent.sigterm.vodka"}}""")
+        assertEquals(listOf(WornKey("dev-7", "ck_7", "https://concurrent.sigterm.vodka")), WornKeyStore(context).all())
+    }
+
+    @Test
+    fun readsTheChoicesThatAnInstalledAppHas() {
+        context.getSharedPreferences("concurrent_app", Context.MODE_PRIVATE).edit().putString("language", "es").putString("colours", "cvd").commit()
+        assertEquals("es" to "cvd", AppLanguage.of(context) to AppColours.of(context))
+    }
+
+    @Test
     fun takesTheLanguageFromTheTagOfThePage() {
         assertEquals("es", WornDelegationService.languageIn("p#https://concurrent.sigterm.vodka/#1app-language~es"))
         for (other in listOf("app-language~fr", "app-language~es2", "worn-changed")) assertNull(WornDelegationService.languageIn(other))
+    }
+
+    @Test
+    fun takesTheColoursFromTheTagOfThePage() {
+        assertEquals("achroma", WornDelegationService.coloursIn("p#https://concurrent.sigterm.vodka/#1app-colours~achroma"))
+        for (other in listOf("app-colours~red", "app-colours~cvd2", "app-language~es")) assertNull(WornDelegationService.coloursIn(other))
+        AppColours.choose(context, "cvd")
+        AppColours.choose(context, "red")
+        AppColours.choose(context, null)
+        assertEquals("cvd", AppColours.of(context))
     }
 
     @Test

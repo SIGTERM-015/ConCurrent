@@ -6,12 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import app.concurrent.android.cable.CableKey
 import app.concurrent.android.cable.CableKeyStore
 import app.concurrent.android.cable.CableService
-import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,19 +28,13 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "en")
 class CableServiceTest {
-    private object Plain : KeyCipher {
-        override fun encrypt(plaintext: ByteArray) = plaintext
-        override fun decrypt(ciphertext: ByteArray) = ciphertext
-    }
-
     private val context: Context = ApplicationProvider.getApplicationContext()
     private lateinit var store: CableKeyStore
     private val service = Robolectric.buildService(CableService::class.java)
 
     @Before
     fun setUp() {
-        WidgetKeyStore.setTestCipherOverride(Plain)
-        runCatching { WorkManager.initialize(context, Configuration.Builder().build()) }
+        prepareStores(context)
         store = CableKeyStore(context)
         fun key(n: Int, name: String) = CableKey("dev-$n", 419 + n, "ck_" + "$n".repeat(43), "http://127.0.0.1:9", """{"id":"dev-$n","name":"$name","worn":true}""")
         store.save(listOf(key(1, "Collar"), key(2, "Anklet")))

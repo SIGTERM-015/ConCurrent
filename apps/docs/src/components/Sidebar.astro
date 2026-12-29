@@ -1,0 +1,42 @@
+---
+// The two halves of the docs, and under them the pages of the one that is open (src/route-data.ts).
+import Default from '@astrojs/starlight/components/Sidebar.astro';
+import { BASE } from '../../site.mjs';
+import { index } from '../lib/index';
+
+const { id } = Astro.locals.starlightRoute;
+---
+
+<nav class="halves" aria-label="Docs for">
+	{index.sections.map(({ label, folder, groups }) => (
+		<a href={`${BASE}/${groups[0].pages[0].id}/`} aria-current={id.startsWith(`${folder}/`) ? 'true' : undefined}>{label}</a>
+	))}
+</nav>
+<Default />
+
+<style>
+	.halves {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: 1fr;
+		margin-bottom: 1.25rem;
+		border: 1px solid var(--cc-hairline);
+		border-radius: 999px;
+	}
+	a {
+		padding: 0.5rem 0.75rem;
+		border-radius: inherit;
+		color: var(--cc-text-muted);
+		font-size: 0.9rem;
+		font-weight: 600;
+		text-align: center;
+		text-decoration: none;
+	}
+	a:hover {
+		color: var(--cc-text-strong);
+	}
+	a[aria-current] {
+		background: var(--cc-text-strong);
+		color: var(--cc-bg);
+	}
+</style>

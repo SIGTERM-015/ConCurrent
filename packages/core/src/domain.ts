@@ -3,6 +3,8 @@ import { z } from 'zod';
 const id = z.string().min(1).max(256);
 const name = z.string().trim().min(1).max(128);
 const clock = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
+export const MODES = ['vibrate', 'sound', 'shock'] as const;
+export const ModeSchema = z.enum(MODES);
 /** The longest time between two warnings, in seconds. */
 export const MAX_WARN = 86_400;
 const windowSchema = z
@@ -30,20 +32,49 @@ export const GrantSchema = z.strictObject({
   schedule: z.array(windowSchema).optional(),
   games: z.boolean(),
   webhooks: z.boolean(),
-  expiresAt: z.iso.datetime({ offset: true }).optional(),
+  /** Any offset is accepted, and kept in UTC: SQLite reads none over 14 hours. */
+  expiresAt: z.iso.datetime({ offset: true }).overwrite((at) => new Date(at).toISOString()).optional(),
   /** The owner can hold all of this back for a while without changing it. */
   paused: z.boolean().optional(),
   /** The owner wants a vibration before the shocks of this person. */
   warn: WarnSchema.optional(),
 });
+/** What an owner may do on their own device. */
+export const OWNER_GRANT: z.infer<typeof GrantSchema> = {
+  view: true,
+  vibrate: true,
+  sound: true,
+  shock: true,
+  maxIntensity: 100,
+  maxDuration: null,
+  cooldown: 0,
+  games: true,
+  webhooks: true,
+};
+/** When a permission ends, in epoch milliseconds. */
+export const endOf = ({ expiresAt }: Pick<Grant, 'expiresAt'>) => (expiresAt === undefined ? Infinity : Date.parse(expiresAt));
+export const isOver = (grant: Pick<Grant, 'expiresAt'>) => endOf(grant) <= Date.now();
+/**
+ * How an order gets to a hub. `usb` is a phone or a computer of its owner that has it on its cable. `wifi` is the network
+ * of the hub itself, through PiShock or OpenShock. A device may have both, and either can be used at any time.
+ */
+export const WaySchema = z.enum(['usb', 'wifi']);
+/** What whoever sends chooses about the way, in a command and in the message that begins a hold. */
+export const wayChoice = {
+  /** The one to try first. Without it, USB while the hub is there, or else Wi-Fi. */
+  way: WaySchema.optional(),
+  /** Whether the other one takes over when that one fails. It does when this is left out. */
+  failover: z.boolean().optional(),
+};
 export const CommandSchema = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('stop') }),
   z.strictObject({
-    mode: z.enum(['vibrate', 'sound', 'shock']),
+    mode: ModeSchema,
     intensity: z.int().min(0).max(100),
     durationMs: z.int().positive(),
     /** A vibration before a shock, for whoever sends it to choose. It never makes one that the owner wants rarer. */
     warn: WarnSchema.optional(),
+    ...wayChoice,
   }),
 ]);
 export const DeviceSchema = z.strictObject({
@@ -54,6 +85,11 @@ export const DeviceSchema = z.strictObject({
 });
 export const SpaceSchema = z.strictObject({ id, name, ownerId: id });
 export const MemberSchema = z.strictObject({ spaceId: id, userId: id, name: name.nullable().optional() });
+const LentSchema = GrantSchema.extend({
+  vibrate: z.boolean().default(false),
+  sound: z.boolean().default(false),
+  shock: z.boolean().default(false),
+});
 /**
  * `member` is a link for one person, who keeps the access in their own account. `guest` is a public link: anyone who
  * has it gets in, without an account, for as long as it exists. `key` is for a program, which sends it as its token.
@@ -62,13 +98,15 @@ export const MemberSchema = z.strictObject({ spaceId: id, userId: id, name: name
 export const InvitationSchema = z.strictObject({
   kind: z.enum(['member', 'guest', 'key']),
   name: name.optional(),
-  grant: GrantSchema.extend({
-    vibrate: z.boolean().default(false),
-    sound: z.boolean().default(false),
-    shock: z.boolean().default(false),
-  }),
+  /** The general one, for every device without one of its own. */
+  grant: LentSchema,
   devices: z.array(id).min(1).max(50),
-});
+  /** By device, the ones that have another: each may be on another part of the body. It takes the place of `grant` there. */
+  own: z.record(id, LentSchema).optional(),
+}).refine(({ devices, own = {} }) => Object.keys(own).every((device) => devices.includes(device)), { path: ['own'] });
+/** What an invitation allows on one of its devices. */
+export const grantOn = ({ grant, own }: { grant: Grant; own?: Record<string, Grant> | undefined }, device: string): Grant =>
+  own && Object.hasOwn(own, device) ? own[device]! : grant;
 /** Letters and digits nobody confuses when they read a code aloud: no I, L, O or U. */
 export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /** An invitation code as the Worker writes it, XXXX-XXXX-XXXX, from what someone typed. Null when it cannot be one. */
@@ -78,13 +116,14 @@ export function invitationCode(typed: string): string | null {
 }
 export type Grant = z.infer<typeof GrantSchema>;
 export type Command = z.infer<typeof CommandSchema>;
+export type Way = z.infer<typeof WaySchema>;
 export type Device = z.infer<typeof DeviceSchema>;
 export type Space = z.infer<typeof SpaceSchema>;
 export type Member = z.infer<typeof MemberSchema>;
 export type Invitation = z.infer<typeof InvitationSchema>;
 
 export type DriverKind = Device['kind'];
-export type DriverCommand = Omit<Exclude<Command, { mode: 'stop' }>, 'warn'>;
+export type DriverCommand = Omit<Exclude<Command, { mode: 'stop' }>, 'warn' | 'way' | 'failover'>;
 export type DriverMode = DriverCommand['mode'];
 export type DriverResult = { ok: true } | { ok: false; error: string };
 /** `null` when the provider has no way to say. */
@@ -103,6 +142,13 @@ export type PulseTiming = {
   /** Time each request takes from the provider's budget. A new level waits for it, a stop never does. */
   changeMs: number;
 };
+/** Over a USB cable there is no budget, and an order replaces the one before it. The next firmware of OpenShock refuses less than 300 ms. */
+export const CABLE_TIMING: Record<DriverKind, PulseTiming> = {
+  pishock: { minMs: 16, pulseMs: 1000, renewMs: 800, changeMs: 80 },
+  openshock: { minMs: 300, pulseMs: 1000, renewMs: 800, changeMs: 80 },
+};
+/** How long after a stop that was not confirmed it is tried again. */
+export const STOP_RETRY_MS = [150, 400];
 export interface DeviceDriver {
   readonly kind: DriverKind;
   /** Can change between commands, when the driver finds a faster way to the provider or loses it. */
@@ -211,7 +257,7 @@ export function checkCommand(
     };
   if (grant.paused) return { allowed: false, reason: 'paused' };
   if (!grant[command.mode] || grant.maxIntensity === 0) return { allowed: false, reason: 'mode_denied' };
-  if (grant.expiresAt && now >= Date.parse(grant.expiresAt)) return { allowed: false, reason: 'expired' };
+  if (now >= endOf(grant)) return { allowed: false, reason: 'expired' };
   if (grant.schedule && !inSchedule(grant.schedule, now))
     return { allowed: false, reason: 'outside_schedule' };
   if (lastCommandAt !== null && now - lastCommandAt < grant.cooldown * 1000)
@@ -243,19 +289,3 @@ export function warningLevel({ grant, owner }: Pick<Standing, 'grant' | 'owner'>
 }
 
 export const HEARTBEAT_MS = 1500;
-export function effectiveLevel(
-  session: { requestedLevel: number; lastHeartbeatAt: number | null },
-  now: number,
-): number {
-  const age = session.lastHeartbeatAt === null ? Infinity : now - session.lastHeartbeatAt;
-  return age >= 0 && age < HEARTBEAT_MS ? session.requestedLevel : 0;
-}
-
-const words = ['calma', 'leve', 'suave', 'firme', 'intenso'] as const;
-export type LevelWord = (typeof words)[number];
-export function levelWord(level: number, cap: number): LevelWord {
-  if (level <= 0 || cap <= 0) return 'calma';
-  const ratio = Math.min(level, cap) / cap;
-  return words[Math.ceil(ratio * (words.length - 1))] ?? 'calma';
-}
-

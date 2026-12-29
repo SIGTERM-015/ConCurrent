@@ -1,13 +1,13 @@
 import { expect, it } from 'vitest';
-import { cableKey, phone, plugged } from './cable.mjs';
+import { cableKey, onlyUsb, phone, plugged } from './cable.mjs';
 import { grant, setup, sleep, until } from './faults.mjs';
 
-// The hub is on the USB cable of a phone of its owner. While that lasts, PiShock hears nothing.
+// The hub is on the USB cable of a phone of its owner, and has its account too. While USB works, PiShock hears nothing.
 const b = setup();
 const all = { ...grant, shock: true };
 const sent = (cable) => cable.pulses().map((o) => [o.mode, o.intensity, o.ms]);
 const send = (f, jwt, command, status) => b.w.json(f.device + '/commands', jwt, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 300, ...command }, status);
-const quiet = (f) => expect.poll(async () => (await b.w.json(f.device + '/state')).mode, { timeout: 4000 }).toBe(null);
+const { quiet } = b;
 const outcomes = async (f) => (await b.w.db.prepare('SELECT outcome FROM audit_log WHERE deviceId=? ORDER BY id').bind(f.id).all()).results.map((r) => r.outcome);
 
 it('a hold goes to the phone in pulses of a second, a new level at once, and a release stops it', async () => {
@@ -90,7 +90,7 @@ it('a stop does not wait for the answer to a pulse', async () => {
 });
 
 it('a warning goes a second before a shock, for the others and for its owner', async () => {
-  const { f, cable } = await plugged(b.w);
+  const { f, cable } = await onlyUsb(b.w);
   const vera = await b.w.join(f, 'vera', { ...all, warn: 0 });
   await send(f, vera, { mode: 'shock' });
   await quiet(f);
@@ -106,18 +106,16 @@ it('a warning goes a second before a shock, for the others and for its owner', a
   await until(() => cable.pulses().length === 5);
   await sleep(200);
   cable.ws.close(1000);
-  const next = await phone(b.w, f, (await cableKey(b.w, f)).secret);
-  await until(() => s.errors().length);
+  await until(() => s.errors().includes('send_failed'));
   await sleep(1200);
   expect(sent(cable).slice(4)).toEqual([['vibrate', 50, 500]]);
-  expect(next.pulses()).toEqual([]);
   expect(b.w.provider.calls).toEqual([]);
   s.close();
 });
 
 it('a guest has their own limits, and pause, worn and the history are the same', async () => {
   const { f, cable } = await plugged(b.w);
-  const link = await b.w.json(f.device + '/invitations', b.w.owner, 'POST', { kind: 'guest', grant }, 201);
+  const link = await b.w.invite(f, { kind: 'guest', grant });
   const guest = 'cg_' + link.id;
   await send(f, guest, { intensity: 90 });
   expect(sent(cable)).toEqual([['vibrate', 30, 300]]);
@@ -141,39 +139,34 @@ it('a guest has their own limits, and pause, worn and the history are the same',
   s.close();
 });
 
-it('turning it on ends what goes through PiShock, and turning it off what goes through the phone', async () => {
+it('a new way leaves alone what is running, and what loses its way goes on by the other', async () => {
   const { w } = b;
   const f = await w.linked();
   const s = await w.live(f);
   s.hold(20);
   await until(() => b.outputs().length);
   const key = await cableKey(w, f);
-  const on = Date.now();
-  expect(w.provider.modes().at(-1)).toBe('stop');
   const cable = await phone(w, f, key.secret);
-  const calls = w.provider.calls.length;
-  await until(() => s.errors().includes('release_required'));
-  await sleep(1200);
-  // The finger is still down, and nothing moved over.
-  expect(cable.pulses()).toEqual([]);
+  await until(() => b.outputs().length === 3);
+  expect(b.stops()).toEqual([]);
+  expect(cable.orders).toEqual([]);
   s.lift();
-  await sleep(50);
+  await until(() => b.stops().length);
+  await until(() => s.last().mode === null);
   s.hold(30);
   await until(() => cable.pulses().length);
-  expect(w.provider.calls).toHaveLength(calls);
-  expect(b.outputs().filter((c) => c.at > on)).toEqual([]);
+  await until(() => s.last().way === 'usb');
+  const before = b.outputs().length;
 
   await w.json(f.device + '/keys/' + key.id, w.owner, 'DELETE', undefined, 204);
-  expect(cable.orders.at(-1).type).toBe('stop');
+  const revoked = Date.now();
   await until(() => cable.closed());
   expect(cable.closed()).toBe(4403);
-  await sleep(1200);
-  expect(w.provider.calls).toHaveLength(calls);
-  s.lift();
-  await sleep(50);
-  s.hold(40);
-  await until(() => w.provider.calls.length > calls);
-  expect(w.provider.calls[calls]).toMatchObject({ mode: 'vibrate', intensity: 40 });
+  const next = await until(() => b.outputs()[before]);
+  expect(next).toMatchObject({ mode: 'vibrate', intensity: 30 });
+  expect(next.at - revoked).toBeLessThan(300);
+  await until(() => s.last().way === 'wifi');
+  expect(s.errors()).toEqual([]);
   s.lift();
   s.close();
 });

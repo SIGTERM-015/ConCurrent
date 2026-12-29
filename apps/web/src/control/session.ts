@@ -1,11 +1,9 @@
 // The control's state machine. A hold sends its level with a heartbeat, lifting sends a release, a dropped link
 // freezes. It owns no DOM, so the print, the keyboard and the dial drive the same rules through one grip.
-import type { LiveFrame, StateFrame } from '@concurrent/core';
+import { CLOSE_DENIED, CLOSE_EXPIRED, type DeviceView, type LiveFrame, type StateFrame, type Way } from '@concurrent/core';
 import {
   allowedModes,
   ApiError,
-  CLOSE_DENIED,
-  CLOSE_EXPIRED,
   defaultMode,
   type ApiClient,
   type Device,
@@ -14,15 +12,16 @@ import {
 } from '../api/client';
 import { explain, explainCode, explainReason } from '../api/errors';
 import { t } from '../ui/language';
-import { clampLevel, hapticFor, type Haptic } from './gesture';
+import { clampLevel, hapticFor, levelAlong, levelForShare, type Haptic } from './gesture';
+import { routeOf } from './way';
 
-export const HEARTBEAT_MS = 400;
+const HEARTBEAT_MS = 400;
 /** At most ten level messages a second, however fast the finger moves. */
-export const LEVEL_GAP_MS = 100;
+const LEVEL_GAP_MS = 100;
 /** How often a rhythm looks up its level. */
 const BEAT_MS = 50;
 /** The Worker answers every message. No answer for this long means the link is gone. */
-export const STALE_MS = 1500;
+const STALE_MS = 1500;
 /** A release is answered once the provider has confirmed the stop, retries included. */
 const RELEASED_MS = 15_000;
 const OPEN_TIMEOUT_MS = 10_000;
@@ -31,6 +30,8 @@ const RETRY_MS = [250, 1000, 2000, 5000, 10_000, 30_000];
 /** A link that lasted less than this does not start the retry delays over. */
 const STEADY_MS = 5000;
 const STOPPED_SHOWN_MS = 1600;
+/** Where a touch begins when several devices go together, of the most that each one allows. */
+const FIRST_SHARE = 20;
 /** How much longer than its own time a tap may take when a vibration goes before its shock. The Worker says when it is over, and this is for when it does not. */
 const WARNING_MS = 5000;
 
@@ -55,6 +56,8 @@ export type ControlState = {
   busy: boolean;
   /** The vibration that goes before a shock is on its way, and the shock is next. */
   warning: boolean;
+  /** The way of what is playing. Null while nothing is. */
+  way: Way | null;
   /** Why the last hold ended by itself. */
   notice: string | null;
 };
@@ -85,12 +88,16 @@ export class ControlSession {
   private failures = 0;
   private upAt = 0;
   private stops = 0;
-  /** Devices that do what this one does, each on its own link and up to its own cap. */
+  /** Devices that go along, each on its own link and with the same share of its own cap. */
   private others: readonly ControlSession[] = [];
   private leader: ControlSession | null = null;
   private timed: Timed | null = null;
+  /** It let go, and nobody has said yet that the output ended. */
+  private owed = false;
   /** The vibration this person wants before their own shocks, at most once every this many seconds. Null is none. */
   warn: number | null = null;
+  /** The ways to the device as they are now. They come and go without another session. */
+  ways: DeviceView['ways'];
 
   constructor(
     private readonly api: ApiClient,
@@ -100,6 +107,7 @@ export class ControlSession {
     private readonly onAccessChange: () => void = () => {},
   ) {
     this.modes = allowedModes(device);
+    this.ways = device.ways;
     this.target = clampLevel(device.start, device.cap);
     this._state = {
       link: 'connecting',
@@ -115,6 +123,7 @@ export class ControlSession {
       stopUnconfirmed: false,
       busy: false,
       warning: false,
+      way: null,
       notice: null,
     };
   }
@@ -138,16 +147,28 @@ export class ControlSession {
   selectMode(mode: Mode): boolean {
     if (!this.modes.includes(mode)) return false;
     this.release();
-    this.target = clampLevel(this.device.start, this.device.cap);
+    this.target = this.start();
     this.set({ mode, notice: null, ...(this.frozen() ? {} : { level: this.target }) });
     return true;
+  }
+
+  /** The agreed level. With others along it is that share of the cap: 20 of 25 here would be 80 of 100 there. */
+  private start() {
+    const { start, cap } = this.device;
+    return this.others.length ? Math.min(start, levelForShare(FIRST_SHARE, cap)) : clampLevel(start, cap);
   }
 
   /** From the next touch on, these go along. One that is refused or cut stays out until then, and the rest go on. */
   lead(others: readonly ControlSession[]) {
     for (const other of this.others) if (!others.includes(other)) other.release(LED), (other.leader = null);
     for (const other of others) other.leader = this;
+    const alone = !this.others.length;
     this.others = others;
+    if (!alone || !others.length) return;
+    // What was chosen alone stays as the number on screen, and from now on it is a share. So nobody gets more for going along.
+    const { start, cap } = this.device;
+    this.target = this.target === clampLevel(start, cap) ? this.start() : levelForShare(this.target, cap);
+    if (!this._state.holding && !this.frozen()) this.set({ level: this.target });
   }
 
   // Link
@@ -194,6 +215,7 @@ export class ControlSession {
   private show(frame: StateFrame) {
     const quiet = frame.requestedLevel === 0 && !frame.warning && !frame.stopUnconfirmed;
     const relinked = frame.simulated !== this._state.simulated;
+    if (frame.requestedLevel === 0 && !frame.warning) this.owed = false;
     this.set({
       acknowledged: frame.acknowledgedLevel,
       ackAt: frame.lastAckAt,
@@ -201,6 +223,7 @@ export class ControlSession {
       stopUnconfirmed: frame.stopUnconfirmed,
       busy: frame.busy,
       warning: frame.warning,
+      way: frame.way,
       // What the other person interrupted is old news once they are done.
       ...(this._state.busy && !frame.busy ? { notice: null } : {}),
       ...(this._state.link === 'lost' ? { level: frame.acknowledgedLevel } : {}),
@@ -239,7 +262,7 @@ export class ControlSession {
     const cut = this._state.holding;
     if (cut) {
       this.endHold();
-      this.target = clampLevel(this.device.start, this.device.cap);
+      this.target = this.start();
       this.set({ notice: t('Se ha cortado la conexión y se ha parado. Toca otra vez.', 'The connection dropped and it stopped. Touch again.') });
       // The Worker ends the output by itself when the heartbeats stop. This gets there sooner if it can.
       this.cut();
@@ -311,7 +334,7 @@ export class ControlSession {
     this.watch(STALE_MS);
     for (const other of this.others) {
       other.warn = this.warn;
-      if (other.state.mode === mode || other.selectMode(mode)) other.press(LED, level, forMs);
+      if (other.state.mode === mode || other.selectMode(mode)) other.press(LED, this.levelOf(other, level), forMs);
     }
     return true;
   }
@@ -349,8 +372,13 @@ export class ControlSession {
     const next = clampLevel(level, this.device.cap);
     if (next === this._state.level) return;
     this.set({ level: next, atCap: this.walled(next) });
-    for (const other of this.others) if (other.heldBy(LED)) other.follow(next);
+    for (const other of this.others) if (other.heldBy(LED)) other.follow(this.levelOf(other, next));
     this.scheduleHold(Math.max(0, this.lastHoldAt + LEVEL_GAP_MS - Date.now()));
+  }
+
+  /** What one that goes along gets while this one is at `level`. */
+  levelOf(other: ControlSession, level = this._state.level) {
+    return levelAlong(level, this.device.cap, other.device.cap);
   }
 
   /** One step from the level on screen. */
@@ -379,6 +407,7 @@ export class ControlSession {
 
   private endHold() {
     this.grip = null;
+    this.owed = true;
     this.timed = null;
     clearTimeout(this.nextHold);
     clearInterval(this.beat);
@@ -402,6 +431,7 @@ export class ControlSession {
       mode,
       ...(mode === 'shock' && this.warn !== null && { warn: this.warn }),
       ...(this.timed?.byWorker && { forMs: this.timed.ms }),
+      ...routeOf(this.device.id, this.ways),
     });
     this.scheduleHold(HEARTBEAT_MS);
   }
@@ -445,6 +475,12 @@ export class ControlSession {
     } catch (error) {
       if (turn === this.stops) this.failStop(error);
     }
+  }
+
+  /** Whether the device is known to have ended what this one sent. Whoever goes somewhere else before that still has to hear if it did not. */
+  settled() {
+    const { stop, stopUnconfirmed } = this._state;
+    return this.grip === null && !this.owed && stop === 'idle' && !stopUnconfirmed;
   }
 
   close() {

@@ -6,8 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
+import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
-import app.concurrent.android.data.KeyCipher
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
 import app.concurrent.android.widget.WidgetConfigureActivity
@@ -27,11 +27,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
-
-private class TestXorCipher : KeyCipher {
-    override fun encrypt(plaintext: ByteArray): ByteArray = plaintext.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
-    override fun decrypt(ciphertext: ByteArray): ByteArray = ciphertext.map { (it.toInt() xor 0x5A).toByte() }.toByteArray()
-}
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "es")
@@ -43,7 +40,7 @@ class WidgetConfigAndRoutingTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        WidgetKeyStore.setTestCipherOverride(TestXorCipher())
+        WidgetKeyStore.setTestCipherOverride(XorCipher)
         store = WidgetKeyStore.create(context)
         store.clearAll()
     }
@@ -56,28 +53,28 @@ class WidgetConfigAndRoutingTest {
 
     @Test
     fun launcherResolvesRootAndGuestLinksForBuiltInHostOnly() {
-        val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka", 0, "es", cable = false)
-        assertEquals("https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es", root.toString())
+        val root = LauncherActivity.resolveLaunchUri(Intent(Intent.ACTION_MAIN), "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false)
+        assertEquals("https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd", root.toString())
 
         val guestIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/g/abc123"))
         assertEquals(
             "https://concurrent.sigterm.vodka/g/abc123",
-            LauncherActivity.resolveLaunchUri(guestIntent, "concurrent.sigterm.vodka", 0, "es", cable = false).toString(),
+            LauncherActivity.resolveLaunchUri(guestIntent, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false).toString(),
         )
 
         val otherHost = Intent(Intent.ACTION_VIEW, Uri.parse("https://evil.example/g/abc123"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es",
-            LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka", 0, "es", cable = false).toString(),
+            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd",
+            LauncherActivity.resolveLaunchUri(otherHost, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false).toString(),
         )
 
         val demo = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/?demo"))
-        assertEquals("https://concurrent.sigterm.vodka/?demo&android=2&version=${BuildConfig.VERSION_NAME}&revision=0&language=es", LauncherActivity.resolveLaunchUri(demo, "concurrent.sigterm.vodka", 2, "es", cable = false).toString())
+        assertEquals("https://concurrent.sigterm.vodka/?demo&android=2&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd", LauncherActivity.resolveLaunchUri(demo, "concurrent.sigterm.vodka", 2, "es", "cvd", cable = false).toString())
 
         val nonGuestPath = Intent(Intent.ACTION_VIEW, Uri.parse("https://concurrent.sigterm.vodka/other"))
         assertEquals(
-            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es",
-            LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka", 0, "es", cable = false).toString(),
+            "https://concurrent.sigterm.vodka/?android=0&version=${BuildConfig.VERSION_NAME}&revision=0&language=es&colours=cvd",
+            LauncherActivity.resolveLaunchUri(nonGuestPath, "concurrent.sigterm.vodka", 0, "es", "cvd", cable = false).toString(),
         )
     }
 
@@ -120,6 +117,33 @@ class WidgetConfigAndRoutingTest {
         store.removeWidget(12)
         assertNull(store.getForWidget(12))
         assertEquals(2, store.listEntries().size)
+    }
+
+    @Test
+    fun readsTheFileThatAnInstalledAppHas() {
+        val origin = """"serverOrigin":"https://concurrent.sigterm.vodka","deviceId":"dev-1","deviceName":"Collar""""
+        val shot = """{"mode":"vibrate","intensity":25,"durationMs":1000,"maxIntensity":30,"modes":"vibrate,shock","start":20}"""
+        val json = """{"7":{$origin,"secret":"$validSecret","shot":$shot},"8":{$origin,"secret":"b","shot":{"mode":"shock","intensity":30,"durationMs":1000}},"gone":[{$origin,"secret":"c","widget":9}]}"""
+        File(context.noBackupFilesDir, "widget_keys.enc").writeText(Base64.encodeToString(XorCipher.encrypt(json.toByteArray()), Base64.NO_WRAP))
+        assertEquals(WidgetShot("vibrate", 25, 1000, maxIntensity = 30, modes = listOf("vibrate", "shock"), start = 20), store.getForWidget(7)?.shot)
+        assertEquals(validSecret, store.getForWidget(7)?.secret)
+        // From before the level could be changed.
+        assertEquals(WidgetShot("shock", 30, 1000), store.getForWidget(8)?.shot)
+        assertEquals(listOf(9 to "c"), store.gone().map { it.appWidgetId to it.secret })
+    }
+
+    /** Each tap makes a store of its own, and so do the workers. */
+    @Test
+    fun whatTwoStoresChangeAtOnceAllCounts() {
+        val site = "https://concurrent.sigterm.vodka"
+        store.saveForWidget(1, site, "dev-1", "Collar", validSecret, WidgetShot("vibrate", 1, 1000, maxIntensity = 100))
+        val start = CountDownLatch(1)
+        val tap = thread { start.await(); repeat(90) { WidgetKeyStore.create(context).changeShot(1) { it.copy(intensity = it.intensity + 1) } } }
+        val setUp = thread { start.await(); repeat(30) { WidgetKeyStore.create(context).saveForWidget(100 + it, site, "dev-2", "Otro", "key-$it", null) } }
+        start.countDown()
+        listOf(tap, setUp).forEach { it.join() }
+        assertEquals(91, store.getForWidget(1)?.shot?.intensity)
+        assertEquals((100..129).toSet() + 1, store.listEntries().map { it.appWidgetId }.toSet())
     }
 
     @Test

@@ -13,7 +13,7 @@ run-name: release ${{ inputs.channel || 'nightly' }}
 # same name. An environment without D1_ID, as in a fork, deploys nothing.
 #
 # Only someone with the admin or maintain role can publish a stable release: the plan checks who started the run.
-# The steps for a person are in docs/releases.md.
+# The steps for a person are in docs/developers/releases.md.
 on:
   schedule:
     - cron: "0 20 * * *"
@@ -82,12 +82,7 @@ jobs:
         with:
           ref: ${{ matrix.release.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - name: Build the Worker bundle with its version stamped in
         env:
           CONCURRENT_VERSION: ${{ matrix.release.version }}
@@ -200,14 +195,7 @@ jobs:
           ref: ${{ matrix.release.sha }}
           persist-credentials: false
       - if: env.D1_ID
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - if: env.D1_ID
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - if: env.D1_ID
-        run: pnpm install --frozen-lockfile
+        uses: ./.github/actions/setup
       - name: Download the published bundle
         if: env.D1_ID
         env:

@@ -22,7 +22,7 @@ class WidgetRevokeWorker(context: Context, params: WorkerParameters) : Coroutine
         /** Whether none is left. */
         suspend fun revokeGone(context: Context): Boolean {
             val store = WidgetKeyStore.create(context)
-            val api = DeviceApiClient.create()
+            val api = DeviceApiClient()
             for (key in store.gone()) {
                 val result = api.revoke(key)
                 // Unauthorized is that the server did not know it any more.

@@ -36,7 +36,7 @@ class OfflineInstrumentedTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val store = CableKeyStore(context)
     private val server = MockWebServer()
-    private val view = """{"id":"dev-1","name":"Collar azul","kind":"pishock","spaceId":"s","owner":true,"ownerName":"Ada","linked":true,"cable":true,"shocker":420,
+    private val view = """{"id":"dev-1","name":"Collar azul","kind":"pishock","spaceId":"s","owner":true,"ownerName":"Ada","linked":true,"ways":[{"way":"usb","online":true},{"way":"wifi","online":true}],"shocker":420,
         "grant":{"view":true,"vibrate":true,"sound":true,"shock":true,"maxIntensity":100,"maxDuration":null,"cooldown":0,"games":true,"webhooks":true},
         "paused":false,"pausedUntil":null,"worn":true,"warn":null,"told":false,"takes":null,"online":true,"lastUse":null}"""
 
@@ -101,7 +101,7 @@ class OfflineInstrumentedTest {
             panel.until("the notice and the device") { "document.body.innerText.includes('Modo offline') && document.body.innerText.includes('Collar azul')" }
             panel.saveScreenshot("offline-dark")
             // Chosen in the panel, so it stays while the web app says the same.
-            panel.js("localStorage.setItem('concurrent-tema', 'light')")
+            panel.js("localStorage.setItem('concurrent-theme', 'light')")
         }
         open("es", "dark").use { assertEquals("\"light\"", it.js("document.documentElement.dataset.theme")) }
         open("en", "dark").use { panel ->

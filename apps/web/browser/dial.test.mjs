@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PHONE, w, open, shot, linked, until, holds, number, fingers, centre, knob } from './harness.mjs';
+import { PHONE, w, open, shot, linked, until, holds, number, fingers, centre, knob, saysOf } from './harness.mjs';
 
 it('keeps the level at the left and the time at the right in every way of touching', async () => {
   w.seed();
@@ -12,12 +12,12 @@ it('keeps the level at the left and the time at the right in every way of touchi
     seen[way] = [await names('left'), await names('right')];
   }
   expect(seen).toEqual({
-    Deslizar: ['Empieza en', ''],
+    Deslizar: ['', ''],
     Anillos: ['', ''],
-    Toque: ['Nivel', 'Dura'],
-    Azar: ['Nivel', 'Hasta'],
-    Ritmo: ['Nivel', 'Velocidad'],
-    Juegos: ['Nivel', 'Dura'],
+    Toque: ['', 'Dura 1 s'],
+    Azar: ['', 'Hasta 1 s'],
+    Ritmo: ['', 'Velocidad ×1'],
+    Juegos: ['', 'Dura 1 s'],
   });
 });
 
@@ -30,7 +30,7 @@ it('dragging a number neither moves the page nor loads it again, moves it as the
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).overscrollBehaviorY)).toBe('none');
   expect(await page.locator('.dial.right').evaluate((e) => getComputedStyle(e).touchAction)).toBe('none');
   const time = page.locator('.dial.right');
-  const value = () => time.locator('.knob').innerText();
+  const value = () => time.locator('small b').innerText();
   const touch = await fingers(page);
   const at = await centre(time.locator('.knob'));
   const drag = async (from, by) => {
@@ -54,7 +54,7 @@ it('dragging a number neither moves the page nor loads it again, moves it as the
   expect(rail.y + rail.height - at.y).toBeGreaterThan(rail.height * 0.2);
   await drag(at, 300);
   await until(async () => (await value()) === '0,3 s');
-  await shot(page, 'toque-minimo');
+  await shot(page, 'tap-shortest');
   await drag(await centre(time.locator('.knob')), -500);
   await until(async () => (await value()) === '10 s');
   expect(await page.getByRole('button', { name: 'Subir: Duración' }).isDisabled()).toBe(true);
@@ -100,7 +100,7 @@ it('+ and − move the end of the range used last', async () => {
   const page = await open();
   await linked(page);
   await page.getByRole('button', { name: 'Azar' }).tap();
-  const both = () => page.locator('.dial.left .knob').allInnerTexts();
+  const both = () => saysOf(page.locator('.dial.left .knob'));
   expect(await both()).toEqual(['40 %', '10 %']);
   await page.getByRole('button', { name: 'Subir: Nivel más alto' }).tap();
   expect(await both()).toEqual(['41 %', '10 %']);
@@ -111,7 +111,7 @@ it('+ and − move the end of the range used last', async () => {
   expect(await both()).toEqual(['41 %', '11 %']);
   // The arrows take the same steps, time included.
   await knob(page, 'Duración').press('ArrowDown');
-  expect(await page.locator('.dial.right .knob').innerText()).toBe('0,9 s');
+  expect(await page.locator('.dial.right small b').innerText()).toBe('0,9 s');
   await knob(page, 'Nivel más alto').press('ArrowUp');
   expect(await both()).toEqual(['42 %', '11 %']);
 });
@@ -128,20 +128,20 @@ it('both ends of a range can be read and grabbed on a short phone, even on the s
     // Each one pushes the other when it passes it.
     await knob(page, 'Nivel más bajo').fill(String(low));
     await knob(page, 'Nivel más alto').fill(String(high));
-    expect(await knobs.allInnerTexts()).toEqual([`${high} %`, `${low} %`]);
+    expect(await saysOf(knobs)).toEqual([`${high} %`, `${low} %`]);
     const [up, top, bottom, down] = [await box(plus), await box(knobs.first()), await box(knobs.last()), await box(minus)];
     expect(top.y).toBeGreaterThanOrEqual(up.y + up.height);
     expect(bottom.y).toBeGreaterThanOrEqual(top.y + top.height - 0.5);
     expect(down.y).toBeGreaterThanOrEqual(bottom.y + bottom.height);
-    if (low === 30) await shot(page, 'rango-igual-bajo');
+    if (low === 30) await shot(page, 'range-equal-low');
   }
-  await shot(page, 'rango-bajo');
+  await shot(page, 'range-low');
   const touch = await fingers(page);
   const at = await centre(knobs.last());
   await touch.down(1, at);
   await touch.move(1, { x: at.x, y: at.y + 200 });
   await touch.up(1);
-  await until(async () => (await knobs.allInnerTexts()).join() === '40 %,1 %');
+  await until(async () => (await saysOf(knobs)).join() === '40 %,1 %');
 });
 
 it('the keyboard steps after a finger that slid off the button', async () => {

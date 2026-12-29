@@ -1,6 +1,7 @@
-import { createHmac, randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, expect, it } from 'vitest';
-import { origin, startWorker, token } from './worker.mjs';
+import { beforeAll, expect, it } from 'vitest';
+import { setup, token } from './faults.mjs';
+import { migrate } from './migrate.mjs';
+import { fire, origin } from './worker.mjs';
 
 const owner = token('owner');
 const closed = {
@@ -14,29 +15,17 @@ const closed = {
   games: false,
   webhooks: false,
 };
-let w, mf, db;
-const json = (...args) => w.json(...args);
+const b = setup();
+let w, mf, db, json;
+beforeAll(() => void ({ w, mf, db, json } = b));
 async function fixture() {
   const f = await w.fixture();
-  return { spaceId: f.space.split('/').pop(), deviceId: f.id, device: f.device };
+  return { ...f, spaceId: f.space.split('/').pop(), deviceId: f.id };
 }
-beforeAll(async () => {
-  w = await startWorker();
-  ({ mf, db } = w);
-});
-afterAll(() => w?.dispose());
 
 // ---- Webhooks ----
 
-function signed(id, secret, payload, { timestamp = Math.floor(Date.now() / 1000), nonce = randomBytes(12).toString('hex') } = {}) {
-  const body = JSON.stringify(payload);
-  const digest = createHmac('sha256', secret).update(`${timestamp}.${nonce}.${body}`).digest('hex');
-  return mf.dispatchFetch(origin + '/hooks/' + id, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Concurrent-Signature': `t=${timestamp},n=${nonce},v1=${digest}` },
-    body,
-  });
-}
+const signed = (id, secret, payload, when) => fire(w, { id, secret }, payload, when);
 const rules = [
   {
     when: [{ path: '$.event', op: 'eq', value: 'tip' }],
@@ -54,7 +43,7 @@ it('creates a webhook with every mode off and shows its secret once', async () =
   expect(listed.map((h) => Object.keys(h).sort())).toEqual([
     ['createdAt', 'deviceId', 'grant', 'id', 'name', 'rules', 'url'],
   ]);
-  expect(await json(f.device + '/grants')).toEqual([{ userId: 'webhook:' + hook.id, grant: closed }]);
+  expect(await w.lentTo(f, 'webhook:' + hook.id)).toMatchObject({ own: true, grant: closed });
   const res = await signed(hook.id, hook.secret, { event: 'tip', amount: 3 });
   expect(res.status).toBe(403);
   expect(await res.json()).toEqual({ matched: 0, error: 'mode_denied' });
@@ -109,6 +98,9 @@ it('limits management to the owner and cleans up the webhook member on delete', 
   expect((await json(f.device + '/webhooks/' + hook.id + '/secret', owner, 'POST')).secret).not.toBe(hook.secret);
   const stale = await signed(hook.id, hook.secret, { event: 'none' });
   expect(stale.status).toBe(401);
+  // It goes away as a webhook, and not as a person, which would leave it without a grant.
+  expect(await json('/spaces/' + f.spaceId + '/members/webhook:' + hook.id, owner, 'DELETE', undefined, 404)).toEqual({ error: 'member_not_found' });
+  await json(f.device + '/webhooks/' + hook.id, owner, 'PATCH', { grant: closed });
   await json(f.device + '/webhooks/' + hook.id, owner, 'DELETE', undefined, 204);
   expect((await json('/spaces/' + f.spaceId + '/members')).map((m) => m.userId)).toEqual(['member', 'owner']);
 });
@@ -200,15 +192,18 @@ it('lets the owner list members and set a grant', async () => {
 it('a key for a program works over MCP within its grant, opens nothing as a link, and ends when revoked', async () => {
   const f = await fixture();
   const grant = { ...closed, vibrate: true, maxIntensity: 30, maxDuration: 5 };
-  const { id } = await json(f.device + '/invitations', owner, 'POST', { kind: 'key', name: 'Asistente', grant }, 201);
-  const rpc = (name, args) =>
+  const { id } = await w.invite(f, { kind: 'key', name: 'Asistente', grant });
+  const rpc = (name, args, key = 'cc_sk_' + id) =>
     mf.dispatchFetch(origin + '/mcp', {
       method: 'POST',
-      headers: { Authorization: 'Bearer cg_' + id, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     });
   const listed = await (await rpc('list_devices', {})).json();
   expect(listed.result.structuredContent.devices).toMatchObject([{ id: f.deviceId }]);
+  // The prefix of a guest is for public links alone, and the one of a key for keys.
+  const link = await w.invite(f, { kind: 'guest', grant });
+  for (const wrong of ['cg_' + id, 'cc_sk_' + link.id, 'cc_sk_' + id + '_me', 'cc_sk_', 'cc_sk_AAAA-AAAA-AAAA', 'cc_' + id, 'sk_' + id]) expect((await rpc('list_devices', {}, wrong)).status).toBe(401);
   const sent = await (await rpc('send_command', { deviceId: f.deviceId, mode: 'vibrate', intensity: 90, durationMs: 1000 })).json();
   expect(sent.result.structuredContent).toMatchObject({ requestedLevel: 30 });
   const refused = await (await rpc('send_command', { deviceId: f.deviceId, mode: 'shock', intensity: 5, durationMs: 1000 })).json();
@@ -217,4 +212,49 @@ it('a key for a program works over MCP within its grant, opens nothing as a link
   expect((await w.call('/invitations/' + id + '/accept', token('someone'), 'POST')).status).toBe(404);
   expect((await w.call('/spaces/' + f.spaceId + '/invitations/' + id, owner, 'DELETE')).status).toBe(204);
   expect((await rpc('list_devices', {})).status).toBe(401);
+});
+
+it('a key for several devices works on each of them within its permission there, over REST and MCP, and on no other', async () => {
+  const f = await fixture();
+  const more = async (name) => (await json('/spaces/' + f.spaceId + '/devices', owner, 'POST', { name, kind: 'openshock' }, 201)).id;
+  const [second, outside] = [await more('Second'), await more('Outside')];
+  const elsewhere = (await fixture()).deviceId;
+  const grant = { ...closed, vibrate: true, maxIntensity: 30, maxDuration: 5 };
+  const input = { kind: 'key', devices: [f.deviceId, second], grant, own: { [second]: { ...grant, sound: true, maxIntensity: 12 } } };
+  const key = 'cc_sk_' + (await json('/spaces/' + f.spaceId + '/invitations', owner, 'POST', input, 201)).id;
+  const both = [f.deviceId, second].sort();
+  expect((await json('/devices', key)).map(({ id }) => id).sort()).toEqual(both);
+  expect((await tool(key, 'list_devices', {})).structuredContent.devices.map(({ id }) => id).sort()).toEqual(both);
+
+  const buzz = { mode: 'vibrate', intensity: 90, durationMs: 1000 };
+  for (const [device, level] of [[f.deviceId, 30], [second, 12]]) {
+    expect(await json(`/devices/${device}/commands`, key, 'POST', buzz)).toMatchObject({ requestedLevel: level });
+    await json(`/devices/${device}/stop`, key, 'POST');
+    expect((await tool(key, 'send_command', { deviceId: device, ...buzz })).structuredContent).toMatchObject({ requestedLevel: level });
+    await tool(key, 'stop', { deviceId: device });
+  }
+  // Sound is only of the second one.
+  expect((await w.call(`/devices/${f.deviceId}/commands`, key, 'POST', { ...buzz, mode: 'sound' })).status).toBe(403);
+  expect(await json(`/devices/${second}/commands`, key, 'POST', { ...buzz, mode: 'sound' })).toMatchObject({ requestedLevel: 12 });
+  for (const device of [outside, elsewhere]) {
+    expect((await w.call(`/devices/${device}`, key)).status).toBe(404);
+    expect((await w.call(`/devices/${device}/commands`, key, 'POST', buzz)).status).toBe(404);
+    expect(await tool(key, 'send_command', { deviceId: device, ...buzz })).toMatchObject({ isError: true, content: [{ type: 'text', text: 'device_not_found' }] });
+  }
+});
+
+it('ends the keys from before the new prefix, and leaves the links as they are', async () => {
+  const f = await fixture();
+  const grant = { ...closed, vibrate: true, maxIntensity: 30, maxDuration: 5 };
+  const made = (kind) => w.invite(f, { kind, grant });
+  const [key, link, invited] = [await made('key'), await made('guest'), await made('member')];
+  const status = async (who) => (await w.call(f.device, who)).status;
+  expect([await status('cc_sk_' + key.id), await status('cg_' + link.id)]).toEqual([200, 200]);
+
+  await migrate(db, '0018_new_api_keys.sql');
+
+  expect([await status('cc_sk_' + key.id), await status('cg_' + key.id), await status('cg_' + link.id)]).toEqual([401, 401, 200]);
+  const left = await json('/spaces/' + f.spaceId + '/invitations', owner);
+  expect(left.map(({ id }) => id).sort()).toEqual([link.id, invited.id].sort());
+  expect(await status('cc_sk_' + (await made('key')).id)).toBe(200);
 });

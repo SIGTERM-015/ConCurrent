@@ -1,7 +1,7 @@
 package app.concurrent.android.worn
 
-import android.net.Uri
 import app.concurrent.android.data.ApiResult
+import app.concurrent.android.data.deviceRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -33,9 +33,7 @@ object WornApi {
     suspend fun takeOff(key: WornKey) = send(key, JSONObject().put("worn", false))
 
     private suspend fun send(key: WornKey, change: JSONObject?): ApiResult<WornState> = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url("${key.server}/api/v1/devices/${Uri.encode(key.deviceId)}")
-            .header("Authorization", "Bearer ${key.secret}")
+        val request = deviceRequest(key.server, key.deviceId, key.secret)
             .apply { if (change != null) patch(change.toString().toRequestBody("application/json".toMediaType())) }
             .build()
         val first = once(request)

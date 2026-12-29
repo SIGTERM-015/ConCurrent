@@ -16,6 +16,7 @@ await page.route('**/og', (route) =>
     contentType: 'text/html; charset=utf-8',
     body: `<!doctype html><html data-theme="dark"><style>
       @font-face { font-family: News; src: url(data:font/woff2;base64,${font}); font-weight: 200 800; }
+      html { --print: #dccdbd; --print-hot: #ec6a3e; }
       body { margin: 0; width: 1200px; height: 630px; overflow: hidden; position: relative; background: radial-gradient(circle at 80% 50%, #4a231b, #1c1418 58%); }
       canvas { position: absolute; right: -70px; top: -95px; height: 820px; rotate: 9deg; }
       div { position: absolute; left: 76px; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: 26px; color: #efe2d2; }

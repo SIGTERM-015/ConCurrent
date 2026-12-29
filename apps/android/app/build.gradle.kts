@@ -157,6 +157,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.dependsOn(robolectricJars)
+                // What it reads together with the tests of the web app.
+                it.inputs.dir("../../../packages/core/test/cases").withPathSensitivity(PathSensitivity.RELATIVE)
                 it.systemProperty("robolectric.offline", "true")
                 it.systemProperty("robolectric.dependency.dir", robolectricJars.get().destinationDir.path)
             }
@@ -196,7 +198,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core.ktx)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
-    androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.uiautomator)
     androidTestImplementation(libs.okhttp.mockwebserver)
 }

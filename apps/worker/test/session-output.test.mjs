@@ -1,27 +1,12 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { sleep, startWorker, until } from './worker.mjs';
+import { beforeAll, expect, it } from 'vitest';
+import { grant, setup, sleep, until } from './faults.mjs';
 
 // These run the built Worker in its real runtime, with real timers and a provider that can be slow or refuse.
+const b = setup();
 let w;
-beforeAll(async () => {
-  w = await startWorker();
-});
-afterAll(() => w?.dispose());
-beforeEach(() => w.provider.reset());
+beforeAll(() => void ({ w } = b));
 
-const grant = {
-  view: true,
-  vibrate: true,
-  sound: false,
-  shock: false,
-  maxIntensity: 30,
-  maxDuration: 60,
-  cooldown: 0,
-  games: false,
-  webhooks: false,
-};
-const outputs = () => w.provider.calls.filter((c) => c.mode !== 'stop');
-const stops = () => w.provider.calls.filter((c) => c.mode === 'stop');
+const { outputs, stops } = b;
 const after = (at) => outputs().filter((c) => c.at > at);
 
 it('delivers a hold as back-to-back one-second pulses and stops on release', async () => {

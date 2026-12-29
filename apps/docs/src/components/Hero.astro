@@ -1,17 +1,18 @@
 ---
+import { BASE } from '../../site.mjs';
+import { index } from '../lib/index';
 import Print from './Print.astro';
 
 const { data } = Astro.locals.starlightRoute.entry;
-const { title = data.title, tagline, actions = [] } = data.hero ?? {};
 ---
 
 <header class="hero">
 	<div class="copy">
-		<h1 id="_top">{title}</h1>
-		{tagline && <p class="tagline" set:html={tagline} />}
+		<h1 id="_top">{data.title}</h1>
+		<p class="tagline">{data.hero?.tagline}</p>
 		<div class="actions">
-			{actions.map(({ link, text, variant }) => (
-				<a class:list={['action', `action--${variant}`]} href={link}>{text}</a>
+			{index.sections.map(({ label, groups }, i) => (
+				<a class:list={['action', i === 0 ? 'action--primary' : 'action--secondary']} href={`${BASE}/${groups[0].pages[0].id}/`}>{label}</a>
 			))}
 		</div>
 	</div>
@@ -68,13 +69,11 @@ const { title = data.title, tagline, actions = [] } = data.hero ?? {};
 	.action--primary:hover {
 		background: var(--cc-accent);
 	}
-	.action--secondary,
-	.action--minimal {
+	.action--secondary {
 		color: var(--cc-text-strong);
 		box-shadow: inset 0 0 0 1.5px var(--cc-hairline);
 	}
-	.action--secondary:hover,
-	.action--minimal:hover {
+	.action--secondary:hover {
 		box-shadow: inset 0 0 0 1.5px var(--cc-accent);
 	}
 	@media (min-width: 60rem) {

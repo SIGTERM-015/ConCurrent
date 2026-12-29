@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, w, open, shot, linked, until, holds, last, number, fingers, centre, holding, knob } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, holds, last, number, fingers, centre, holding, knob, line, pick, sending } from './harness.mjs';
 
 it('sends a few levels a second during a fast drag and lands where the finger is', async () => {
   w.seed();
@@ -18,20 +18,20 @@ it('sends a few levels a second during a fast drag and lands where the finger is
   expect(holds().filter((m) => m.at >= from).length).toBeLessThanOrEqual(seconds * 10 + 2);
   await page.waitForTimeout(150);
   expect(holds().at(-1).level).toBe(Number.parseInt(await number(page)));
-  await shot(page, 'control-en-contacto-phone');
+  await shot(page, 'control-touched-phone');
   await touch.up(1);
   await until(() => last() === 'release');
 });
 
-it('Electro starts at the agreed level and sends exactly what it shows', async () => {
+it('Shock starts at the agreed level and sends exactly what it shows', async () => {
   w.seed();
   const page = await open();
   await linked(page);
   for (let i = 0; i < 15; i++) await page.getByRole('button', { name: 'Subir: Nivel' }).tap();
   expect(await number(page)).toContain('35');
-  await page.getByRole('button', { name: 'Electro' }).tap();
+  await pick(page, 'Electro');
   expect(await number(page)).toContain('20');
-  await shot(page, 'electro-phone');
+  await shot(page, 'shock-phone');
   const touch = await fingers(page);
   await touch.down(1, await centre(page.locator('.touch')));
   await until(() => holds().length > 0);
@@ -39,14 +39,10 @@ it('Electro starts at the agreed level and sends exactly what it shows', async (
   expect(holds()[0]).toMatchObject({ level: 20, mode: 'shock' });
 });
 
-it('outlives its token, and comes back by itself without bringing the hold back', async () => {
+it('comes back by itself after the link drops, without bringing the hold back', async () => {
   w.seed();
-  w.tokenLife = 3;
   const page = await open();
   await linked(page);
-  await page.waitForTimeout(5000);
-  expect(w.messages.filter((m) => m.type === 'auth').length).toBeGreaterThanOrEqual(2);
-  expect(w.requests.filter((r) => r.method === 'LIVE')).toHaveLength(1);
   const { touch } = await holding(page);
   w.drop();
   await until(() => w.requests.filter((r) => r.method === 'LIVE').length === 2);
@@ -55,7 +51,7 @@ it('outlives its token, and comes back by itself without bringing the hold back'
   await page.waitForTimeout(900);
   expect(holds()).toHaveLength(count);
   await page.getByText('Se ha cortado la conexión').waitFor();
-  await shot(page, 'enlace-recuperado-phone');
+  await shot(page, 'connection-recovered-phone');
   await touch.up(1);
 });
 
@@ -67,7 +63,7 @@ it('shows why the provider refused a hold', async () => {
   w.push({ type: 'error', error: 'send_failed', detail: 'PiShock hub needs V3 firmware (HTTP 406)' });
   await page.getByText('El hub necesita el firmware V3.').waitFor();
   expect(last()).toBe('release');
-  await shot(page, 'motivo-del-proveedor-phone');
+  await shot(page, 'provider-reason-phone');
   await touch.up(1);
 });
 
@@ -120,7 +116,7 @@ it('a rhythm goes on after the finger lifts, takes changes while it plays, and e
   w.seed();
   const page = await open();
   await linked(page);
-  await page.getByRole('button', { name: 'Electro' }).tap();
+  await pick(page, 'Electro');
   await page.getByRole('button', { name: 'Ritmo', exact: true }).tap();
   await page.getByRole('button', { name: 'Pulso' }).tap();
   await knob(page, 'Nivel más alto').fill('60');
@@ -131,32 +127,35 @@ it('a rhythm goes on after the finger lifts, takes changes while it plays, and e
   expect(holds().every((m) => m.mode === 'shock')).toBe(true);
   await knob(page, 'Nivel más alto').fill('80');
   await until(() => levels().includes(80));
-  await shot(page, 'ritmo-phone');
+  await shot(page, 'rhythm-phone');
   await page.locator('.touch').tap();
   await until(() => last() === 'release');
   await page.waitForTimeout(700);
   expect(last()).toBe('release');
 });
 
-it('says how to raise the level, before and during the hold, and marks where it is', async () => {
+it('says nothing under the print, at rest or during the hold, keeps the mode as it is, and marks where the level is', async () => {
   w.seed();
-  for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['bajo', { ...PHONE, viewport: { width: 360, height: 640 } }]]) {
+  for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['short', { ...PHONE, viewport: { width: 360, height: 640 } }]]) {
     const page = await open(options);
     await linked(page);
-    await page.getByText('Mantén pulsado y desliza').waitFor();
-    await page.getByText('Arriba sube, abajo baja.').waitFor();
+    expect(await page.locator('.line p').innerText()).toBe('');
     const height = async () => -(await page.locator('.dial.left .knob').boundingBox()).y;
     const low = await height();
-    await shot(page, `guia-${size}`);
+    await shot(page, `guide-${size}`);
     if (size === 'desktop') continue;
+    const mode = () => page.locator('.mode').evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(e).color, e.offsetWidth, e.innerHTML].join());
+    const atRest = await mode();
     const { touch, at } = await holding(page);
+    await sending(page);
+    expect([await page.locator('.line p').innerText(), await mode()]).toEqual(['', atRest]);
     await touch.move(1, { x: at.x, y: at.y - 120 });
     await until(async () => (await height()) > low + 20);
-    await shot(page, `guia-${size}-pulsando`);
+    await shot(page, `guide-${size}-pressed`);
     await touch.up(1);
-    for (const way of ['Anillos', 'Toque', 'Azar', 'Ritmo']) {
+    for (const [way, file] of Object.entries({ Anillos: 'rings', Toque: 'tap', Azar: 'random', Ritmo: 'rhythm' })) {
       await page.getByRole('button', { name: way, exact: true }).tap();
-      await shot(page, `guia-${size}-${way.toLowerCase()}`);
+      await shot(page, `guide-${size}-${file}`);
     }
   }
 });

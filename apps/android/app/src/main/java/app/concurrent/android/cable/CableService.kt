@@ -249,7 +249,7 @@ class CableService : Service() {
         val hub = relay.hub.info
         val names = relay.these.mapNotNull { it.name }.joinToString()
         return listOf(
-            names.ifEmpty { if (hub != null) "PiShock ${hub.name}" else words.getString(R.string.app_name) },
+            names.ifEmpty { if (hub != null) "${hub.firmware} ${hub.name}" else words.getString(R.string.app_name) },
             when {
                 !on -> if (hub != null) words.getString(R.string.state_unconfigured) else "USB"
                 !isHub -> words.getString(R.string.cable_out)
@@ -257,7 +257,8 @@ class CableService : Service() {
                 relay.connected -> words.getString(R.string.cable_connected)
                 else -> words.getString(R.string.state_offline)
             },
-            hub != null && hub.shockers.any { shocker -> relay.keys.none { it.shocker == shocker.id } },
+            hub?.lacks(relay.keys.map { it.address }) == true,
+            hub is OpenShock,
         )
     }
 
@@ -280,6 +281,11 @@ class CableService : Service() {
             for ((label, action) in listOf(R.string.button_stop to STOP, R.string.cable_turn_off to OFF)) {
                 val tap = PendingIntent.getService(this, 0, Intent(this, CableService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE)
                 builder.addAction(0, words.getString(label), tap)
+            }
+            // It never says that it has more shockers, so there is always a way to add one.
+            if (isHub && relay.hub.info is OpenShock) {
+                val more = Intent(this, LauncherActivity::class.java).setAction(LauncherActivity.SET_UP)
+                builder.addAction(0, words.getString(R.string.cable_set_up), PendingIntent.getActivity(this, 0, more, PendingIntent.FLAG_IMMUTABLE))
             }
         }
         return builder.build()

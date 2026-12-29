@@ -1,19 +1,15 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { sleep, startWorker, token, until } from './worker.mjs';
+import { beforeAll, expect, it } from 'vitest';
+import { grant as usual, setup, sleep, token, until } from './faults.mjs';
 
 const owner = token('owner');
-const grant = { view: true, vibrate: true, sound: true, shock: true, maxIntensity: 60, maxDuration: 10, cooldown: 0, games: false, webhooks: false };
+const grant = { ...usual, sound: true, shock: true, maxIntensity: 60 };
 const vibrate = { mode: 'vibrate', intensity: 20, durationMs: 300 };
+const b = setup();
 let w, call, json, provider;
-beforeAll(async () => {
-  w = await startWorker();
-  ({ call, json, provider } = w);
-});
-afterAll(() => w?.dispose());
-beforeEach(() => provider.reset());
+beforeAll(() => void ({ w, call, json, provider } = b));
 
 const uses = async (f) => (await json(f.device + '/history')).uses;
-const quiet = (f) => expect.poll(async () => (await json(f.device + '/state')).mode, { timeout: 3000 }).toBe(null);
+const { quiet } = b;
 /** Polls, because the end of a use is written after the device was told to stop. */
 const ended = (f, expected) => expect.poll(() => uses(f), { timeout: 3000 }).toMatchObject(expected);
 
@@ -23,8 +19,8 @@ it('tells the owner who used the device, as they called them, with what and for 
   await json(f.device + '/grants/vera', owner, 'PUT', grant);
   const vera = token('vera');
   const widget = await json(f.device + '/keys', vera, 'POST', { name: 'Widget', shot: vibrate }, 201);
-  const link = await json(f.device + '/invitations', owner, 'POST', { kind: 'guest', name: 'Party', grant }, 201);
-  const key = await json(f.device + '/invitations', owner, 'POST', { kind: 'key', grant }, 201);
+  const link = await w.invite(f, { kind: 'guest', name: 'Party', grant });
+  const key = await w.invite(f, { kind: 'key', grant });
   const send = async (who, command) => {
     await json(f.device + '/commands', who, 'POST', command);
     await quiet(f);
@@ -36,7 +32,7 @@ it('tells the owner who used the device, as they called them, with what and for 
   await send(vera, { ...vibrate, mode: 'shock', intensity: 90 });
   await send(widget.secret, vibrate);
   await send('cg_' + link.id, vibrate);
-  await send('cg_' + key.id, vibrate);
+  await send('cc_sk_' + key.id, vibrate);
   await ended(f, [
     { who: 'key', name: null, app: null, mode: 'vibrate', intensity: 20, durationMs: 300 },
     { who: 'guest', name: 'Party', mode: 'vibrate', intensity: 20, durationMs: 300 },

@@ -46,7 +46,7 @@ class Relay(
         private set
     private val links = mutableMapOf<String, Link>()
     /** Until when the pulses for a shocker are dropped, after a stop on this phone. */
-    private val muted = mutableMapOf<Int, Long>()
+    private val muted = mutableMapOf<Address, Long>()
     private var panel: Panel? = null
     /** The panel can be touched. Only then may it send. */
     private var front = false
@@ -59,7 +59,7 @@ class Relay(
     /** The devices of this hub, or all of them when there is no hub. */
     val these get() = if (hub.info == null) keys else keys.filter(::here)
 
-    private fun here(key: CableKey) = hub.info?.shockers?.any { it.id == key.shocker } == true
+    private fun here(key: CableKey) = hub.info?.has(key.address) == true
     private fun ready(key: CableKey) = hub.ready && here(key)
 
     /** After a set-up. */
@@ -80,7 +80,7 @@ class Relay(
             end()
             hub.stop(shocker) {}
         }
-        for (key in keys) links.getOrPut(key.secret) { Link(key.secret, key.shocker) }.want(panel == null && ready(key))
+        for (key in keys) links.getOrPut(key.secret) { Link(key.secret, key.address) }.want(panel == null && ready(key))
         tellPanel()
         if (keys.isEmpty()) panel?.leave()
         onChange()
@@ -102,10 +102,10 @@ class Relay(
     /** The button of the notification. What the server still sends is dropped until it knows, or for a while. */
     fun stop() {
         for (key in these) {
-            hub.stop(key.shocker) {}
+            hub.stop(key.address) {}
             val until = clock() + MUTE_MS
-            muted[key.shocker] = until
-            call(key.request("/stop").post("".toRequestBody()).build()) { status, _ -> if (status == 200) muted.remove(key.shocker, until) }
+            muted[key.address] = until
+            call(key.request("/stop").post("".toRequestBody()).build()) { status, _ -> if (status == 200) muted.remove(key.address, until) }
         }
     }
 
@@ -122,12 +122,12 @@ class Relay(
     }
 
     /** What the server and the panel send: a `CableOrder` of packages/core. */
-    private fun obey(shocker: Int, order: JSONObject, refused: Boolean, answer: (JSONObject) -> Unit) {
+    private fun obey(shocker: Address, order: JSONObject, refused: Boolean, answer: (JSONObject) -> Unit) {
         val n = order.getLong("n")
         val done = { ok: Boolean -> answer(JSONObject().put("n", n).put("ok", ok)) }
         if (order.getString("type") == "stop") return hub.stop(shocker, done)
         val pulse = Pulse(order.getString("mode"), order.getInt("intensity"), order.getInt("ms"))
-        val valid = order.getString("type") == "pulse" && pulse.mode in MODES && pulse.level in 0..100 && pulse.ms in 16..Hub.PULSE_MS
+        val valid = order.getString("type") == "pulse" && pulse.mode in MODES && pulse.level in 0..100 && pulse.ms <= Hub.PULSE_MS
         if (!valid || refused || clock() < (muted[shocker] ?: 0)) done(false) else hub.pulse(shocker, pulse, done)
     }
 
@@ -137,7 +137,7 @@ class Relay(
     fun show(from: Panel, visible: Boolean, front: Boolean) {
         // Another one took its place.
         if (!front && panel !== from) return
-        if (this.front && !front) for (key in keys) hub.stop(key.shocker) {}
+        if (this.front && !front) for (key in keys) hub.stop(key.address) {}
         this.front = front
         val shown = from.takeIf { visible }
         if (panel === shown) return
@@ -160,7 +160,7 @@ class Relay(
             key == null -> {}
             json.has("order") -> {
                 sentAt = clock()
-                obey(key.shocker, json.getJSONObject("order"), !front) { from.post(JSONObject().put("device", key.device).put("answer", it).toString()) }
+                obey(key.address, json.getJSONObject("order"), !front) { from.post(JSONObject().put("device", key.device).put("answer", it).toString()) }
             }
             json.has("change") -> {
                 sentAt = clock()
@@ -178,7 +178,11 @@ class Relay(
     }
 
     private fun tellPanel() {
-        val devices = keys.filter { it.view != null }.map { JSONObject(it.view!!).put("online", ready(it)) }
+        // Here the cable is the only way, whatever the server last said, and what an older app stored has none.
+        val devices = keys.filter { it.view != null }.map { key ->
+            val way = JSONObject().put("way", "usb").put("online", ready(key))
+            JSONObject(key.view!!).put("online", ready(key)).put("ways", JSONArray().put(way))
+        }
         val message = JSONObject().put("devices", JSONArray(devices)).toString()
         if (message == told) return
         told = message
@@ -247,7 +251,7 @@ class Relay(
     }
 
     /** The socket of one device. It is open only while the hub is there, which is how the server knows. */
-    private inner class Link(private val secret: String, val shocker: Int) : WebSocketListener() {
+    private inner class Link(private val secret: String, var shocker: Address) : WebSocketListener() {
         /** Changes with every try, so that what an old one left behind counts for nothing. Null while it should be closed. */
         private var turn: Any? = null
         private var socket: WebSocket? = null
@@ -342,11 +346,21 @@ class Relay(
                     "clock" -> compare(order.getLong("at"))
                     // The offline panel begins with what the server last said.
                     "access" -> sync(secret) { onChange() }
-                    else -> obey(shocker, order, order.has("at") && isLate(order.getLong("at"))) { webSocket.send(it.toString()) }
+                    "radio" -> called(order)
+                    // One that does not say when it left may be of any age. A stop has no age.
+                    else -> obey(shocker, order, !order.has("at") || isLate(order.getLong("at"))) { webSocket.send(it.toString()) }
                 }
             } catch (_: JSONException) {
                 // Without an answer the server closes, and nothing goes on.
             }
+        }
+
+        /** Its shocker was paired, here or anywhere else, and is called like this from the next order on. */
+        private fun called(message: JSONObject) {
+            val radio = OpenShock.address(message) ?: return
+            if (radio == shocker) return
+            shocker = radio
+            change(secret) { it.copy(shocker = radio.id, model = radio.model) }
         }
 
         /** The two clocks are never the same, and do not run equally fast either: this forgives a third of a second in an hour. */

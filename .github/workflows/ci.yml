@@ -1,6 +1,6 @@
 name: ci
 
-# Pull requests target `main`, or a `release-X.Y` branch for a fix. See docs/releases.md.
+# Pull requests target `main`, or a `release-X.Y` branch for a fix. See docs/developers/releases.md.
 on:
   pull_request:
     types: [opened, synchronize, reopened]

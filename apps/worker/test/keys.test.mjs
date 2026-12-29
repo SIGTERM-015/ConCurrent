@@ -1,28 +1,14 @@
-import { afterAll, beforeAll, expect, it } from 'vitest';
-import { origin, startWorker, token } from './worker.mjs';
+import { beforeAll, expect, it } from 'vitest';
+import { grant, setup, token } from './faults.mjs';
+import { origin, startWorker } from './worker.mjs';
 
 const owner = token('owner');
 const member = token('member');
 const otherMember = token('other-member');
 
-const grant = {
-  view: true,
-  vibrate: true,
-  sound: false,
-  shock: false,
-  maxIntensity: 25,
-  maxDuration: 10,
-  cooldown: 0,
-  games: false,
-  webhooks: false,
-};
-
+const b = setup();
 let w, mf, db, call, json, fixture;
-beforeAll(async () => {
-  w = await startWorker();
-  ({ mf, db, call, json, fixture } = w);
-});
-afterAll(() => w?.dispose());
+beforeAll(() => void ({ w, mf, db, call, json, fixture } = b));
 
 it('serves Digital Asset Links only when ANDROID_CERT_SHA256 is set', async () => {
   const empty = await mf.dispatchFetch(origin + '/.well-known/assetlinks.json');

@@ -1,3 +1,5 @@
+// First: the rest reads what it moves.
+import './old-names';
 import { render } from 'preact';
 import { ApiError, HttpClient, loadConfig, loadInvitation } from './api/client';
 import { DemoClient } from './api/demo';
@@ -5,16 +7,18 @@ import { OfflineClient } from './api/offline';
 import { explain } from './api/errors';
 import { demoAuth, guestAuth, invitationIn, offlineAuth, type Auth } from './auth';
 import { startClerk } from './auth/clerk';
-import { App, Entry, Failed, SignIn } from './App';
-import { noteApp, tellLanguage } from './control/notice';
+import { App } from './App';
+import { noteApp, tellLooks } from './control/notice';
 import { Legal, legalPage } from './screens/Legal';
-import { Autorizar } from './screens/Autorizar';
+import { Authorize } from './screens/Authorize';
 import { Cable, cableRequest } from './screens/Cable';
+import { SignIn } from './screens/SignIn';
 import { widgetRequest, Widget } from './screens/Widget';
+import { Entry, Failed } from './ui/entry';
 import { applyGrain } from './ui/ink';
 import { language, t } from './ui/language';
 import { startSky } from './ui/sky';
-import { startTheme } from './ui/theme';
+import { onTheme, startTheme } from './ui/theme';
 import './styles.css';
 
 const root = document.getElementById('app')!;
@@ -22,11 +26,11 @@ const root = document.getElementById('app')!;
 const consent = location.pathname === '/oauth/authorize';
 const open = (auth: Auth, joined?: string) => {
   const api = new HttpClient(auth.token);
-  if (consent) return render(<Autorizar api={api} search={location.search} />, root);
+  if (consent) return render(<Authorize api={api} search={location.search} />, root);
   const cable = auth.kind === 'clerk' ? cableRequest(location.search) : null;
   if (cable) return render(<Cable api={api} request={cable} />, root);
   const widget = auth.kind === 'clerk' ? widgetRequest(location.search) : null;
-  const button = auth.kind === 'clerk' && new URLSearchParams(location.search).has('boton');
+  const button = auth.kind === 'clerk' && new URLSearchParams(location.search).has('button');
   render(widget || button ? <Widget api={api} request={widget} /> : <App api={api} auth={auth} joined={joined} />, root);
 };
 const demo = () => render(<App api={new DemoClient()} auth={demoAuth} />, root);
@@ -97,7 +101,9 @@ applyGrain();
 if (window.concurrentHub) render(<App api={new OfflineClient(window.concurrentHub)} auth={offlineAuth} />, root);
 else {
   noteApp();
-  void tellLanguage().catch(console.error);
+  const tell = () => void tellLooks().catch(console.error);
+  tell();
+  onTheme(tell);
   void start();
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'));

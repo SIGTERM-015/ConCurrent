@@ -28,6 +28,7 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import app.concurrent.android.AppColours
 import app.concurrent.android.AppLanguage
 import app.concurrent.android.AppLanguage.inAppLanguage
 import app.concurrent.android.BuildConfig
@@ -62,6 +63,7 @@ class OfflineActivity : AppCompatActivity(), ServiceConnection, Relay.Panel {
         runCatching {
             AppLanguage.choose(this, intent.getStringExtra("language"))
             store.chooseTheme(intent.getStringExtra("theme"))
+            AppColours.choose(this, intent.getStringExtra("vision"))
         }
 
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
@@ -84,7 +86,7 @@ class OfflineActivity : AppCompatActivity(), ServiceConnection, Relay.Panel {
             service?.heard(this, text)
         }
         WebViewCompat.addWebMessageListener(web, "concurrentLook", ours) { _, message, _, _, _ -> paint(message.data == "dark") }
-        WebViewCompat.addDocumentStartJavaScript(web, firstScript(AppLanguage.of(this), store.theme), ours)
+        WebViewCompat.addDocumentStartJavaScript(web, firstScript(AppLanguage.of(this), store.theme, AppColours.of(this)), ours)
 
         frame = FrameLayout(this).apply { addView(web) }
         setContentView(frame)
@@ -186,12 +188,13 @@ class OfflineActivity : AppCompatActivity(), ServiceConnection, Relay.Panel {
         private fun isOurs(url: Uri) = url.scheme == "https" && url.encodedAuthority == WebViewAssetLoader.DEFAULT_DOMAIN
 
         /** Before any script of the page. What was chosen in the panel stays until the web app gives something else. */
-        private fun firstScript(language: String, theme: String): String {
-            val given = JSONObject.quote("$language $theme")
+        private fun firstScript(language: String, theme: String, vision: String): String {
+            val given = JSONObject.quote("$language $theme $vision")
             return """
                 if (localStorage.getItem('concurrent-given') !== $given) {
-                  localStorage.setItem('concurrent-idioma', '$language');
-                  localStorage.setItem('concurrent-tema', '$theme');
+                  localStorage.setItem('concurrent-language', '$language');
+                  localStorage.setItem('concurrent-theme', '$theme');
+                  localStorage.setItem('concurrent-vision', '$vision');
                   localStorage.setItem('concurrent-given', $given);
                 }
                 new MutationObserver(() => concurrentLook.postMessage(document.documentElement.dataset.theme))

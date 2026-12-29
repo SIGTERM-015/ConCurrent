@@ -1,15 +1,11 @@
 import { createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
-import { sleep, startWorker, token, until } from './worker.mjs';
+import { beforeAll, beforeEach, expect, it } from 'vitest';
+import { grant, setup, sleep, token, until } from './faults.mjs';
 
 const owner = token('owner');
-const grant = { view: true, vibrate: true, sound: false, shock: false, maxIntensity: 25, maxDuration: 10, cooldown: 0, games: false, webhooks: false };
+const b = setup();
 let w, json, call, provider, f, vera;
-beforeAll(async () => {
-  w = await startWorker();
-  ({ json, call, provider } = w);
-});
-afterAll(() => w?.dispose());
+beforeAll(() => void ({ w, json, call, provider } = b));
 beforeEach(async () => {
   await w.db.prepare('DELETE FROM pushes').run();
   f = await w.fixture();
@@ -42,7 +38,10 @@ const take = (who, b) => json('/push', who, 'PUT', b.subscription, 204);
 const choose = (id = 'vera', method = 'PUT') => json(f.device + '/told/' + id, owner, method, undefined, 204);
 const answer = (takes, who = vera) => json(f.device + '/told', who, 'PUT', { takes }, 204);
 const wear = (worn = true) => json(f.device, owner, 'PATCH', { worn });
-const member = async (id) => (await json(f.device + '/members')).find((m) => m.userId === id);
+const member = async (id) => {
+  const { devices, ...who } = (await json(f.space + '/people')).find((m) => m.userId === id);
+  return { ...who, ...devices[0] };
+};
 
 it('tells whom the owner chose, in their language, and nobody else', async () => {
   const leo = await w.join(f, 'leo', grant);
@@ -182,4 +181,60 @@ it('lets a person silence one owner for a while and keep hearing from another', 
   expect(await json(other.device, vera)).toMatchObject({ takes: true });
   await answer(true);
   expect(await heard()).toBe(2);
+});
+
+/** Another device in the same space, off, that vera may use and wants to hear of. */
+async function second(name, limits) {
+  const { id } = await b.another(f, name, 'openshock');
+  const device = '/devices/' + id;
+  await json(device + '/grants/vera', owner, 'PUT', grant);
+  await json(device + '/told/vera', owner, 'PUT', undefined, 204);
+  await json(device + '/told', vera, 'PUT', { takes: true }, 204);
+  if (limits) await json(device + '/grants/vera', owner, 'PUT', limits);
+  await json(device, owner, 'PATCH', { worn: false });
+  return { id, device };
+}
+
+it('says once that several were put on, to each person with the ones that they may use now', async () => {
+  const leo = await w.join(f, 'leo', grant);
+  const [phone, laptop, other] = [browser('phone'), browser('laptop', 'en'), browser('leo')];
+  await take(vera, phone);
+  await take(vera, laptop);
+  await take(leo, other);
+  await choose();
+  await answer(true);
+  await choose('leo');
+  await answer(true, leo);
+  const collar = await second('Collar');
+  const held = await second('Held', { ...grant, paused: true });
+  const past = await second('Past', { ...grant, expiresAt: new Date(Date.now() - 1000).toISOString() });
+  const quiet = await second('Quiet');
+  await json(quiet.device, owner, 'PATCH', { paused: true });
+  const already = await second('Already');
+  await json(already.device, owner, 'PATCH', { worn: true });
+  await until(() => provider.pushes.length === 2);
+  provider.reset();
+  const on = [f.id, collar.id, held.id, quiet.id, already.id, past.id];
+  await json(f.space + '/worn', owner, 'PATCH', { on });
+  await until(() => provider.pushes.length === 3);
+  await sleep(200);
+  expect(provider.pushes).toHaveLength(3);
+  const at = (name) => provider.pushes.find((p) => p.path.endsWith(name));
+  const space = f.space.split('/').pop();
+  expect(phone.open(at('phone'))).toEqual({ title: 'Se los ha puesto', body: 'Test y Collar', tag: 'on-' + space });
+  expect(laptop.open(at('laptop'))).toEqual({ title: 'They put them on', body: 'Test and Collar', tag: 'on-' + space });
+  expect(other.open(at('leo'))).toEqual({ title: 'Se lo ha puesto', body: 'Test', tag: 'on-' + f.id });
+});
+
+it('a message with many long names still fits, and says how many are left', async () => {
+  const phone = browser('phone');
+  await take(vera, phone);
+  await choose();
+  await answer(true);
+  const more = [];
+  for (let i = 0; i < 5; i++) more.push(await second(String(i).repeat(120)));
+  provider.reset();
+  await json(f.space + '/worn', owner, 'PATCH', { on: [f.id, ...more.map(({ id }) => id)] });
+  await until(() => provider.pushes.length === 1);
+  expect(phone.open(provider.pushes[0]).body).toBe(`Test, ${'0'.repeat(120)}, ${'1'.repeat(120)} y 3 más`);
 });

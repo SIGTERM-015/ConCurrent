@@ -1,29 +1,16 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
-import { sleep, startWorker, token, until } from './worker.mjs';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeAll, expect, it } from 'vitest';
+import { grant, setup, sleep, token, until } from './faults.mjs';
+import { fire } from './worker.mjs';
 
 // These run the built Worker in its real runtime, with real timers and a provider that can be slow or refuse.
+const b = setup();
 let w;
-beforeAll(async () => {
-  w = await startWorker();
-});
-afterAll(() => w?.dispose());
-beforeEach(() => w.provider.reset());
+beforeAll(() => void ({ w } = b));
 // The stop of a test must not arrive in the next one.
 afterEach(() => until(() => [undefined, 'stop'].includes(w.provider.modes().at(-1))));
 
-const grant = {
-  view: true,
-  vibrate: true,
-  sound: false,
-  shock: false,
-  maxIntensity: 30,
-  maxDuration: 60,
-  cooldown: 0,
-  games: false,
-  webhooks: false,
-};
-const outputs = () => w.provider.calls.filter((c) => c.mode !== 'stop');
-const stops = () => w.provider.calls.filter((c) => c.mode === 'stop');
+const { outputs, stops } = b;
 const after = (at) => outputs().filter((c) => c.at > at);
 
 it('holds the member to the grant duration without reporting an error', async () => {
@@ -78,17 +65,36 @@ it('two tabs of one member share one time limit', async () => {
   b.close();
 });
 
-it.each([
-  ['removed', (f) => w.call(f.space + '/members/gone', w.owner, 'DELETE')],
-  ['denied the mode', (f) => w.call(f.device + '/grants/gone', w.owner, 'PUT', { ...grant, vibrate: false })],
-])('ends a running one-shot when the member is %s', async (_, revoke) => {
-  const f = await w.linked();
+const LONG = { mode: 'vibrate', intensity: 20, durationMs: 15_000 };
+const member = async (f) => {
   const jwt = await w.join(f, 'gone', grant);
-  await w.json(f.device + '/commands', jwt, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 30_000 });
-  await revoke(f);
+  return { send: () => w.json(f.device + '/commands', jwt, 'POST', LONG) };
+};
+const webhook = async (f) => {
+  const hook = await w.json(f.device + '/webhooks', w.owner, 'POST', { name: 'Hook', rules: [{ when: [], command: LONG }], grant }, 201);
+  return { one: `${f.device}/webhooks/${hook.id}`, send: () => fire(w, hook, {}) };
+};
+const key = async (f) => {
+  const { id, secret } = await w.json(f.device + '/keys', w.owner, 'POST', { name: 'Widget', shot: LONG }, 201);
+  return { one: `${f.device}/keys/${id}`, self: () => w.call(f.device + '/keys/self', secret, 'DELETE'), send: () => w.json(f.device + '/commands', secret, 'POST', LONG) };
+};
+it.each([
+  ['a member is removed', member, (f) => w.call(f.space + '/members/gone', w.owner, 'DELETE')],
+  ['a member is denied the mode', member, (f) => w.call(f.device + '/grants/gone', w.owner, 'PUT', { ...grant, vibrate: false })],
+  ['a webhook is deleted', webhook, (_, { one }) => w.call(one, w.owner, 'DELETE')],
+  ['a webhook is denied the mode', webhook, (_, { one }) => w.call(one, w.owner, 'PATCH', { grant: { ...grant, vibrate: false } })],
+  ['a key is revoked', key, (_, { one }) => w.call(one, w.owner, 'DELETE')],
+  ['a key revokes itself', key, (_, { self }) => self()],
+])('ends a running one-shot at once when %s', async (_, make, revoke) => {
+  const f = await w.linked();
+  const sender = await make(f);
+  await sender.send();
+  expect(outputs()).toHaveLength(1);
   const revoked = Date.now();
+  expect((await revoke(f, sender)).ok).toBe(true);
   await until(() => stops().length);
-  expect(stops()[0].at - revoked).toBeLessThan(1200);
+  // The next pulse, which checks again by itself, is a second after the first.
+  expect(stops()[0].at - revoked).toBeLessThan(500);
   expect(after(revoked)).toEqual([]);
 });
 
@@ -147,7 +153,7 @@ it('pauses everyone at once, keeps what they may do, and never the owner', async
   const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
   expect(await w.json(f.device + '/commands', jwt, 'POST', shot, 403)).toEqual({ error: 'paused' });
   expect((await w.json(f.device, jwt)).grant).toEqual({ ...grant, paused: true });
-  expect(await w.json(f.device + '/grants/held')).toEqual(grant);
+  expect((await w.lentTo(f, 'held')).grant).toEqual(grant);
   await w.json(f.device + '/stop', jwt, 'POST');
   await w.json(f.device + '/commands', w.owner, 'POST', shot);
   await w.json(f.device, w.owner, 'PATCH', { paused: false });
@@ -204,6 +210,18 @@ it('ends a pause by itself, and taking it off ends it too', async () => {
   expect((await w.call(f.device, w.owner, 'PATCH', { paused: false, pausedUntil: later })).status).toBe(400);
 });
 
+it('does to a device what the page and the app do without a server', async () => {
+  const f = await w.linked();
+  const cases = JSON.parse(readFileSync(new URL('../../../packages/core/test/cases/device-change.json', import.meta.url), 'utf8'));
+  for (const { name, before, change, after } of cases) {
+    const { worn, paused, pausedUntil } = before;
+    await w.json(f.device, w.owner, 'PATCH', { worn, paused });
+    if (pausedUntil) await w.json(f.device, w.owner, 'PATCH', { pausedUntil });
+    expect(await w.json(f.device, w.owner), name).toMatchObject(before);
+    expect(await w.json(f.device, w.owner, 'PATCH', change), name).toMatchObject(after);
+  }
+});
+
 it('pauses one person and leaves the others alone', async () => {
   const f = await w.linked();
   const [one, two] = [await w.join(f, 'one', grant), await w.join(f, 'other', grant)];
@@ -215,7 +233,7 @@ it('pauses one person and leaves the others alone', async () => {
 
 it('cuts a public link that is taken back without waiting for the next pulse', async () => {
   const f = await w.linked();
-  const { id } = await w.json(f.device + '/invitations', w.owner, 'POST', { kind: 'guest', grant }, 201);
+  const { id } = await w.invite(f, { kind: 'guest', grant });
   const s = await w.live(f, 'cg_' + id + '_phone');
   s.hold(20);
   await until(() => outputs().length);
@@ -238,4 +256,21 @@ it('lets a hold go on when the grant has no time limit, and not at all when it i
   const shot = { mode: 'vibrate', intensity: 10, durationMs: 300 };
   expect((await w.call(f.device + '/commands', jwt, 'POST', shot)).status).toBeGreaterThanOrEqual(400);
   s.close();
+});
+
+it.each(['pishock', 'openshock'])('a lower limit is felt at once, and not with the next pulse (%s)', async (kind) => {
+  const f = await w.linked(kind);
+  const jwt = await w.join(f, 'loud', { ...grant, maxIntensity: 80 });
+  await w.json(f.device + '/commands', jwt, 'POST', { mode: 'vibrate', intensity: 80, durationMs: 8000 });
+  await until(() => outputs().length === 2, 5000);
+  const asked = Date.now();
+  await w.json(f.device + '/grants/loud', w.owner, 'PUT', { ...grant, maxIntensity: 5 });
+  await until(() => outputs().at(-1).intensity === 5);
+  expect(outputs().at(-1).at - asked).toBeLessThan(kind === 'openshock' ? 700 : 400);
+  // One that changes nothing for what is playing is no reason to send again.
+  const sent = outputs().length;
+  await w.json(f.device + '/grants/loud', w.owner, 'PUT', { ...grant, maxIntensity: 5, cooldown: 1 });
+  await sleep(100);
+  expect(outputs().length).toBeLessThanOrEqual(sent + 1);
+  await w.json(f.device + '/stop', w.owner, 'POST');
 });

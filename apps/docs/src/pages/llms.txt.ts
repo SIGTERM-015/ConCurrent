@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import { BASE, BASES, CHANNEL, REPO, SERVER, SITE, STABLE } from '../../site.mjs';
-import { markdownUrl, sections } from '../lib/markdown';
+import { index } from '../lib/index';
+import { markdownUrl } from '../lib/markdown';
 
 // The index that agents look for: https://llmstxt.org
 const which =
@@ -8,9 +9,9 @@ const which =
 		? `This describes the stable version, ${STABLE}. The nightly is described in ${SITE}${BASES.nightly}/llms.txt.`
 		: `This describes the nightly, built from \`main\`. ${STABLE ? `The stable version, ${STABLE}, is described in ${SITE}${BASES.stable}/llms.txt.` : 'There is no stable release yet.'}`;
 
-export const GET: APIRoute = async () => {
-	const groups = (await sections()).map(
-		({ label, pages }) => `## ${label}\n\n${pages.map((p) => `- [${p.data.title}](${markdownUrl(p.id)}): ${p.data.description}`).join('\n')}`,
+export const GET: APIRoute = () => {
+	const groups = index.sections.flatMap(({ label, groups }) =>
+		groups.map((group) => `## ${label}: ${group.label}\n\n${group.pages.map((page) => `- [${page.title}](${markdownUrl(page.id)}): ${page.description}`).join('\n')}`),
 	);
 	const text = `# ConCurrent
 
@@ -18,7 +19,7 @@ export const GET: APIRoute = async () => {
 
 ${which}
 
-- To use a device for someone, read [For agents](${markdownUrl('agents')}) first.
+- To use a device for someone, read [For agents](${markdownUrl('developers/agents')}) first.
 - MCP server: \`${SERVER}/mcp\`
 - OpenAPI document: ${SERVER}/openapi.json
 - Every page in one file: ${SITE}${BASE}/llms-full.txt

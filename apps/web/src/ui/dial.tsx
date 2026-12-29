@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { shareOf, stopAt, stopBeside, stopToward, type Stops } from '../control/stops';
+import { Icon } from './icons';
 import { t } from './language';
 
 /** How long − and + are held before they go on by themselves, and how often they step from then on. */
@@ -43,7 +44,7 @@ export function Step({ up, label, disabled = false, onStep }: { up: boolean; lab
         if (e.detail === 0 || !ran.current) onStep();
       }}
     >
-      {up ? '+' : '−'}
+      <Icon name={up ? 'plus' : 'minus'} />
     </button>
   );
 }
@@ -61,9 +62,10 @@ export type Knob = {
 
 /**
  * A number at one side of the print, or the two ends of a range with the highest first. Dragging moves the nearest
- * knob from where it is, so touching the rail never makes a level jump. − and + move the last one used.
+ * knob from where it is, so touching the rail never makes a level jump. − and + move the last one used. With a `name`
+ * it says its number too. Without one, the number is already somewhere else.
  */
-export function Dial({ side, name, knobs, disabled = false }: { side: 'left' | 'right'; name: string; knobs: readonly [Knob, Knob?]; disabled?: boolean }) {
+export function Dial({ side, name, knobs, disabled = false }: { side: 'left' | 'right'; name?: string; knobs: readonly [Knob, Knob?]; disabled?: boolean }) {
   const all = knobs.filter((k) => k !== undefined);
   const [last, setUsed] = useState(0);
   const used = Math.min(last, all.length - 1);
@@ -77,7 +79,11 @@ export function Dial({ side, name, knobs, disabled = false }: { side: 'left' | '
   };
   return (
     <div class={'dial ' + side + (disabled ? ' off' : '')}>
-      <small>{name}</small>
+      {name && (
+        <small aria-hidden="true">
+          {name} <b>{current.text}</b>
+        </small>
+      )}
       <Step up label={t(`Subir: ${current.label}`, `Raise: ${current.label}`)} disabled={disabled || current.value >= current.stops.at(-1)!} onStep={() => beside(true)} />
       <div
         class={'rail' + (all.length > 1 ? ' range' : '')}
@@ -121,7 +127,6 @@ export function Dial({ side, name, knobs, disabled = false }: { side: 'left' | '
                 onFocus={() => setUsed(i)}
                 onInput={(e) => onInput(stopToward(stops, value, Number(e.currentTarget.value)))}
               />
-              <b aria-hidden="true">{text}</b>
             </span>
           ))}
         </div>

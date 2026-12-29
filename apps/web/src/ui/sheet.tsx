@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { ApiError } from '../api/client';
 import { explain } from '../api/errors';
 import { t } from './language';
+import { ANYWAY, Failure, UNCONFIRMED } from './notice';
 import { StopFailed, Toast } from './shell';
 
 /** A modal sheet on the native dialog. Everything behind it goes inert, so it carries its own notices. */
@@ -51,7 +52,7 @@ export function ConfirmSheet({
   onClose,
 }: {
   title: string;
-  text: string;
+  text?: string;
   action: string;
   run: (force: boolean) => Promise<void>;
   onDone: () => void;
@@ -74,23 +75,12 @@ export function ConfirmSheet({
   };
   return (
     <Sheet title={title} onClose={onClose}>
-      <p>{text}</p>
-      {unconfirmed && (
-        <p class="error" role="alert">
-          {t(
-            'El aparato no ha confirmado la parada. Si sigues, ya no se podrá parar desde aquí. Apágalo o quítatelo antes.',
-            'The device did not confirm it stopped. If you go on, it can no longer be stopped from here. Turn it off or take it off first.',
-          )}
-        </p>
-      )}
-      {error && (
-        <p class="error" role="alert">
-          {error}
-        </p>
-      )}
+      {text && <p>{text}</p>}
+      {unconfirmed && <Failure text={UNCONFIRMED} />}
+      <Failure text={error} />
       <div class="actions">
         <button class="action danger" disabled={busy} onClick={go}>
-          {unconfirmed ? t('Seguir de todas formas', 'Continue anyway') : action}
+          {unconfirmed ? ANYWAY : action}
         </button>
         <button class="plain" onClick={onClose}>
           {t('Cancelar', 'Cancel')}
