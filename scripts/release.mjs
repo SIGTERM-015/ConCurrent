@@ -91,24 +91,26 @@ function baseOf(version) {
 	return `${major}.${minor}.${patch}`;
 }
 
-/** `news` is what scripts/news.mjs says to people. The list of changes folds under it, or stands alone without any. */
-export function notesFor({ version, prevTag, changes, appFrom }, news = []) {
-	const list = changes.length > 0 ? changes.map((change) => `- ${change}`) : ['- None.'];
+const many = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/**
+ * What people read on GitHub: how much changed, the news, and the whole list folded under them, or open without any.
+ * scripts/news.mjs has the news, with the pull requests that they tell, in `told`. `changelog` is the list that GitHub
+ * makes of the pull requests, with who made each. Without it, it is the one of the commits.
+ */
+export function notesFor({ version, tag, prevTag, changes, appFrom }, { news = [], told = [] } = {}, changelog = '') {
+	const authors = [...changelog.matchAll(/^\* .+ by @(\S+) in https:\S+$/gm)].map(([, author]) => author);
+	const count = authors.length > 0 ? `${many(authors.length, 'change')} from ${many(new Set(authors).size, 'contributor')}` : many(changes.length, 'change');
+	const list = changelog.trim() || changes.map((change) => `- ${change}`).join('\n');
+	const rest = changes.filter((change) => /^(feat|fix|perf)\b/.test(change) && !told.some((number) => change.endsWith(`(#${number})`))).length;
+	const apk = `https://github.com/SIGTERM-015/ConCurrent/releases/download/${appFrom ?? tag}/concurrent-${appFrom?.slice(TAG_PREFIX.length) ?? version}.apk`;
 	return [
-		...news.map(({ en }) => `- **${en.title}.** ${en.text}`),
-		...(news.length > 0 ? [''] : []),
-		...(!prevTag
-			? ['First release.']
-			: news.length > 0
-				? ['<details>', `<summary>Every change since ${prevTag}</summary>`, '', ...list, '', '</details>']
-				: [`Changes since ${prevTag}:`, '', ...list]),
-		'',
-		appFrom
-			? `The Android app has not changed since [${appFrom}](https://github.com/SIGTERM-015/ConCurrent/releases/tag/${appFrom}), which has its APK.`
-			: `Android: install \`concurrent-${version}.apk\`.`,
-		'',
-		`Deploy: download \`concurrent-${version}.tar.gz\`, verify it against \`SHA256SUMS\`, and follow \`docs/guide/deploy.md\` (prebuilt unpack + \`cf deploy --prebuilt --secrets-file ...\`).`,
-	].join('\n');
+		`**${tag}** · ${prevTag ? count : 'First release'}`,
+		...(news.length > 0 ? [news.map(({ en }) => `- **${en.title}.** ${en.text}`).join('\n')] : []),
+		...(news.length > 0 && rest > 0 ? [`### Plus ${rest} more ${rest === 1 ? 'fix or improvement' : 'fixes and improvements'}.`] : []),
+		...(list === '' ? [] : news.length > 0 ? ['<details>\n<summary>Full changelog</summary>', list, '</details>'] : [list]),
+		`[Android app](${apk}) · [Run your own](https://docs.concurrent.sigterm.vodka/${isNightly(version) ? 'nightly/' : ''}guide/deploy/)`,
+	].join('\n\n');
 }
 
 /**
@@ -135,7 +137,7 @@ function release({ version, sha, channel, prevTag, io }) {
 		version,
 		tag,
 		sha,
-		title: `ConCurrent ${version}`,
+		title: channel === 'nightly' ? `ConCurrent Nightly ${version} (${sha.slice(0, 12)})` : `ConCurrent ${version}`,
 		prevTag,
 		/** The commits since then, by their subject. */
 		changes: prevSha ? io.log(prevSha, sha, PATHS) : [],

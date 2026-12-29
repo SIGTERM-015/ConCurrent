@@ -33,7 +33,8 @@ test('the first nightly previews 0.1.0 and has no previous tag', () => {
 	assert.equal(releases.length, 1);
 	assert.equal(releases[0].tag, 'v0.1.0-nightly.20261213.7');
 	assert.equal(releases[0].releaseFlag, '--prerelease');
-	assert.equal(notesFor(releases[0]).split('\n')[0], 'First release.');
+	assert.equal(releases[0].title, 'ConCurrent Nightly 0.1.0-nightly.20261213.7 (abcdef1234)');
+	assert.equal(notesFor(releases[0]).split('\n')[0], '**v0.1.0-nightly.20261213.7** · First release');
 });
 
 test('a nightly previews one minor above the last stable and lists the commits since the last nightly', () => {
@@ -41,7 +42,7 @@ test('a nightly previews one minor above the last stable and lists the commits s
 	assert.equal(nextBase(versionsOf(tags).filter((v) => !v.includes('-'))), '0.3.0');
 	const { releases } = plan({ ...base, io: io({ tags }) });
 	assert.equal(releases[0].version, '0.3.0-nightly.20261213.7');
-	assert.match(notesFor(releases[0]), /Changes since v0\.3\.0-nightly\.20261201\.3:\n\n- feat\(worker\): add the thing\n- fix\(worker\): mend it/);
+	assert.match(notesFor(releases[0]), / · 2 changes\n\n- feat\(worker\): add the thing\n- fix\(worker\): mend it/);
 });
 
 test('no nightly when ci-ok has not passed or nothing in the Worker changed', () => {
@@ -96,10 +97,10 @@ test('the Android app is built only when it is not in an earlier release of the 
 	const same = plan({ ...base, io: io({ tags, revisions }) }).releases[0];
 	assert.equal(same.apkAsset, null);
 	assert.equal(same.appRevision, 12);
-	assert.match(notesFor(same), /has not changed since \[v0\.1\.0-nightly\.20261205\.5\]/);
+	assert.match(notesFor(same), /\/v0\.1\.0-nightly\.20261205\.5\/concurrent-0\.1\.0-nightly\.20261205\.5\.apk\)/);
 	const newer = plan({ ...base, io: io({ tags, revisions: { ...revisions, abcdef1234: 13 } }) }).releases[0];
 	assert.equal(newer.apkAsset, 'concurrent-0.1.0-nightly.20261213.7.apk');
-	assert.match(notesFor(newer), /install `concurrent-0\.1\.0-nightly\.20261213\.7\.apk`/);
+	assert.match(notesFor(newer), /\/v0\.1\.0-nightly\.20261213\.7\/concurrent-0\.1\.0-nightly\.20261213\.7\.apk\)/);
 	// Whoever has a stable app is only told of stable ones, so the first stable release brings its own.
 	const stable = plan({ ...base, event: 'workflow_dispatch', channel: 'stable', io: io({ tags }) }).releases[0];
 	assert.equal(stable.apkAsset, 'concurrent-0.1.0.apk');

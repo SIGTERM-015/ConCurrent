@@ -19,7 +19,7 @@ const words = (max) => ({ type: 'string', description: `At most ${max} character
 const inOne = { type: 'object', properties: { title: words(TITLE), text: words(TEXT) }, required: ['title', 'text'] };
 const SCHEMA = {
 	type: 'object',
-	properties: { news: { type: 'array', maxItems: MOST, items: { type: 'object', properties: { en: inOne, es: inOne }, required: ['en', 'es'] } } },
+	properties: { news: { type: 'array', maxItems: MOST, items: { type: 'object', properties: { en: inOne, es: inOne, from: { type: 'array', items: { type: 'integer' }, description: 'The numbers of the changes that it tells, such as 48' } }, required: ['en', 'es', 'from'] } } },
 	required: ['news'],
 };
 
@@ -48,18 +48,20 @@ function appWords() {
 	return [...new Set(files.flatMap((file) => wordsOf(readFileSync(new URL(file, src), 'utf8'))))].sort();
 }
 
-/** What the model answered, when all of it can be shown as it is. Whoever writes a pull request must not get a link or a mention in here. */
+/** What the model answered, and which pull requests it tells, when all of it can be shown as it is. Whoever writes a pull request must not get a link or a mention in here. */
 export function newsIn(answer) {
 	const { news } = JSON.parse(answer);
 	const good = (text, max) => typeof text === 'string' && text.trim() !== '' && text.length <= max && !/[<>[\]`*@\n]|https?:|www\./.test(text);
 	if (!Array.isArray(news) || news.length > MOST) throw new Error('it is no list of news');
-	return news.map(({ en, es }) => {
+	const told = [...new Set(news.flatMap(({ from }) => (Array.isArray(from) ? from : [])))];
+	const shown = news.map(({ en, es }) => {
 		for (const one of [en, es]) {
 			// A little over is still one line or two.
 			if (!good(one?.title, TITLE * 1.5) || !good(one?.text, TEXT * 1.5)) throw new Error(`it cannot be shown: ${JSON.stringify(one)}`);
 		}
 		return { en: { title: en.title.trim(), text: en.text.trim() }, es: { title: es.title.trim(), text: es.text.trim() } };
 	});
+	return { news: shown, told };
 }
 
 async function ask(input, key) {
@@ -104,13 +106,13 @@ const orElse = (read, other) => {
 async function main() {
 	const { RELEASE, GEMINI_API_KEY: key, GITHUB_REPOSITORY: repo } = process.env;
 	const release = JSON.parse(RELEASE);
-	let news = [];
+	let said = { news: [], told: [] };
 	// Whoever takes the first release had none before.
 	if (key && release.prevTag && release.changes.length > 0) {
 		const input = inputFrom(release.changes, (number) => orElse(() => gh('api', `repos/${repo}/pulls/${number}`, '--jq', '.body // ""'), ''), appWords());
 		for (let left = 3; left > 0; left--) {
 			try {
-				news = await ask(input, key);
+				said = await ask(input, key);
 				break;
 			} catch (error) {
 				console.log(`::warning::No news from the model: ${error.message}`);
@@ -119,11 +121,14 @@ async function main() {
 		}
 	}
 	const before = release.prevTag ? orElse(() => JSON.parse(gh('release', 'download', release.prevTag, '--repo', repo, '--pattern', 'news.json', '--output', '-')), []) : [];
-	const history = JSON.stringify(historyOf({ version: release.version, on: new Date().toISOString().slice(0, 10), news }, before), null, '\t') + '\n';
+	const history = JSON.stringify(historyOf({ version: release.version, on: new Date().toISOString().slice(0, 10), news: said.news }, before), null, '\t') + '\n';
 	mkdirSync(new URL('release', root), { recursive: true });
 	writeFileSync(new URL('release/news.json', root), history);
 	writeFileSync(new URL('apps/web/public/news.json', root), history);
-	const notes = notesFor(release, news);
+	// Every pull request since the release before, with who made it and who is new. As GitHub makes it with its own button.
+	const since = release.prevTag ? ['-f', `previous_tag_name=${release.prevTag}`] : [];
+	const changelog = orElse(() => gh('api', `repos/${repo}/releases/generate-notes`, '-f', `tag_name=${release.tag}`, '-f', `target_commitish=${release.sha}`, ...since, '--jq', '.body'), '');
+	const notes = notesFor(release, said, changelog);
 	writeFileSync(new URL('notes.md', root), notes);
 	console.log(notes);
 }

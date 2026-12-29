@@ -27,12 +27,19 @@ See [Deploy](../guide/deploy.md) to verify and deploy a release, for the D1 data
 
 ## What is new
 
-The notes of a release begin with a few lines for the people who use ConCurrent, and the list of every commit folds under them. The app shows the same lines, in both languages, in **Your account**, **What’s new**.
+The notes of a release say, in this order:
+
+1. How many changes it has, and from how many people.
+2. What is new for the people who use ConCurrent, in a few lines, and how many more fixes and improvements there are.
+3. The full changelog, folded: the list that GitHub makes of the pull requests, with who made each and who is new.
+4. The APK, and how to run your own server.
+
+The app shows the lines of the second part, in both languages, in **Your account**, **What’s new**.
 
 `scripts/news.mjs` writes them in the `release` workflow, before the build. It gives a language model, Gemini 4 Neon, the titles of the commits since the release before, the description of each pull request and the words that the app uses, and asks for seven news at most. So **the description of a pull request is what people will read about it**: say there what changes for them, and what stops working. A release with nothing for them has no such lines.
 
 - The model reads what anybody may write in a pull request, so its answer goes out only when it is plain text of the right length. A link, a mention or markup in it throws all of it away.
-- It never holds a release back. Without the `GEMINI_API_KEY` secret, as in a fork, or when three tries fail, the notes are the list of commits alone.
+- It never holds a release back. Without the `GEMINI_API_KEY` secret, as in a fork, or when three tries fail, the changelog stands open and alone.
 - It thinks at the level `low`. By default the same question took more than a minute. With `low` it took 20 seconds, and the text was as good.
 - `news.json` has what is new in the last 20 releases of the channel that had something to say. Each release takes the one of the release before and adds its own, and the build puts it in the app as `/news.json`.
 
