@@ -142,7 +142,7 @@ The site takes its look from the app. After changing the fingerprint in `apps/we
 
 Use a Conventional Commit subject for each commit and the PR title, for example `docs: explain guest invitations`. Use a lower-case description and omit the final period. Installation sets up the local commit message hook. The `pr-title` workflow checks both the PR title and its commits with the same validator, and that the docs go with the change. A PR goes in only when `pr-title` and `ci-ok` are green.
 
-Say in the description what changes for whoever uses it and how you tried it, with a picture when it can be seen. Commits, titles and descriptions do not name an AI model or tool as an author, and the same check refuses that.
+Say in the description what changes for whoever uses it and how you tried it, with a picture when it can be seen. [What people read about a release](developers/releases.md#what-is-new) comes from there. Commits, titles and descriptions do not name an AI model or tool as an author, and the same check refuses that.
 
 ## From merge to release
 

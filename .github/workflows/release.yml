@@ -72,6 +72,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      pull-requests: read
       id-token: write
       attestations: write
     strategy:
@@ -83,6 +84,13 @@ jobs:
           ref: ${{ matrix.release.sha }}
           persist-credentials: false
       - uses: ./.github/actions/setup
+      # Before the build, which puts it in the app. It never holds a release back.
+      - name: Say what is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          RELEASE: ${{ toJSON(matrix.release) }}
+        run: node scripts/news.mjs
       - name: Build the Worker bundle with its version stamped in
         env:
           CONCURRENT_VERSION: ${{ matrix.release.version }}
@@ -155,7 +163,6 @@ jobs:
           TAG: ${{ matrix.release.tag }}
           SHA: ${{ matrix.release.sha }}
           TITLE: ${{ matrix.release.title }}
-          NOTES: ${{ matrix.release.notes }}
           FLAG: ${{ matrix.release.releaseFlag }}
           APK_ASSET: ${{ matrix.release.apkAsset }}
           APP_REVISION: ${{ matrix.release.appRevision }}
@@ -167,8 +174,9 @@ jobs:
           done
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
+            gh release edit "$TAG" --notes-file notes.md
           else
-            gh release create "$TAG" "${files[@]}" --target "$SHA" --title "$TITLE" --notes "$NOTES" "$FLAG"
+            gh release create "$TAG" "${files[@]}" --target "$SHA" --title "$TITLE" --notes-file notes.md "$FLAG"
           fi
 
   deploy:

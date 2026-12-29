@@ -127,7 +127,9 @@ h1, h2, h3 { font-weight: normal; font-family: var(--serif); }
 .stop-failed button { flex: none; min-height: 44px; padding: 0 18px; border-radius: 25px; background: var(--on-bad); color: var(--bad-ground); font-weight: 600; }
 .stop-failed :focus-visible { outline-color: currentColor; }
 .top-end { display: flex; align-items: center; gap: 4px; }
-.account { width: 44px; height: 44px; color: var(--muted); }
+.account { position: relative; width: 44px; height: 44px; color: var(--muted); }
+.account .dot { position: absolute; top: 8px; right: 9px; }
+:is(.account, dialog) .dot { flex: none; border: 0; background: var(--live); }
 :root:has(.strip) { --strip-h: 58px; }
 :root:has(.stop-failed) { --notice-h: 82px; }
 .strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 5vw; background: var(--peach); color: var(--ink); font-size: 14px; }

@@ -21,9 +21,22 @@ No file in the repository holds a version. The workflow stamps it into the bundl
 
 ## What a release contains
 
-`concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), `concurrent-<version>.apk` (the signed Android APK, when the app changed and the `ANDROID_KEYSTORE_*` secrets are configured; see [Android](android.md)), plus `SHA256SUMS` and build provenance attestations. When the app is the same as in an earlier release of the channel, there is no APK and the notes link to the one that has it. The app carries the web app of its release for the offline panel, and only a change in `apps/android` or in the rules of that panel (`offline.ts` and `hub-device.ts` in `apps/web/src/api`) makes a new one, so any other change of the web app reaches the panel with the next APK.
+`concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), `concurrent-<version>.apk` (the signed Android APK, when the app changed and the `ANDROID_KEYSTORE_*` secrets are configured; see [Android](android.md)), plus `news.json` (see [What is new](#what-is-new)), `SHA256SUMS` and build provenance attestations. When the app is the same as in an earlier release of the channel, there is no APK and the notes link to the one that has it. The app carries the web app of its release for the offline panel, and only a change in `apps/android` or in the rules of that panel (`offline.ts` and `hub-device.ts` in `apps/web/src/api`) makes a new one, so any other change of the web app reaches the panel with the next APK.
 
 See [Deploy](../guide/deploy.md) to verify and deploy a release, for the D1 database, the migrations and the secrets, and to update a deployment.
+
+## What is new
+
+The notes of a release begin with a few lines for the people who use ConCurrent, and the list of every commit folds under them. The app shows the same lines, in both languages, in **Your account**, **What’s new**.
+
+`scripts/news.mjs` writes them in the `release` workflow, before the build. It gives a language model, Gemini 4 Neon, the titles of the commits since the release before, the description of each pull request and the words that the app uses, and asks for seven news at most. So **the description of a pull request is what people will read about it**: say there what changes for them, and what stops working. A release with nothing for them has no such lines.
+
+- The model reads what anybody may write in a pull request, so its answer goes out only when it is plain text of the right length. A link, a mention or markup in it throws all of it away.
+- It never holds a release back. Without the `GEMINI_API_KEY` secret, as in a fork, or when three tries fail, the notes are the list of commits alone.
+- It thinks at the level `low`. By default the same question took more than a minute. With `low` it took 20 seconds, and the text was as good.
+- `news.json` has what is new in the last 20 releases of the channel that had something to say. Each release takes the one of the release before and adds its own, and the build puts it in the app as `/news.json`.
+
+To correct the lines on GitHub, edit the release. The ones in the app are part of the bundle, so they stay as they are until the next release, which copies `news.json` from the one before: replace that file in the release to correct it there.
 
 ## Where we run it
 
@@ -94,4 +107,4 @@ Open a PR into `release-0.3`, merge it, and run **release** on `release-0.3` wit
 
 ## Commits
 
-Every commit and every PR title is a Conventional Commit: `<type>(<scope>): <description>`, with the type one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`, a lower-case description and no trailing period. Breaking changes use `!` before the colon. The `commit-msg` hook (installed by `pnpm install`) and the `pr-title` workflow run the same script, `scripts/check-commit-msg.mjs`. A squash merge turns the PR title into the commit subject, and the release notes list those subjects.
+Every commit and every PR title is a Conventional Commit: `<type>(<scope>): <description>`, with the type one of `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`, a lower-case description and no trailing period. Breaking changes use `!` before the colon. The `commit-msg` hook (installed by `pnpm install`) and the `pr-title` workflow run the same script, `scripts/check-commit-msg.mjs`. A squash merge turns the PR title into the commit subject, and the release notes list those subjects under [what is new](#what-is-new).

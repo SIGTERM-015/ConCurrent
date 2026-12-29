@@ -13,8 +13,9 @@ function serviceWorker(): Plugin {
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
-        // Chats read the picture of a link, the app never does. What only a nightly shows is not worth a download to the rest.
-        const icons = readdirSync(new URL('public', import.meta.url)).filter((name) => name !== 'nightly' && name !== 'og.jpg');
+        // Chats read the picture of a link, the app never does. What only a nightly shows is not worth a download to the rest. And what
+        // is new has to be of the release that is there, not of the one that was kept.
+        const icons = readdirSync(new URL('public', import.meta.url)).filter((name) => !['nightly', 'og.jpg', 'news.json'].includes(name));
         const source = read('src/sw.js').toString();
         const hash = createHash('sha256').update(source);
         for (const file of Object.values(bundle)) hash.update(file.type === 'chunk' ? file.code : file.source);

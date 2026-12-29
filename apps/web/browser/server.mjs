@@ -89,6 +89,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     nightly: false,
     /** Who runs the server, which gives it a privacy page and terms. */
     contact: null,
+    /** What is new, by release. A build that is no release has none. */
+    news: null,
     /** Seconds a sign-in token lasts. */
     tokenLife: 60,
     /** What the provider says about an account, and about each stop. */
@@ -112,7 +114,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     reset() {
       for (const s of [...w.sockets, ...w.cables]) s.ws.terminate();
       Object.assign(w, {
-        dist, nightly: false, contact: null, tokenLife: 60, providerError: null, noServer: false, shockers: SHOCKERS, stopRefused: null, requests: [], messages: [], violations: [], warning: false,
+        dist, nightly: false, contact: null, news: null, tokenLife: 60, providerError: null, noServer: false, shockers: SHOCKERS, stopRefused: null, requests: [], messages: [], violations: [], warning: false,
         general: null, asks: null, uses: [], historyPage: 50, integrations: [], pushes: [], spaces: [], devices: [], connections: [], keys: [], cables: new Set(), answers: [], members: [], invitations: new Map(), revoked: [], outputs: new Map(), sockets: new Set(),
       });
     },
@@ -663,6 +665,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       }
     }
     // Assets, with the single-page fallback of the real deployment.
+    if (url.pathname === '/news.json' && w.news) return res.end(JSON.stringify(w.news));
     const asset = new URL('.' + url.pathname, w.dist);
     const file = url.pathname !== '/' && existsSync(asset) ? asset : new URL('index.html', w.dist);
     res.writeHead(200, { 'content-type': TYPES[extname(file.pathname)] });
