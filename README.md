@@ -15,6 +15,10 @@
   <a href="https://docs.concurrent.sigterm.vodka/"><b>Documentation</b></a>
 </p>
 
+<p align="center">
+  <a href="https://docs.concurrent.sigterm.vodka/nightly/guide/deploy/"><img alt="Deploy to Cloudflare" src="https://deploy.workers.cloudflare.com/button"></a>
+</p>
+
 ConCurrent is a remote for PiShock and OpenShock (experimental) devices. You hold a fingerprint and slide to change the intensity, and you decide who else can do it, how strong and for how long. It works in the browser and on Android, in English and Spanish, and you can host it yourself on a single Cloudflare Worker.
 
 The demo needs no account and no device.
@@ -101,8 +105,6 @@ Every command passes the same permission check, whatever sent it, and one Durabl
 PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. OpenShock over the network is experimental and has only been tested against a stand-in of its API, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
 
 ## Run your own
-
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](docs/guide/deploy.md)
 
 You need Node 22+ and pnpm 11. Without a linked device, everything runs on a built-in simulator.
 
