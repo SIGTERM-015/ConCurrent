@@ -924,6 +924,12 @@ it('is not offered without Web Serial, on an Android phone or in the demo, and i
   await through(app, 'PiShock', 'USB');
   await app.getByText('Conecta el hub a este móvil').waitFor();
   await shot(app, 'app-usb-phone');
+  await app.getByText('Abre su notificación').waitFor();
+  // One that can open its set-up from here.
+  const newer = await open(android, { path: '/?android=0&version=0.2.0&revision=30&word=a-word-of-the-app' + path.slice(1) });
+  await through(newer, 'PiShock', 'USB');
+  expect(await link(newer, 'Conectar').getAttribute('href')).toBe('intent://usb#Intent;scheme=concurrent;package=app.concurrent.android;end');
+  await shot(newer, 'app-usb-opens-phone');
   // The ones from before it could have a hub, and then one with OpenShock.
   const middle = await open(android, { path: '/?android=0&version=0.1.0&revision=20' + path.slice(1) });
   await through(middle, 'OpenShock');

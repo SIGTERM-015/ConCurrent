@@ -2,6 +2,7 @@
 // page only gives it a key, over the channel that Chrome keeps between a site and its own verified app.
 import { z } from 'zod';
 import { ApiError, type ApiClient, type Device } from '../api/client';
+import { forgetHub } from '../api/made';
 import { language, t } from '../ui/language';
 import { storedJson, storedText } from '../ui/stored';
 import { theme, vision } from '../ui/theme';
@@ -16,12 +17,22 @@ const coloured = storedText('concurrent-app-colours', 'sessionStorage');
 /** This phone has a hub on its cable, so the app has a panel that needs no server. */
 const panel = storedText('concurrent-app-offline', 'sessionStorage');
 
+/** What proves to the app that it was this page that asks it to set up a hub. An app that cannot do that gives none. */
+const word = storedText('concurrent-app-word', 'sessionStorage');
+/** What the app did before it opened this page: the hub that it gave its networks, and the devices that it has on its cable. */
+export const fromApp: { hub: string | null; devices: string[] } = { hub: null, devices: [] };
+
 /** An app that can show it opens the page with `?android` and how many it has. Older ones do not, and neither does a browser. */
 export function noteApp() {
   const url = new URL(location.href);
   const shown = url.searchParams.get('android');
-  if (shown === null) return;
   const nightly = url.searchParams.get('app') === 'nightly';
+  // The set-up of a hub on its cable may be in a tab of its own, and says no more than this of the app.
+  if (url.searchParams.has('word')) {
+    word.write(url.searchParams.get('word'));
+    openIn.write(nightly ? 'nightly' : '1');
+  }
+  if (shown === null) return;
   const app = installedIn(url.searchParams);
   if (app) noteInstalled(app);
   const speaks = url.searchParams.get('language');
@@ -29,7 +40,15 @@ export function noteApp() {
   const colours = url.searchParams.get('colours');
   if (colours) coloured.write(colours);
   panel.write(url.searchParams.get('offline') === '1' ? '1' : null);
-  for (const name of ['android', 'app', 'version', 'revision', 'language', 'colours', 'offline']) url.searchParams.delete(name);
+  word.write(url.searchParams.get('word'));
+  fromApp.hub = url.searchParams.get('hub');
+  fromApp.devices = url.searchParams.get('here')?.split(',') ?? [];
+  if (fromApp.hub) {
+    forgetHub(fromApp.hub);
+    // The page that waited may still be there, under this one.
+    waiting.write(null);
+  }
+  for (const name of ['android', 'app', 'version', 'revision', 'language', 'colours', 'offline', 'word', 'hub', 'here']) url.searchParams.delete(name);
   history.replaceState(null, '', url);
   openIn.write(nightly ? 'nightly' : '1');
   // Installed again: what the last one had is gone.
@@ -60,6 +79,28 @@ export const appIntent = (to: string, nightly: boolean, extras: Record<string, s
 };
 /** The way into the offline panel, or null without one. Chrome only opens an app from a tap, so it is always a link. */
 export const offlineLink = () => (panel.read() ? appIntent('offline', inNightlyApp(), { language, theme: theme(), vision: vision() }) : null);
+
+/** What the app does with the hub on the cable of this phone, each from a tap. Null in an app that does not do it, and without one. */
+export const setUpUsb = () => (word.read() ? appIntent('usb', inNightlyApp(), {}) : null);
+/** `to` is the address of this page where the steps go on once the hub has its settings. */
+export const setUpWifi = (hub: string, secret: string, to: string) => {
+  const proof = word.read();
+  return proof && appIntent('wifi', inNightlyApp(), { word: proof, server: location.origin, hub, secret, to, language, theme: theme(), vision: vision() });
+};
+export const canSetUp = () => word.read() !== null;
+
+/** Where these steps wait for a hub with OpenShock that is about to be plugged in. The app opens its own set-up then, in another tab or in this one. */
+const waiting = storedJson('concurrent-waits-for-hub', z.object({ at: z.string(), since: z.number() }).nullable(), null);
+/** A page that was closed says nothing. */
+const WAITS_MS = 600_000;
+export function waitForHub(at: string) {
+  waiting.write({ at, since: Date.now() });
+  return () => void waiting.write(null);
+}
+export const whereItWaits = () => {
+  const now = waiting.read();
+  return now && Date.now() - now.since < WAITS_MS ? now.at : null;
+};
 
 /** For each device, the key this phone has and where it takes pushes, empty when the app lost it. Null when the person said no. */
 const notices = storedJson('concurrent-notices', z.record(z.string(), z.object({ key: z.string(), push: z.string() }).nullable()), {});

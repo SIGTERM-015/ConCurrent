@@ -36,7 +36,7 @@ const START = /(rst|boot|load):0x|entry 0x/;
 const LONGEST_LINE = 16_384;
 
 const PIN = /^-?\d+$/, YES_NO = /^(true|false)$/;
-/** What a hub with OpenShock is asked about itself, by the name that its answer has, and what that looks like. None is a secret. */
+/** What a hub with OpenShock is asked about itself, by the name that its answer has, and what that looks like. */
 const ASKS = {
   RmtPin: ['$rftxpin', PIN],
   KeepAlive: ['$keepalive', YES_NO],
@@ -45,6 +45,8 @@ const ASKS = {
   Hostname: ['$hostname', /./],
   // It says the name of the network too, which is dropped.
   'WiFiInfo|Connected': ['$sysinfo', YES_NO],
+  // With their passwords, which a hub has to be given back with every change. Only src/cable/wifi.ts asks, and shows none.
+  Networks: ['$networks', /^\[.*\]$/],
 } as const;
 export type Asked = keyof typeof ASKS;
 const RESPONSE = SYSTEM + 'Response|';

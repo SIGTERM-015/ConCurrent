@@ -79,10 +79,10 @@ class OfflineLaunchTest {
 
     @Test
     fun `the set-up says what the hub has`() {
-        fun address(hub: HubInfo) = LauncherActivity.resolveSetUpUri("concurrent.sigterm.vodka", "a-word", hub).toString()
+        fun address(hub: HubInfo) = LauncherActivity.resolveSetUpUri("concurrent.sigterm.vodka", "a-state", hub, "a-word").toString()
         val piShock = PiShock(3, listOf(PiShock.Shocker(420, false), PiShock.Shocker(421, true)))
-        assertEquals("https://concurrent.sigterm.vodka/?cable=a-word&hub=Next&shockers=420%2C421&phone=robolectric", address(piShock))
+        assertEquals("https://concurrent.sigterm.vodka/?cable=a-state&hub=Next&shockers=420%2C421&phone=robolectric&word=a-word", address(piShock))
         // It does not know its shockers. The page does.
-        assertEquals("https://concurrent.sigterm.vodka/?cable=a-word&hub=Lite&firmware=openshock&phone=robolectric", address(OpenShock("Lite")))
+        assertEquals("https://concurrent.sigterm.vodka/?cable=a-state&hub=Lite&firmware=openshock&phone=robolectric&word=a-word", address(OpenShock("Lite")))
     }
 }

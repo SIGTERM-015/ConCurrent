@@ -144,13 +144,13 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     hubOf(space, radios = {}, { label = 'Next', online = true } = {}) {
       const hub = { id: randomUUID(), spaceId: space.id, kind: 'openshock', label, server: null, hub: true, createdAt: new Date().toISOString(), deviceIds: Object.keys(radios) };
       w.connections.push(hub);
-      w.hubs.set(hub.id, { secret: HUB_PREFIX + 'x'.repeat(43), online, firmware: online ? '1.6.0' : null });
+      w.hubs.set(hub.id, { secret: HUB_PREFIX + 'x'.repeat(43), next: [], online, firmware: online ? '1.6.0' : null });
       for (const [id, radio] of Object.entries(radios)) w.devices.find((d) => d.id === id).radio = radio;
       return hub;
     },
     /** A hub opens its socket with this token. */
     hubCalls(token) {
-      for (const [id, hub] of w.hubs) if (hub.secret === token) Object.assign(hub, { online: true, firmware: '1.6.0' }), hubChanged(id);
+      for (const [id, hub] of w.hubs) if (hub.secret === token || hub.next.includes(token)) Object.assign(hub, { secret: token, next: hub.next.slice(hub.next.indexOf(token) + 1), online: true, firmware: '1.6.0' }), hubChanged(id);
     },
     /** It went away. */
     hubLeaves(id) {
@@ -581,15 +581,15 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         hub.label = name;
         if (!known) w.connections.push(hub);
         const secret = HUB_PREFIX + (randomUUID() + randomUUID()).replaceAll('-', '').slice(0, 43);
-        // The one before ends, and what had it is cut off.
-        w.hubs.set(subId, { firmware: null, ...w.hubs.get(subId), secret, online: false });
-        hubChanged(subId);
+        // The one before is good until the hub comes with this.
+        const before = w.hubs.get(subId);
+        w.hubs.set(subId, before ? { ...before, next: [...before.next, secret] } : { secret, next: [], online: false, firmware: null });
         const { spaceId: _, ...view } = hub;
         return ok(HubCreatedSchema, { ...view, secret });
       }
       case 'GET spaces/:id/hubs/:id': {
         const hub = w.connections.some((c) => c.id === subId && c.spaceId === id) && w.hubs.get(subId);
-        return hub ? ok(HubViewSchema, { online: hub.online, firmware: hub.firmware }) : fail(404, 'not_found');
+        return hub ? ok(HubViewSchema, { online: hub.online, firmware: hub.firmware, pending: hub.next.length > 0 }) : fail(404, 'not_found');
       }
       case 'DELETE spaces/:id/connections/:id': {
         const connection = w.connections.find((c) => c.id === subId);

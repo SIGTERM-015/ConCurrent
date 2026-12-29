@@ -3,11 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError, type ApiClient } from '../api/client';
 import { explain } from '../api/errors';
 import { Hub, type Asked } from './hub';
-import { WifiRun, type OwnHub } from './wifi';
+import { networksOf, WifiRun, withNetwork, type Network, type OwnHub } from './wifi';
 
 const SECRET = 'ch_secret', PASSWORD = 'contraseña "1"';
-const HAS: Record<Asked, string> = { RmtPin: '15', KeepAlive: 'false', EStopEnabled: 'true', EStopPin: '13', Hostname: 'OpenShock', 'WiFiInfo|Connected': 'true' };
-const ASKED: Record<string, Asked> = { '$rftxpin': 'RmtPin', '$keepalive': 'KeepAlive', '$estop enabled': 'EStopEnabled', '$estop pin': 'EStopPin', '$hostname': 'Hostname', '$sysinfo': 'WiFiInfo|Connected' };
+const HAS: Record<Asked, string> = { RmtPin: '15', KeepAlive: 'false', EStopEnabled: 'true', EStopPin: '13', Hostname: 'OpenShock', 'WiFiInfo|Connected': 'true', Networks: '[]' };
+const ASKED: Record<string, Asked> = { '$rftxpin': 'RmtPin', '$keepalive': 'KeepAlive', '$estop enabled': 'EStopEnabled', '$estop pin': 'EStopPin', '$hostname': 'Hostname', '$sysinfo': 'WiFiInfo|Connected', '$networks': 'Networks' };
 
 let told: string[], has: Partial<Record<Asked, string>>, takes: boolean, online: boolean, firmware: string | null, made: Array<ConnectionView & { spaceId: string }>, calls: string[], hub: Hub;
 beforeEach(() => {
@@ -43,18 +43,28 @@ const api = {
   },
   hubView: async (_: string, id: string) => {
     if (!made.some((one) => one.id === id)) throw new ApiError(404, 'not_found');
-    return { online, firmware };
+    return { online, firmware, pending: false };
   },
   deleteConnection: async (_: string, id: string) => {
     calls.push('delete');
     made = made.filter((one) => one.id !== id);
   },
 } as unknown as ApiClient;
-const start = (known: OwnHub | null = null) => new WifiRun(api, { talk: hub, hold: (work) => work() }, known);
+const start = (known: OwnHub | null = null) => new WifiRun(api, known);
+/** The port of this computer. */
+const port = () => ({
+  talk: hub,
+  held: 0,
+  hold<T>(work: () => Promise<T>) {
+    this.held++;
+    return work();
+  },
+});
 const network = { ssid: 'Casa ñ', password: PASSWORD };
+const networks = [network];
 /** What it says, after a minute and more. */
-async function join(run: WifiRun) {
-  const said = run.join('Next', network).then((one) => one?.label ?? 'left', explain);
+async function join(run: WifiRun, these: Network[] = networks) {
+  const said = run.join(port(), 'Next', these).then((one) => one?.label ?? 'left', explain);
   await vi.advanceTimersByTimeAsync(75_000);
   return said;
 }
@@ -81,8 +91,8 @@ it('goes on with the same hub after a try that failed, and takes it back when it
   const run = start();
   takes = online = false;
   const said = [await join(run), await join(run)];
-  expect(said).toEqual(['El hub no ha guardado la red.', 'El hub no ha guardado la red.']);
-  expect([made.length, calls]).toEqual([1, ['make Next', 'make Next']]);
+  expect(said).toEqual(['El hub no ha guardado las redes.', 'El hub no ha guardado las redes.']);
+  expect([made.length, calls]).toEqual([1, ['make Next']]);
   await run.undo();
   expect(made).toEqual([]);
 });
@@ -113,7 +123,7 @@ it('a hub that was there and gets another network keeps its name, and nobody del
   made = [{ ...view('h1', 'Salón'), spaceId: 's1' }];
   takes = false;
   const run = start({ spaceId: 's1', id: 'h1', label: 'Salón' });
-  expect(await join(run)).toBe('El hub no ha guardado la red.');
+  expect(await join(run)).toBe('El hub no ha guardado las redes.');
   await run.undo();
   expect([made.length, calls]).toEqual([1, ['make Salón']]);
 });
@@ -123,7 +133,7 @@ it.each([
   ['a hub that was there is not cut off', { spaceId: 's1', id: 'h1', label: 'Salón' }, []],
 ])('when somebody leaves before it is told, %s', async (_, known, expected) => {
   const run = start(known);
-  const joining = run.join('Next', network);
+  const joining = run.join(port(), 'Next', networks);
   const over = run.undo();
   await vi.advanceTimersByTimeAsync(5000);
   expect([await joining, await over, told, calls]).toEqual([null, false, [], expected]);
@@ -131,9 +141,47 @@ it.each([
 
 it('stops waiting for a hub that somebody removed meanwhile', async () => {
   online = false;
-  const joining = start().join('Next', network).catch(explain);
+  const joining = start().join(port(), 'Next', networks).catch(explain);
   await vi.advanceTimersByTimeAsync(3000);
   made = [];
   await vi.advanceTimersByTimeAsync(3000);
   expect(await joining).toBe('Ya no existe. Recarga la página.');
+});
+
+it('says its networks, and gives them back with what it knows of each beside the new one', async () => {
+  const home = { id: 3, ssid: 'Casa ñ', password: 'old', authMode: 3, bssid: 'a1b2c3d4e5f6' }, work = { id: 1, ssid: 'Work', password: 'w', authMode: 3 };
+  has.Networks = JSON.stringify([home, work]);
+  const reading = networksOf(hub);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(await reading).toEqual([home, work]);
+  // The name is there already, so it is a new password, and what the hub knew of the old one goes.
+  const all = withNetwork(withNetwork([home, work], network), { ssid: 'Mobile', password: '' });
+  expect(await join(start(), all)).toBe('Next');
+  expect(JSON.parse(told[0]!.slice('$jsonconfig '.length)).wifi.credentials).toEqual([{ id: 3, ...network }, work, { id: 2, ssid: 'Mobile', password: '' }]);
+});
+
+it.each(['no list', '[{"ssid":"home","password":"hunter2"}]', '["hunter2"'])('says nothing of the passwords when what the hub said is broken: %s', async (said) => {
+  has.Networks = said;
+  const reading = networksOf(hub).catch((e: Error) => [explain(e), String(e), JSON.stringify(e)].join());
+  await vi.advanceTimersByTimeAsync(6000);
+  expect(await reading).toContain('El hub no responde.');
+  expect(await reading).not.toContain('hunter2');
+});
+
+it('does not send a line that the hub would throw away', async () => {
+  expect(await join(start(), Array.from({ length: 60 }, (_, i) => ({ ssid: `Network ${i}`, password: 'x'.repeat(63) })))).toBe('Son demasiadas redes.');
+  expect(told).toEqual([]);
+});
+
+it('waits for the hub to come with its new secret, not only to be there with the one before', async () => {
+  made = [{ ...view('h1', 'Salón'), spaceId: 's1' }];
+  let pending = true;
+  const slow = { ...api, hubView: async () => ({ online: true, firmware: '1.6.0', pending }) } as unknown as ApiClient;
+  let joined: unknown = 'waiting';
+  void new WifiRun(slow, { spaceId: 's1', id: 'h1', label: 'Salón' }).join(port(), 'Next', networks).then((hub) => (joined = hub?.label));
+  await vi.advanceTimersByTimeAsync(9000);
+  expect(joined).toBe('waiting');
+  pending = false;
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(joined).toBe('Salón');
 });

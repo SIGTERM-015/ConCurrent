@@ -5,6 +5,7 @@ import { ApiError, type ApiClient } from '../api/client';
 import { t } from '../ui/language';
 import type { Hub, HubInfo } from './hub';
 import { KEYS_KEY, keyStore, type CableKey, type Saved } from './keys';
+import { inPieces } from './pieces';
 import { Relay, type Server } from './relay';
 import { server } from './server';
 
@@ -37,10 +38,6 @@ const LOCK = 'concurrent-usb';
 const ASK_MS = 2000;
 /** What says nothing for this long is no hub, and one that was unplugged is waited for without looking. */
 const LOOK_MS = 30_000;
-/** What the hub has room for until it reads, which it does every 20 ms. A longer line goes in pieces, and the rest would get lost. */
-const ROOM = 256;
-const PIECE = 96;
-const PIECE_MS = 30;
 
 /** Where the hub of this computer is. */
 export type At =
@@ -67,6 +64,7 @@ export class Computer {
   private saved: Saved = { keys: [], off: [], no: [] };
   private port: HubPort | null = null;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+  private write: ((line: string) => void) | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   /** The port is opened and closed in turns. */
   private turn: Promise<unknown> = Promise.resolve();
@@ -84,7 +82,7 @@ export class Computer {
     to: Server,
   ) {
     this.relay = new Relay(
-      (line) => this.write(line),
+      (line) => this.write?.(line),
       to,
       () => this.changed(),
       (key) => this.keep(this.saved.keys.filter(({ id }) => id !== key.id), this.saved.off, [...this.saved.no, key.device]),
@@ -309,7 +307,9 @@ export class Computer {
         // One after the other: the hub starts again when RTS is on and DTR is not.
         await port.setSignals({ requestToSend: false });
         await port.setSignals({ dataTerminalReady: false });
-        this.writer = port.writable!.getWriter();
+        const writer = (this.writer = port.writable!.getWriter());
+        // When it fails the port is out, which is also how the reading ends.
+        this.write = inPieces((bytes) => writer.write(bytes).catch(() => {}));
       } catch {
         // It went away meanwhile, or another program has it.
         await port.close().catch(() => {});
@@ -339,26 +339,13 @@ export class Computer {
     this.unplug();
     this.look();
   }
-  /** A long line that is on its way. What comes after it waits. */
-  private long: Promise<void> | null = null;
-  private write(line: string) {
-    const { writer, long } = this;
-    if (!writer) return;
-    const bytes = new TextEncoder().encode(line + '\n');
-    // At once, because the page may be going away. When it fails the port is out, which is also how the reading ends.
-    if (!long && bytes.length <= ROOM) return void writer.write(bytes).catch(() => {});
-    const mine = inPieces(writer, bytes, long);
-    this.long = mine;
-    void mine.then(() => this.long === mine && (this.long = null));
-  }
-
   /** What is on is stopped before anything else, in this same moment, because the page may not have another. */
   private unplug() {
     const { port, writer, reader } = this;
     clearTimeout(this.looking);
     this.relay.close();
     if (!port) return;
-    this.port = this.writer = this.reader = this.long = null;
+    this.port = this.writer = this.write = this.reader = null;
     this.isHub = false;
     this.turn = this.turn.then(async () => {
       // What was written goes out first. Closing the port throws away the rest.
@@ -412,15 +399,6 @@ export class Computer {
       }
       this.keep(this.saved.keys, this.saved.off.filter((key) => key.id !== id));
     }
-  }
-}
-
-/** The hub reads what came before each piece while this waits. */
-async function inPieces(writer: WritableStreamDefaultWriter<Uint8Array>, bytes: Uint8Array, after: Promise<void> | null) {
-  await after;
-  for (let at = 0; at < bytes.length; at += PIECE) {
-    await new Promise((next) => setTimeout(next, PIECE_MS));
-    await writer.write(bytes.slice(at, at + PIECE)).catch(() => {});
   }
 }
 

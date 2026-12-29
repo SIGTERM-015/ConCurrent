@@ -72,9 +72,9 @@ class LauncherActivity : AppCompatActivity() {
             if (intent.action != ONLINE && !isOnline()) return startActivity(Intent(this, OfflineActivity::class.java))
         }
         val uri = if (intent.action == SET_UP && hub != null) {
-            resolveSetUpUri(BuildConfig.CONCURRENT_HOST, store.beginSetUp(), hub)
+            resolveSetUpUri(BuildConfig.CONCURRENT_HOST, store.beginSetUp(), hub, LaunchWord.next(this))
         } else {
-            resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size, AppLanguage.of(this), AppColours.of(this), cable)
+            resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size, AppLanguage.of(this), AppColours.of(this), cable) { LaunchWord.next(this) }
         }
         twaLauncher = BrowserLauncher.launch(this, uri) { finish() }
     }
@@ -96,7 +96,7 @@ class LauncherActivity : AppCompatActivity() {
         /** The server answers, whatever Android thinks of the network. */
         const val ONLINE = "app.concurrent.android.ONLINE"
 
-        fun resolveSetUpUri(builtInHost: String, state: String, hub: HubInfo): Uri =
+        fun resolveSetUpUri(builtInHost: String, state: String, hub: HubInfo, word: String): Uri =
             Uri.Builder().scheme("https").authority(builtInHost).path("/")
                 .appendQueryParameter("cable", state)
                 .appendQueryParameter("hub", hub.name)
@@ -107,10 +107,12 @@ class LauncherActivity : AppCompatActivity() {
                     }
                 }
                 .appendQueryParameter("phone", Build.MODEL)
+                // The page may be in the middle of giving a hub its Wi-Fi, and goes on with that.
+                .appendQueryParameter("word", word)
                 .apply { if (BuildConfig.NIGHTLY) appendQueryParameter("app", "nightly") }
                 .build()
 
-        fun resolveLaunchUri(intent: Intent?, builtInHost: String, notices: Int, language: String, colours: String, cable: Boolean): Uri {
+        fun resolveLaunchUri(intent: Intent?, builtInHost: String, notices: Int, language: String, colours: String, cable: Boolean, word: () -> String): Uri {
             val data = intent?.data
             if (data != null &&
                 data.scheme.equals("https", ignoreCase = true) &&
@@ -120,8 +122,8 @@ class LauncherActivity : AppCompatActivity() {
                 return data
             }
             // Tells the page that this app can show the notification of a worn device, how many it has, which app
-            // this is, so that the page can say when there is a newer one, the language and the colours it draws in, and whether
-            // it has something to do offline.
+            // this is, so that the page can say when there is a newer one, the language and the colours it draws in, whether
+            // it has something to do offline, and the word that shows that a request comes from there.
             val home = data?.takeIf { it.scheme == "https" && it.host.equals(builtInHost, ignoreCase = true) && it.path == "/" }
             return (home ?: Uri.Builder().scheme("https").authority(builtInHost).path("/").build())
                 .buildUpon()
@@ -132,6 +134,7 @@ class LauncherActivity : AppCompatActivity() {
                 .appendQueryParameter("language", language)
                 .appendQueryParameter("colours", colours)
                 .apply { if (cable) appendQueryParameter("offline", "1") }
+                .appendQueryParameter("word", word())
                 .build()
         }
     }

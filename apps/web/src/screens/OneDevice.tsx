@@ -4,7 +4,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { cableKeys, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
 import { useKept, useRead } from '../api/kept';
-import { canPlug, computer } from '../cable/computer';
+import { computer } from '../cable/computer';
 import { has } from '../cable/match';
 import { choiceOf, choose, type Choice } from '../control/way';
 import { Field, NAMED } from '../ui/field';
@@ -24,7 +24,7 @@ import { EveryoneWarn } from '../ui/warn';
 import { AddWay, waysFor, waysHref } from './Add';
 import { Ways, waysNote, waysText } from './Devices';
 import { AT, useComputer } from './ConnectHub';
-import { HubNetwork, NETWORK } from './HubWifi';
+import { HubNetworks, NETWORKS } from './HubWifi';
 import { linkName } from './Link';
 import { PairShocker } from './Pair';
 import type { Done } from './Setup';
@@ -71,8 +71,8 @@ export function OneDevice({ api, userId, device, at, general, onWarn, onChange, 
     );
   if (at[0] === 'connection' && at[1] === 'pair' && canPair(device))
     return <PairShocker api={api} device={device} devices={devices} back={{ to: hrefTo('devices', device.id, 'connection'), label: CONNECTION }} onDone={() => (toast(t('Emparejado', 'Paired')), onPaired())} />;
-  if (at[0] === 'connection' && at[1] === 'network' && hubWay(device) && canPlug())
-    return <HubNetwork api={api} device={device} back={{ to: hrefTo('devices', device.id, 'connection'), label: CONNECTION }} onDone={() => (toast(t('Guardado', 'Saved')), goUp(hrefTo('devices', device.id, 'connection')), void onChange())} />;
+  if (at[0] === 'connection' && at[1] === 'network' && hubWay(device))
+    return <HubNetworks api={api} device={device} back={{ to: hrefTo('devices', device.id, 'connection'), label: CONNECTION }} onDone={() => (toast(t('Guardado', 'Saved')), goUp(hrefTo('devices', device.id, 'connection')), void onChange())} />;
   if (at[0] === 'connection') return <Connection api={api} device={device} back={back} onChange={onChange} />;
   if (at[0] === 'name') return <Rename api={api} device={device} back={back} onChange={onChange} />;
   return (
@@ -274,7 +274,7 @@ function Connection({ api, device, back, onChange }: Pick<Props, 'api' | 'device
       {canPair(device) && (
         <div class="rows apart">
           <Row to={hrefTo('devices', device.id, 'connection', 'pair')} title={t('Emparejar', 'Pair')} />
-          {hubWay(device) && canPlug() && <Row to={hrefTo('devices', device.id, 'connection', 'network')} title={NETWORK} />}
+          {hubWay(device) && <Row to={hrefTo('devices', device.id, 'connection', 'network')} title={NETWORKS} />}
         </div>
       )}
       <Failure text={error || problem} />
