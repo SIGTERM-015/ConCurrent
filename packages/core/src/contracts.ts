@@ -63,8 +63,9 @@ export const DeviceViewSchema = DeviceSchema.extend({
   /**
    * The ways to its hub, USB first. `usb` is there while some phone or computer is set up for it, and online while one of
    * them has the hub ready. `wifi` is there while an account is linked, and its `online` is null when the provider cannot say.
+   * With `hub` there is no account: the hub has this server as its own, and its shocker can be paired from here.
    */
-  ways: z.array(z.object({ way: WaySchema, online: z.boolean().nullable() })),
+  ways: z.array(z.object({ way: WaySchema, online: z.boolean().nullable(), hub: z.boolean().optional() })),
   /** The number of the shocker in its hub, from its PiShock account or else from its cable keys. Only its owner is told. */
   shocker: z.int().nullable(),
   /** The owner has paused everyone else. For them it also shows as `grant.paused`. */
@@ -174,15 +175,41 @@ export const ConnectionViewSchema = z.object({
   label: z.string(),
   /** The address of an OpenShock server of their own. Null for the usual ones. */
   server: z.string().nullable().default(null),
+  /** A hub with OpenShock that has this server as its own: there is no account behind it. */
+  hub: z.boolean().default(false),
   createdAt: z.iso.datetime(),
   deviceIds: z.array(z.string()),
 });
 
+/** What the token of a hub begins with. It opens only the addresses that a hub calls, and nothing of the API. */
+export const HUB_PREFIX = 'ch_';
+/** PUT /api/v1/spaces/:id/hubs/:id. With the same id again the hub gets another token, and the one before ends. */
+export const HubInputSchema = z.strictObject({ name: text.max(128) });
+/** The answer to it, once. The hub is told the token and the name of this server over its cable. */
+export const HubCreatedSchema = ConnectionViewSchema.extend({ secret: z.string().regex(/^ch_[\w-]{32,}$/) });
+/** GET /api/v1/spaces/:id/hubs/:id. Whether it is connected now, and the version of its firmware when it last was. */
+export const HubViewSchema = z.object({ online: z.boolean(), firmware: z.string().nullable() });
+
+/** The kinds of shocker, as OpenShock names them over the cable. */
+export const ShockerModelSchema = z.enum(['caixianlin', 'petrainer', 'petrainer998dr', 'wellturnt330', 'd80']);
+export const HIGHEST_RADIO = 65_535;
+/** How a shocker is called by radio: the number that it learnt when it was paired, and its kind. */
+export const RadioSchema = z.strictObject({ shocker: z.int().min(0).max(HIGHEST_RADIO), model: ShockerModelSchema });
+/** The kinds that a hub also takes from its server. */
+export const HUB_MODELS = ['caixianlin', 'petrainer', 'petrainer998dr', 'wellturnt330'] as const satisfies readonly z.infer<typeof ShockerModelSchema>[];
+const RADIO_ID = new RegExp(`^radio:(${HUB_MODELS.join('|')}):(\\d{1,5})$`);
+/** What a device points at in a hub that has this server as its own. */
+export const radioId = ({ shocker, model }: z.infer<typeof RadioSchema>) => `radio:${model}:${shocker}`;
+/** How the shocker with this id is called by radio. Null for the id of a provider. */
+export function radioFrom(remoteId: string): z.infer<typeof RadioSchema> | null {
+  const [, model, shocker] = RADIO_ID.exec(remoteId) ?? [];
+  return RadioSchema.safeParse({ model, shocker: Number(shocker) }).data ?? null;
+}
 /**
- * What a device points at in the provider.
- * PiShock: `shocker:<numeric id>` or `share:<code>`. OpenShock: the shocker UUID.
+ * What a device points at in the provider. PiShock: `shocker:<numeric id>` or `share:<code>`. OpenShock: the shocker UUID.
+ * In a hub of this server: `radio:<model>:<number>`.
  */
-export const RemoteIdSchema = z.union([z.uuid(), z.string().regex(/^(?:shocker:\d{1,10}|share:[A-Za-z0-9-]{1,128})$/)]);
+export const RemoteIdSchema = z.union([z.uuid(), z.string().regex(/^(?:shocker:\d{1,10}|share:[A-Za-z0-9-]{1,128})$/), z.string().refine((id) => radioFrom(id) !== null)]);
 export const DeviceLinkSchema = z.strictObject({ connectionId: z.string().min(1), remoteId: RemoteIdSchema });
 
 /** GET /api/v1/spaces/:id/connections/:id/shockers. It doubles as the connection test. */
@@ -254,11 +281,6 @@ export const DeviceKeyShotSchema = z.strictObject({
 });
 /** Where a browser takes pushes. Only the services browsers use, so that a key cannot make the server call anything else. */
 export const PushEndpointSchema = z.url({ protocol: /^https$/, hostname: /(?:^|\.)(?:fcm\.googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)$/ }).max(2048);
-/** The kinds of shocker, as OpenShock names them over the cable. */
-export const ShockerModelSchema = z.enum(['caixianlin', 'petrainer', 'petrainer998dr', 'wellturnt330', 'd80']);
-export const HIGHEST_RADIO = 65_535;
-/** How a shocker is called by radio: the number that it learnt when it was paired, and its kind. */
-export const RadioSchema = z.strictObject({ shocker: z.int().min(0).max(HIGHEST_RADIO), model: ShockerModelSchema });
 /** POST /api/v1/devices/:id/keys */
 export const DeviceKeyInputSchema = z
   .strictObject({
@@ -391,6 +413,9 @@ export type InvitationPreview = z.infer<typeof InvitationPreviewSchema>;
 export type Account = z.infer<typeof AccountSchema>;
 export type ConnectionInput = z.infer<typeof ConnectionInputSchema>;
 export type ConnectionView = z.infer<typeof ConnectionViewSchema>;
+export type HubInput = z.infer<typeof HubInputSchema>;
+export type HubCreated = z.infer<typeof HubCreatedSchema>;
+export type HubView = z.infer<typeof HubViewSchema>;
 export type DeviceLink = z.infer<typeof DeviceLinkSchema>;
 export type ShockerOption = z.infer<typeof ShockerOptionSchema>;
 export type LiveMessage = z.infer<typeof LiveMessageSchema>;
