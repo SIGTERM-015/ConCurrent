@@ -28,7 +28,8 @@ export const PATHS = [
 
 /**
  * What makes the Android app another one, for the notice that there is a newer one. The app also carries the web app, for its
- * offline panel. Of that only the rules of the panel count, or people would have to install another one every night.
+ * offline panel and for the set-up of a hub. Of that only the rules of the panel and that set-up count, or people would have to
+ * install another one every night.
  */
 export const APP_PATHS = ['apps/android', 'apps/web/src/api/offline.ts', 'apps/web/src/api/hub-device.ts', 'apps/web/src/screens/HubInApp.tsx', 'apps/web/src/screens/Networks.tsx', 'apps/web/src/cable/phone.ts', 'apps/web/src/cable/pieces.ts', 'apps/web/src/cable/wifi.ts', ':(exclude,glob)apps/android/app/src/test/**', ':(exclude,glob)apps/android/app/src/androidTest/**'];
 

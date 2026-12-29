@@ -19,10 +19,9 @@ type Props = {
   read: () => Promise<Network[]>;
   joining: boolean;
   error: string;
-  action?: string;
   onConnect: (networks: Network[]) => void;
 };
-export function Networks({ here, read, joining, error, action = CONNECT, onConnect }: Props) {
+export function Networks({ here, read, joining, error, onConnect }: Props) {
   const [networks, setNetworks] = useState<Network[] | null>(null);
   const [failed, setFailed] = useState('');
   const [adding, setAdding] = useState(false);
@@ -78,7 +77,7 @@ export function Networks({ here, read, joining, error, action = CONNECT, onConne
       )}
       <Failure text={error} />
       <button class="action big" type="submit" disabled={joining}>
-        {joining ? CONNECTING : action}
+        {joining ? CONNECTING : CONNECT}
       </button>
       <div class="actions">
         <button type="button" class="plain" disabled={joining || (typing && !ssid)} onClick={another}>
