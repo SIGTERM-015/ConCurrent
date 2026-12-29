@@ -51,7 +51,7 @@ At the address that `cf dev` prints, `GET /healthz` answers with `"version":"0.0
 
 ## Run the checks
 
-The same as in CI:
+CI runs these too, each only when a PR changes something that it tests ([which ones](developers/releases.md#what-ci-runs)):
 
 ```sh
 pnpm install --frozen-lockfile
@@ -61,9 +61,9 @@ pnpm build
 pnpm test:browser
 ```
 
-The test suite (`pnpm test`) covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider and Clerk harness in `e2e/`, and this docs site (both versions, plus an internal link check). `pnpm test:browser` needs Chromium (`pnpm --filter @concurrent/e2e exec playwright install chromium`). It drives the web app on its own (including accessibility checks), and then the built Worker and web app together with fake providers: sign in, link, hold, stop and invite. The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing. When `apps/android` changes, CI also runs Gradle lint, unit tests, APK builds and Android emulator instrumented tests.
+The test suite (`pnpm test`) covers `@concurrent/core`, `@concurrent/drivers`, `@concurrent/integrations`, `@concurrent/worker`, `@concurrent/web`, release planning, local setup, commit subjects, the local fake provider and Clerk harness in `e2e/`, and this docs site (both versions, plus an internal link check). `pnpm test:browser` needs Chromium (`pnpm --filter @concurrent/e2e exec playwright install chromium`). It drives the web app on its own (including accessibility checks), and then the built Worker and web app together with fake providers: sign in, link, hold, stop and invite. The root `pnpm build` builds the web app first, builds the Worker with `cf build`, and fails if either `bundle/index.js` or `assets/index.html` is missing. For the Android app, CI runs Gradle lint, unit tests, APK builds and instrumented tests on an emulator.
 
-CI splits the slow suites over several machines. When a new test file takes more than some 20 seconds, add it to the list in `apps/worker/vitest.config.ts` or `apps/web/vite.config.ts`, so that it starts first.
+When a test begins to read a file of another folder, add it to its suite in `scripts/ci-plan.sh`. A test of that script fails while it is missing. CI splits the slow suites over several machines. When a new test file takes more than some 20 seconds, add it to the list in `apps/worker/vitest.config.ts` or `apps/web/vite.config.ts`, so that it starts first.
 
 To run one browser test, build the web app and name the file:
 

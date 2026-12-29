@@ -64,7 +64,21 @@ No branch tracks what is released: the tags do. Nobody tags by hand.
 
 GitHub merges nothing into `main` until `ci-ok` and `pr-title` have passed on the last commit of the PR, whoever merges it, and refuses a direct push for the same reason. It is a setting of the branch, not a file. To change it, or the name of one of those jobs, edit both.
 
-A squash merge leaves on `main` the files the PR already tested. When the PR was up to date with `main` and passed, `ci-ok` passes there without running the tests again, so a nightly can go out right after the merge. Otherwise, and when the change touches CI or the dependencies, everything runs. `scripts/ci-plan.sh` decides it.
+## What CI runs
+
+`scripts/ci-plan.sh` decides which suites run, by the files that changed:
+
+| Suite | Runs when this changes |
+| --- | --- |
+| `check`: types, names, docs, the site and the unit tests of every package. A minute | Anything |
+| `worker` | `apps/worker`, `packages` |
+| `web` | `apps/web`, `packages/core` |
+| `e2e` | `e2e`, `apps/web`, `apps/worker`, `packages`, and the OAuth guide, whose example it runs |
+| The three of `android` | `apps/android`, the offline panel and the cases it shares with the web app |
+
+So a PR that only changes the docs runs `check` alone. A change to the checks themselves runs everything, and one to the dependencies everything but Android. A suite that is not needed shows as skipped, and `ci-ok` passes without it.
+
+On `main` it is the same, with two differences. What a PR already tested does not run again when it is merged, as long as it was up to date with `main` and does not touch CI or the dependencies, so a nightly can go out right after. And the comparison is with the last commit there that passed: what failed runs again with every merge until it passes, also when the merge is about something else.
 
 ## Publish a nightly
 
