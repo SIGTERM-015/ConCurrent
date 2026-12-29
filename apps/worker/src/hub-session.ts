@@ -24,7 +24,8 @@ const TELL_AGAIN_MS = 2000;
  */
 type Line = { hub: string; asked: number; heard: number; heardAt: number; over: boolean };
 const lineOf = (ws: WebSocket) => ws.deserializeAttachment() as Line;
-type Waiting = { n: number; settle(result: SendResult): void };
+/** `stop` is for a pulse: what goes behind it when nobody knows whether the hub read it. */
+type Waiting = { n: number; stop?: ArrayBuffer; settle(result: SendResult): void };
 
 /**
  * The socket of a hub with OpenShock that has this server as its own. It passes the orders on and decides nothing: they come
@@ -33,8 +34,8 @@ type Waiting = { n: number; settle(result: SendResult): void };
 export class HubSession extends DurableObject<Env> {
   private readonly waiting = new Set<Waiting>();
   private silent: ReturnType<typeof setTimeout> | undefined;
-  /** An answer was late, and since then there was always one missing. If it never comes, the count is wrong for good. */
-  private behind = false;
+  /** When an answer was late, if there was always one missing since then. */
+  private behindSince: number | null = null;
   /** How many times its token ended, for a socket that is being opened meanwhile. */
   private ended = 0;
 
@@ -48,10 +49,7 @@ export class HubSession extends DurableObject<Env> {
   async send(radio: Radio, order: HubOrder): Promise<SendResult> {
     const ws = this.hub;
     if (!ws) return { ok: false, error: HUB_OFFLINE };
-    const result = await this.ask(ws, orderBytes(radio, order));
-    // The network may still bring it, when something else plays or nothing does. Whatever comes next goes behind this stop.
-    if (!result.ok && order.mode !== 'stop' && ws === this.hub) void this.ask(ws, orderBytes(radio, { mode: 'stop', intensity: 0, ms: HUB_TIMING.minMs }));
-    return result;
+    return this.ask(ws, orderBytes(radio, order), order.mode === 'stop' ? undefined : orderBytes(radio, { mode: 'stop', intensity: 0, ms: HUB_TIMING.minMs }));
   }
   async online() {
     const ws = this.hub;
@@ -73,7 +71,7 @@ export class HubSession extends DurableObject<Env> {
    * The hub says nothing of an order. But it reads one message after the other and answers a ping at once, so with one behind
    * the order, its answer says that the hub read both.
    */
-  private ask(ws: WebSocket, order?: ArrayBuffer): Promise<SendResult> {
+  private ask(ws: WebSocket, order?: ArrayBuffer, stop?: ArrayBuffer): Promise<SendResult> {
     const line = lineOf(ws);
     const n = line.asked + 1;
     ws.serializeAttachment({ ...line, asked: n } satisfies Line);
@@ -81,6 +79,7 @@ export class HubSession extends DurableObject<Env> {
     return new Promise((resolve) => {
       const one: Waiting = {
         n,
+        stop,
         settle: (result) => {
           clearTimeout(timer);
           this.waiting.delete(one);
@@ -88,8 +87,11 @@ export class HubSession extends DurableObject<Env> {
         },
       };
       const timer = setTimeout(() => {
-        this.behind = true;
-        one.settle({ ok: false, error: NO_ANSWER, unsure: true });
+        this.giveUp(ws, one);
+        const now = Date.now();
+        this.behindSince ??= now;
+        // They are late again and it never caught up: one is lost for good, and the count is wrong until there is another socket.
+        if (now - this.behindSince >= SILENT_MS) this.lose(ws, 1011, 'No answer');
       }, ANSWER_MS);
       this.waiting.add(one);
       try {
@@ -99,6 +101,19 @@ export class HubSession extends DurableObject<Env> {
         this.lose(ws, 1011, 'Broken');
       }
     });
+  }
+
+  /**
+   * The network may still bring a pulse that nobody waits for any more, when something else plays or nothing does. Whatever
+   * comes next in this socket goes behind its stop.
+   */
+  private giveUp(ws: WebSocket, { stop, settle }: Waiting) {
+    try {
+      if (stop) ws.send(stop);
+    } catch {
+      /* Already closed. */
+    }
+    settle({ ok: false, error: NO_ANSWER, unsure: true });
   }
 
   // The socket
@@ -128,11 +143,9 @@ export class HubSession extends DurableObject<Env> {
     const heard = line.heard + 1;
     ws.serializeAttachment({ ...line, heard, heardAt: Date.now() } satisfies Line);
     const all = heard === line.asked;
-    if (all) this.behind = false;
-    if (!this.behind) {
-      clearTimeout(this.silent);
-      this.silent = all ? undefined : setTimeout(() => this.lose(ws, 1011, 'No answer'), SILENT_MS);
-    }
+    if (all) this.behindSince = null;
+    clearTimeout(this.silent);
+    this.silent = all ? undefined : setTimeout(() => this.lose(ws, 1011, 'No answer'), SILENT_MS);
     for (const one of [...this.waiting]) if (one.n <= heard) one.settle({ ok: true });
   }
   async webSocketClose(ws: WebSocket, code: number, reason: string) {
@@ -163,9 +176,9 @@ export class HubSession extends DurableObject<Env> {
     ws.serializeAttachment({ ...line, over: true } satisfies Line);
     clearTimeout(this.silent);
     this.silent = undefined;
-    this.behind = false;
+    this.behindSince = null;
     // The hub may have played what it went away with.
-    for (const { settle } of [...this.waiting]) settle({ ok: false, error: NO_ANSWER, unsure: true });
+    for (const one of [...this.waiting]) this.giveUp(ws, one);
     try {
       ws.close(code, reason);
     } catch {

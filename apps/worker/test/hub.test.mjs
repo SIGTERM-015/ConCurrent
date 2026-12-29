@@ -290,6 +290,51 @@ it('a pulse that got no answer has a stop right behind it, also when USB goes on
   s.close();
 }, 20_000);
 
+it('a pulse that waits when its socket is closed from here has a stop behind it too', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w, () => false);
+  await until(() => hub.pings() > 0);
+  const answer = send(f, {}, 502);
+  await until(() => hub.pulses().length);
+  await start(w, made.secret);
+  await answer;
+  await until(() => hub.closed() !== undefined);
+  expect(hub.orders.slice(0, 2)).toMatchObject([{ mode: 'vibrate' }, { ...RADIO, mode: 'stop' }]);
+});
+
+it('a network that stalls once does not cut off a hub whose shockers keep it busy', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w, () => false);
+  const devices = [f, await b.another(f, 'Second', 'openshock'), await b.another(f, 'Third', 'openshock')];
+  for (const [i, device] of devices.slice(1).entries()) await linkTo(w, device, made, { shocker: 100 + i, model: 'caixianlin' });
+  // It answers each ping when the next one comes, so with several shockers one is always on its way, and never for long.
+  let stalled = false;
+  let owed = 0;
+  let read = hub.heard.length;
+  const answer = () => {
+    while (!stalled && owed > 1 && hub.closed() === undefined) owed--, hub.ws.send(PONG);
+  };
+  hub.ws.addEventListener('message', () => {
+    if (hub.heard[read++] === 'ping') owed++;
+    answer();
+  });
+  const people = await Promise.all(devices.map((device) => w.live(device)));
+  for (const s of people) s.hold(20);
+  await sleep(1500);
+  stalled = true;
+  await until(() => people.every((s) => s.errors().length));
+  stalled = false;
+  answer();
+  for (const s of people) s.lift();
+  await sleep(200);
+  for (const s of people) s.hold(20);
+  const before = hub.pulses().length;
+  await sleep(11_500);
+  expect(hub.closed()).toBeUndefined();
+  expect(hub.pulses().length - before).toBeGreaterThan(30);
+  for (const s of people) s.close();
+}, 30_000);
+
 it('a hub that owes an answer for good is cut off, and works again when it is back', async () => {
   const { w } = b;
   let lose = 0;
