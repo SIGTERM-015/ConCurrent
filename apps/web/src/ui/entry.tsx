@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { explain, unreachable } from '../api/errors';
 import { offlineLink } from '../control/notice';
 import { Brand } from './icons';
@@ -62,7 +62,8 @@ export function Failed({ title, error, retry }: { title: string; error: unknown;
     trying.current = true;
     void latest.current().finally(() => (trying.current = false));
   };
-  useEffect(() => {
+  // Before it is painted: the network may be back by the time that somebody reads that there is none.
+  useLayoutEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => document.hidden || go(), RETRY_MS);
     addEventListener('online', go);
