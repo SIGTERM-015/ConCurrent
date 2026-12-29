@@ -68,6 +68,7 @@ An attempt without an answer may have been felt. So the time of an output counts
 - Without an answer in 1.5 seconds the order counts as one that may have been felt. After 10 seconds without a word the socket is closed. When the hub is back and the last stop was not confirmed, it gets a stop first.
 - When its socket opens or closes, the session of each of its devices is told at once, so an output goes over to USB without waiting for its next pulse.
 - It is pinged every 40 seconds, because it looks for its server again after 90 without a ping. In between the object sleeps, and the socket stays.
+- The socket is cut now and then: when Cloudflare updates its machines or moves the object, and after a deploy if the object is busy for 5 minutes on end ([Durable Objects](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)). The hub comes back by itself, and nothing goes on meanwhile, because a pulse lasts a second at most.
 - An order carries no time, so a hub cannot refuse one that the network held back, as a phone does. The messages keep their order, so a stop is always behind the pulse that it ends.
 - Firmware 1.6.0 does not check the certificate of its server. Somebody who controls the network of the hub can pose as this server and send it orders that no grant check saw. It is the same with openshock.app. The next version of the firmware checks it.
 
