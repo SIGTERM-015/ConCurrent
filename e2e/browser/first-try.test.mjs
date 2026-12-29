@@ -152,7 +152,8 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 
 		await owner.getByRole('button', { name: 'Anular' }).tap();
 		await owner.locator('.action.danger').tap();
-		await owner.getByText('Enlace anulado').waitFor();
+		// The sheet that closes has a notice of its own, and it may still be there.
+		await owner.getByText('Enlace anulado').first().waitFor();
 		await until(() => world.sent().at(-1) === 'stop', 'the stop');
 		await guest.getByText('Invitación terminada').waitFor({ timeout: 15_000 });
 		await staysStopped();
