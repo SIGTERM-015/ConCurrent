@@ -1,6 +1,7 @@
 package app.concurrent.android
 
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.Application
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -351,6 +352,8 @@ class WifiTest : SimulatedCable() {
 
     @Test
     fun `the port opens whenever there is one, for as long as it takes, and the service stays without keys`() {
+        // What ends it when there is nothing to do. Nobody makes it ring here.
+        fun ends() = shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.size
         open()
         assertFalse(hello().getBoolean("plugged"))
         work(11 * 60_000)
@@ -373,6 +376,9 @@ class WifiTest : SimulatedCable() {
         assertEquals("hello", String(second.pieces.single()))
         assertEquals(0, first.pieces.size)
         assertFalse(shadowOf(service.get()).isStoppedBySelf)
+        assertEquals(0, ends())
+        page!!.destroy()
+        until("it may end again") { ends() == 1 }
     }
 
     @Test
