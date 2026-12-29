@@ -9,7 +9,7 @@ import { DeviceError, type Choice } from '../cable/connect';
 import { between, toPair } from '../cable/keys';
 import { has, newRadio, wasOf, type Radios } from '../cable/match';
 import { comes, networksOf, WifiRun, type Network, type OwnHub } from '../cable/wifi';
-import { canSetUp, fromApp, inApp, setUpWifi } from '../control/notice';
+import { canSetUp, fromApp, inApp, setUpWifi, waitForHub } from '../control/notice';
 import { findUpdate, type Update } from '../control/update';
 import { BRIDGE, listText } from '../ui/format';
 import { t } from '../ui/language';
@@ -182,7 +182,7 @@ function JoinHere({ run, onJoined }: WayProps) {
 }
 
 /** On the USB of this phone, which the Android app has. It gets the secret of the hub and asks for the networks itself. */
-function JoinInApp({ run, after }: WayProps) {
+function JoinInApp({ run, hub, after }: WayProps) {
   const [link, setLink] = useState('');
   const [error, setError] = useState('');
   const load = async () => {
@@ -194,6 +194,8 @@ function JoinInApp({ run, after }: WayProps) {
       setError(explain(e));
     }
   };
+  // Another page makes another one, and not the choice between this one and that.
+  useEffect(() => waitForHub(hub ? location.hash : after('new')), []);
   useEffect(() => void load(), []);
   if (error) return <Problem text={error} run={() => void load()} />;
   return (

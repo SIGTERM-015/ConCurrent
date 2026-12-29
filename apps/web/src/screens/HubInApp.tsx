@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { explain } from '../api/errors';
 import { PhoneCable, type ConcurrentCable } from '../cable/phone';
 import { joins, keptBy, networksOf, tellHub, type Network } from '../cable/wifi';
+import { useChanges } from '../ui/changes';
 import { BRIDGE } from '../ui/format';
 import { t } from '../ui/language';
 import { Failure, Loading } from '../ui/notice';
@@ -13,10 +14,9 @@ import { IS_PISHOCK, Networks } from './Networks';
 const BACK = '#/back';
 export function HubInApp({ cable }: { cable: ConcurrentCable }) {
   const [phone] = useState(() => new PhoneCable(cable));
-  const [, redraw] = useState({});
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => phone.subscribe(() => redraw({})), []);
+  useChanges(phone);
   useEffect(() => addEventListener('hashchange', () => location.hash === BACK && phone.leave()), []);
   const { hub, job, plugged, silent } = phone;
   // It goes away and comes back in the middle of it.

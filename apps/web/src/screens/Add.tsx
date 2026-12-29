@@ -8,6 +8,7 @@ import { has } from '../cable/match';
 import { band, canUseBand } from '../control/heart';
 import { inApp, setUpUsb } from '../control/notice';
 import { installed } from '../control/update';
+import { useChanges } from '../ui/changes';
 import { BRIDGE, OPENSHOCK_APP, providerName, wayLabel } from '../ui/format';
 import { t } from '../ui/language';
 import { useHere } from '../ui/leave';
@@ -118,8 +119,7 @@ function PlugIntoPhone({ back }: { back: Back }) {
 }
 
 export function useBand() {
-  const [, redraw] = useState({});
-  useEffect(() => band.subscribe(() => redraw({})), []);
+  useChanges(band);
   return band;
 }
 

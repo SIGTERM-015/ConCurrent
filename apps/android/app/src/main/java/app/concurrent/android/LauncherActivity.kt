@@ -72,7 +72,7 @@ class LauncherActivity : AppCompatActivity() {
             if (intent.action != ONLINE && !isOnline()) return startActivity(Intent(this, OfflineActivity::class.java))
         }
         val uri = if (intent.action == SET_UP && hub != null) {
-            resolveSetUpUri(BuildConfig.CONCURRENT_HOST, store.beginSetUp(), hub)
+            resolveSetUpUri(BuildConfig.CONCURRENT_HOST, store.beginSetUp(), hub, LaunchWord.next(this))
         } else {
             resolveLaunchUri(intent, BuildConfig.CONCURRENT_HOST, WornKeyStore(this).all().size, AppLanguage.of(this), AppColours.of(this), cable) { LaunchWord.next(this) }
         }
@@ -96,7 +96,7 @@ class LauncherActivity : AppCompatActivity() {
         /** The server answers, whatever Android thinks of the network. */
         const val ONLINE = "app.concurrent.android.ONLINE"
 
-        fun resolveSetUpUri(builtInHost: String, state: String, hub: HubInfo): Uri =
+        fun resolveSetUpUri(builtInHost: String, state: String, hub: HubInfo, word: String): Uri =
             Uri.Builder().scheme("https").authority(builtInHost).path("/")
                 .appendQueryParameter("cable", state)
                 .appendQueryParameter("hub", hub.name)
@@ -107,6 +107,8 @@ class LauncherActivity : AppCompatActivity() {
                     }
                 }
                 .appendQueryParameter("phone", Build.MODEL)
+                // The page may be in the middle of giving a hub its Wi-Fi, and goes on with that.
+                .appendQueryParameter("word", word)
                 .apply { if (BuildConfig.NIGHTLY) appendQueryParameter("app", "nightly") }
                 .build()
 

@@ -26,8 +26,13 @@ export const fromApp: { hub: string | null; devices: string[] } = { hub: null, d
 export function noteApp() {
   const url = new URL(location.href);
   const shown = url.searchParams.get('android');
-  if (shown === null) return;
   const nightly = url.searchParams.get('app') === 'nightly';
+  // The set-up of a hub on its cable may be in a tab of its own, and says no more than this of the app.
+  if (url.searchParams.has('word')) {
+    word.write(url.searchParams.get('word'));
+    openIn.write(nightly ? 'nightly' : '1');
+  }
+  if (shown === null) return;
   const app = installedIn(url.searchParams);
   if (app) noteInstalled(app);
   const speaks = url.searchParams.get('language');
@@ -38,7 +43,11 @@ export function noteApp() {
   word.write(url.searchParams.get('word'));
   fromApp.hub = url.searchParams.get('hub');
   fromApp.devices = url.searchParams.get('here')?.split(',') ?? [];
-  if (fromApp.hub) forgetHub(fromApp.hub);
+  if (fromApp.hub) {
+    forgetHub(fromApp.hub);
+    // The page that waited may still be there, under this one.
+    waiting.write(null);
+  }
   for (const name of ['android', 'app', 'version', 'revision', 'language', 'colours', 'offline', 'word', 'hub', 'here']) url.searchParams.delete(name);
   history.replaceState(null, '', url);
   openIn.write(nightly ? 'nightly' : '1');
@@ -79,6 +88,19 @@ export const setUpWifi = (hub: string, secret: string, to: string) => {
   return proof && appIntent('wifi', inNightlyApp(), { word: proof, server: location.origin, hub, secret, to, language, theme: theme(), vision: vision() });
 };
 export const canSetUp = () => word.read() !== null;
+
+/** Where these steps wait for a hub with OpenShock that is about to be plugged in. The app opens its own set-up then, in another tab or in this one. */
+const waiting = storedJson('concurrent-waits-for-hub', z.object({ at: z.string(), since: z.number() }).nullable(), null);
+/** A page that was closed says nothing. */
+const WAITS_MS = 600_000;
+export function waitForHub(at: string) {
+  waiting.write({ at, since: Date.now() });
+  return () => void waiting.write(null);
+}
+export const whereItWaits = () => {
+  const now = waiting.read();
+  return now && Date.now() - now.since < WAITS_MS ? now.at : null;
+};
 
 /** For each device, the key this phone has and where it takes pushes, empty when the app lost it. Null when the person said no. */
 const notices = storedJson('concurrent-notices', z.record(z.string(), z.object({ key: z.string(), push: z.string() }).nullable()), {});

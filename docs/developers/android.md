@@ -87,15 +87,16 @@ Without internet, and with USB turned on here, the app opens Control by itself (
 
 [ConCurrent Bridge](../guide/bridge.md) needs a cable once, to give the hub its networks, this server and its token. Chrome on Android reaches no serial port, and the page of the server never gets a password, so the page that does it is the one in the APK (`WifiActivity`, and `screens/HubInApp.tsx` in the web app). It is the same WebView without a network as the offline panel, both on `PageActivity`.
 
-1. The app opens the web app with `word=<nonce>`, another one at each launch, and the page keeps it for that tab. Without it the page knows that it is not in the app, or in one that cannot do this yet, and sends people to a newer app or to a computer.
+1. The app opens the web app with `word=<nonce>`, another one at each launch and at each set-up of USB, and the page keeps it for that tab. Without it the page knows that it is not in the app, or in one that cannot do this yet, and sends people to a newer app or to a computer.
 2. The page makes the token of the hub and opens `intent://wifi#Intent;scheme=concurrent;S.word=…;S.server=…;S.hub=…;S.secret=…;S.to=…;end`, with its language, theme and colours. `S.to` is where the web app goes on afterwards.
 3. The app checks the word and that `S.server` is the built-in host. Any app and any page can open that address, and one that chose the token would have the hub in its own account. When the word is not the last one, the web app opens again with a good one and nothing else happens.
 4. `CableService` lends the port to the page, `window.concurrentCable`: `{"write"}` and `{"data"}` carry its bytes, one letter for each. For the relay the hub is gone meanwhile. What was on is stopped first, the sockets close and the server goes by Wi-Fi. When the page gives the port back, the app asks the hub again who it is.
 5. The page asks the hub for what it has, shows the names of its networks and writes the new ones. When the hub took them, it says `{"saved":true}`, and leaving opens the web app with `hub=<id>` and `here=<devices with USB on this phone>`, where it waits for the hub to come. Leaving before that goes back to the page that was there, and the hub stays as it was.
 
 - The passwords go from the page to the hub and nowhere else. The app passes on the bytes without reading them, and drops what the page writes to its console, because an error may quote them.
+- Plugging a hub in opens the set-up of USB by itself. While the web app is on the step that asks for the hub, that page goes back to the step instead: the page writes down where it is, and the app gives the set-up of USB a word too.
 - With a token that never got to the hub nothing changes on the server either: the one that the hub had goes on until the hub comes with the new one ([Architecture](architecture.md)).
-- It was tried with a simulated hub, not with a real one on a phone.
+- It was tried whole on an emulated phone with a simulated hub: with the hub plugged in before and after the page opens, and leaving without giving it anything. It was not tried with a real hub on a real phone.
 
 ## Updates
 

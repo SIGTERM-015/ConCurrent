@@ -518,6 +518,44 @@ it('on a phone a hub that did not get to the server can be given other networks'
   expect(hubs()).toHaveLength(1);
 });
 
+it('on a phone whoever plugs the hub in when these steps say so goes on with them, and not with USB', async () => {
+  w.seed({ kind: 'openshock', linked: false });
+  const page = await open(ANDROID, inApp('#/devices/add/openshock/hub'));
+  await link(page, 'Conectar').waitFor();
+  // What the app opens by itself when a hub is plugged in.
+  const plugged = async () => {
+    const next = await page.context().newPage();
+    await next.goto(`${w.origin}/?cable=nonce-of-the-cable&hub=Next&firmware=openshock&phone=Pixel%209&word=another-word`);
+    return next;
+  };
+  const next = await plugged();
+  await heading(next, BRIDGE);
+  expect(await intentIn(next)).toMatchObject({ opens: 'wifi', word: 'another-word' });
+  expect(next.url()).toBe(`${w.origin}/#/devices/add/openshock/hub/new`);
+  await next.close();
+  // It has what it waited for, although its page is still open under the one that goes on.
+  const after = await page.context().newPage();
+  await after.goto(w.origin + inApp('#/devices', '&hub=one-that-was-set-up').path);
+  await heading(after, 'Aparatos');
+  await after.close();
+  const again = await plugged();
+  await heading(again, 'OpenShock Next');
+  await again.close();
+  // Nobody waits any more.
+  await through(page, 'OpenShock');
+  await through(page, BRIDGE);
+  await through(page, 'OpenShock');
+  await heading(await plugged(), 'OpenShock Next');
+});
+
+it('the page in the app says at once that nothing is on the cable, however soon the app answers', async () => {
+  const job = { domain: 'shock.example', secret: 'ch_' + 'x'.repeat(43) };
+  const app = await open(ANDROID, { init: `localStorage.setItem('test-hub-out', '1');${usbHub({ firmware: 'openshock', job })}` });
+  await app.getByText('Sin cable').waitFor();
+  await app.evaluate(() => window.__plug(true));
+  await network(app).waitFor();
+});
+
 it('the page in the app says what is wrong with the hub on the cable', async () => {
   const job = { domain: 'shock.example', secret: 'ch_' + 'x'.repeat(43) };
   const app = await open(ANDROID, { init: usbHub({ firmware: 'openshock', job, wifi: {} }) });

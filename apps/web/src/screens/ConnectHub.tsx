@@ -6,6 +6,7 @@ import { leave } from '../api/made';
 import { browserName, computer, type At } from '../cable/computer';
 import { SetUpRun, type Work } from '../cable/connect';
 import { planFor, type Pair, type SetUp } from '../cable/match';
+import { useChanges } from '../ui/changes';
 import { t } from '../ui/language';
 import { useHere } from '../ui/leave';
 import { AGAIN, Failure, Problem } from '../ui/notice';
@@ -24,8 +25,7 @@ export const AT: Record<At, string> = {
 };
 
 export function useComputer() {
-  const [, redraw] = useState({});
-  useEffect(() => computer.subscribe(() => redraw({})), []);
+  useChanges(computer);
   return computer;
 }
 

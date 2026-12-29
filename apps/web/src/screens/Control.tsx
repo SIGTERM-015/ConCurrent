@@ -10,6 +10,7 @@ import { steps, timeStops } from '../control/stops';
 import { useHold } from '../control/useHold';
 import { choose, onlyUsb } from '../control/way';
 import { GAMES, playable, type Game } from '../games/logic';
+import { useChanges } from '../ui/changes';
 import { Dial, type Knob } from '../ui/dial';
 import { clockTime, gameLabel, modeLabel, number, pad, pageLabel, PAUSED, percent, rhythmLabel, ruleLabel, secondsText, touchLabel, untilText, wayLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -167,8 +168,8 @@ export function Control({ session, state, online, devices, others, offline, onCh
   const [choosing, setChoosing] = useState(false);
   /** What this browser keeps of the way is not state. */
   const [, redraw] = useState({});
-  const [heart, setHeart] = useState(band.state);
-  useEffect(() => band.subscribe(() => setHeart(band.state)), []);
+  useChanges(band);
+  const heart = band.state;
   const save = (next: Kept) => {
     keep(next);
     stored.write(next);

@@ -8,7 +8,7 @@ import { explain } from './api/errors';
 import { demoAuth, guestAuth, invitationIn, offlineAuth, type Auth } from './auth';
 import { startClerk } from './auth/clerk';
 import { App } from './App';
-import { noteApp, tellLooks } from './control/notice';
+import { canSetUp, noteApp, tellLooks, whereItWaits } from './control/notice';
 import { Legal, legalPage } from './screens/Legal';
 import { Authorize } from './screens/Authorize';
 import { Cable, cableRequest } from './screens/Cable';
@@ -28,7 +28,13 @@ const consent = location.pathname === '/oauth/authorize';
 const open = (auth: Auth, joined?: string) => {
   const api = new HttpClient(auth.token);
   if (consent) return render(<Authorize api={api} search={location.search} />, root);
-  const cable = auth.kind === 'clerk' ? cableRequest(location.search) : null;
+  let cable = auth.kind === 'clerk' ? cableRequest(location.search) : null;
+  // Whoever plugs it in because these steps say so goes on with them.
+  const steps = cable?.hub.firmware === 'openshock' && canSetUp() ? whereItWaits() : null;
+  if (steps) {
+    history.replaceState(null, '', '/' + steps);
+    cable = null;
+  }
   if (cable) return render(<Cable api={api} request={cable} />, root);
   const widget = auth.kind === 'clerk' ? widgetRequest(location.search) : null;
   const button = auth.kind === 'clerk' && new URLSearchParams(location.search).has('button');
