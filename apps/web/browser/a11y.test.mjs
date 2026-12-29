@@ -252,6 +252,24 @@ it('comes back by itself when the network does', async () => {
   await linked(page);
 });
 
+it('comes back at once also when the network does just as the page says that there is none', async () => {
+  w.seed();
+  // Before anything else runs, and so before the page is painted.
+  const init = `(() => {
+    const real = window.fetch;
+    let down = true;
+    window.fetch = (...all) => (down ? Promise.reject(new TypeError('Failed to fetch')) : real(...all));
+    new MutationObserver(() => {
+      if (!down || !document.body?.textContent.includes('Sin conexión')) return;
+      down = false;
+      dispatchEvent(new Event('online'));
+    }).observe(document, { childList: true, subtree: true });
+  })();`;
+  const page = await open(PHONE, { init });
+  // By itself it tries every five seconds.
+  await page.locator('.link', { hasText: 'Puesto' }).waitFor({ timeout: 3000 });
+});
+
 it('says which screen it is, and puts who uses a keyboard at its heading, on going in and on coming back', async () => {
   const { space, device } = w.seed();
   w.lend(space, 'vera', { [device.id]: lent({ maxIntensity: 20 }) });
