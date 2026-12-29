@@ -57,7 +57,7 @@ const Privacy = ({ mail }: Text) =>
       <List
         items={[
           <><b>Tu cuenta.</b> Tu correo y, si entras con Discord, tu identificador, tu nombre y tu foto de allí. Si pones una contraseña, se guarda de forma que nadie la puede leer. También desde dónde y con qué navegador entras.</>,
-          <><b>Tus aparatos.</b> Su nombre, si lo llevas puesto, las pausas, el móvil o el navegador que tiene el hub por USB, y tus claves de PiShock u OpenShock, cifradas.</>,
+          <><b>Tus aparatos.</b> Su nombre, si lo llevas puesto, las pausas, el móvil o el navegador que tiene el hub por USB, y tus claves de PiShock u OpenShock, cifradas. De un hub conectado a ConCurrent, su nombre y la versión de su firmware. La contraseña del Wi-Fi va por el cable al hub y no nos llega.</>,
           <><b>Con quién compartes.</b> Los nombres que pones, los permisos, los enlaces, las claves de API y los botones.</>,
           <><b>Los avisos.</b> La dirección que da tu navegador para recibirlos, y tu idioma.</>,
           <><b>El uso.</b> Quién usó qué aparato, cuándo, con qué modo, intensidad y duración. Se borra a los 30 días.</>,
@@ -71,7 +71,7 @@ const Privacy = ({ mail }: Text) =>
         items={[
           <><b>Cloudflare</b> aloja la app y la base de datos.</>,
           <><b>Clerk</b> guarda las cuentas y te deja entrar. <b>Discord</b> le dice quién eres, si entras con él.</>,
-          <><b>PiShock</b> u <b>OpenShock</b> reciben las órdenes para tu aparato. Si pones tu propio servidor de OpenShock, las recibe él.</>,
+          <><b>PiShock</b> u <b>OpenShock</b> reciben las órdenes para tu aparato. Si pones tu propio servidor de OpenShock, las recibe él. Si el hub está conectado a ConCurrent, no las recibe nadie más.</>,
           <><b>El servicio de avisos de tu navegador</b>, como el de Google, los entrega. Van cifrados y no los puede leer.</>,
           <><b>GitHub</b> recibe una petición de la app de Android cuando busca versiones nuevas.</>,
         ]}
@@ -90,7 +90,7 @@ const Privacy = ({ mail }: Text) =>
       <List
         items={[
           <><b>Your account.</b> Your email and, if you sign in with Discord, your ID, name and picture there. If you set a password, it is kept in a form that nobody can read. Also where you sign in from, and with which browser.</>,
-          <><b>Your devices.</b> Their name, whether you wear them, pauses, the phone or browser that has the hub on USB, and your PiShock or OpenShock keys, encrypted.</>,
+          <><b>Your devices.</b> Their name, whether you wear them, pauses, the phone or browser that has the hub on USB, and your PiShock or OpenShock keys, encrypted. Of a hub connected to ConCurrent, its name and the version of its firmware. The Wi-Fi password goes over the cable to the hub and never reaches us.</>,
           <><b>Who you share with.</b> The names you write, permissions, links, API keys and buttons.</>,
           <><b>Notifications.</b> The address your browser gives to receive them, and your language.</>,
           <><b>Use.</b> Who used which device, when, and with what mode, intensity and duration. It is deleted after 30 days.</>,
@@ -104,7 +104,7 @@ const Privacy = ({ mail }: Text) =>
         items={[
           <><b>Cloudflare</b> hosts the app and the database.</>,
           <><b>Clerk</b> keeps the accounts and signs you in. <b>Discord</b> tells it who you are, if you sign in with it.</>,
-          <><b>PiShock</b> or <b>OpenShock</b> receive the commands for your device. If you set your own OpenShock server, it gets them.</>,
+          <><b>PiShock</b> or <b>OpenShock</b> receive the commands for your device. If you set your own OpenShock server, it gets them. If the hub is connected to ConCurrent, nobody else does.</>,
           <><b>The notification service of your browser</b>, such as Google's, delivers them. They are encrypted, so it cannot read them.</>,
           <><b>GitHub</b> gets a request from the Android app when it looks for new versions.</>,
         ]}
