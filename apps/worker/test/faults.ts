@@ -1,4 +1,5 @@
 import worker, { DeviceSession as Base } from '../src/index';
+export { HubSession } from '../src/index';
 // The real Worker, plus a way to slow down or fail the database and storage of a device session, or restart it.
 const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, arrivals: [] as any[] });
 const gate = async (sql: string) => {

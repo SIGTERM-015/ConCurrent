@@ -8,6 +8,8 @@ import {
   MeChangeSchema,
   OWNER_GRANT,
   PushSubscriptionSchema,
+  radioFrom,
+  radioId,
   RadioSchema,
   ToldAnswerSchema,
   WornChangeSchema,
@@ -22,7 +24,8 @@ import {
   UseViewSchema,
 } from '@concurrent/core';
 import { z } from 'zod';
-import { driverOf, linkDevice, radioFor, shockerOf, waysOf, type Ways } from './connections';
+import { driverOf, linkDevice, radioFor, setRadio, shockerOf, waysOf, type Ways } from './connections';
+import { endHubs, hubsIn } from './hubs';
 import { actedBy } from './history';
 import { body, changed } from './http';
 import { allowedToChange } from './keys';
@@ -67,6 +70,7 @@ resources.delete('/me', async (c) => {
   const [own, all] = await Promise.all([devicesOf(mine), devicesOf('SELECT spaceId FROM members WHERE userId=?1')]);
   await stopFirst(c, own);
   const phones = (await Promise.all(own.map((id) => phonesOf(c.env, id)))).flat();
+  const theirHubs = await hubsIn(db, mine, userId);
   await db.batch(
     [
       `DELETE FROM audit_log WHERE spaceId IN (${mine}) OR ${actedBy('?1')}`,
@@ -78,6 +82,7 @@ resources.delete('/me', async (c) => {
     ].map((sql) => db.prepare(sql).bind(userId)),
   );
   c.executionCtx.waitUntil(wake(c.env, phones));
+  await endHubs(c.env, theirHubs);
   await refreshAll(c.env, all);
   return c.body(null, 204);
 });
@@ -125,7 +130,9 @@ resources.delete('/spaces/:spaceId', async (c) => {
   const space = await spaceFor(c, true);
   const ids = await devicesIn(c.env.DB, space.id);
   await stopFirst(c, ids);
+  const theirHubs = await hubsIn(c.env.DB, '?1', space.id);
   await c.env.DB.prepare('DELETE FROM spaces WHERE id=?').bind(space.id).run();
+  await endHubs(c.env, theirHubs);
   await refreshAll(c.env, ids);
   return c.body(null, 204);
 });
@@ -191,7 +198,7 @@ async function waysView(env: Env, id: string, { cables, account }: Ways): Promis
     cables.length ? sessionOf(env, id).plugged(cables).catch(offline) : undefined,
     account ? driverOf(env, id, account).then(async (driver) => (await driver.status()).online).catch(offline) : undefined,
   ]);
-  return [...(usb === undefined ? [] : [{ way: 'usb' as const, online: usb }]), ...(wifi === undefined ? [] : [{ way: 'wifi' as const, online: wifi }])];
+  return [...(usb === undefined ? [] : [{ way: 'usb' as const, online: usb }]), ...(wifi === undefined ? [] : [{ way: 'wifi' as const, online: wifi, ...(account!.hub && { hub: true }) }])];
 }
 async function deviceView(c: Context<AppEnv>, { device, grant, owner, told, takes }: Visible): Promise<DeviceView> {
   const [ownerName, known, [lastUse = null]] = await Promise.all([ownerNameOf(c.env.DB, device.spaceId), waysOf(c.env.DB, device.id), owner ? usesOf(c.env.DB, device.id, Number.MAX_SAFE_INTEGER, 1) : []]);
@@ -247,21 +254,21 @@ resources.get('/devices/:deviceId/radio', async (c) => {
   const { account, radio } = await waysOf(c.env.DB, id);
   return c.json({ radio: account ? await radioFor(c.env, id, account).catch(() => null) : radio } satisfies RadioView);
 });
-/** Pairing: the shocker on the cable gets another number or is of another kind. Everybody who may have its hub is told at once. */
+/** Pairing: the shocker gets another number or is of another kind. Everybody who may have its hub is told at once. */
 resources.put('/devices/:deviceId/radio', async (c) => {
   await deviceFor(c, 'owner');
   const id = c.req.param('deviceId');
   const radio = await body(c, RadioSchema);
-  const { kind, cables, account } = await waysOf(c.env.DB, id);
+  const ways = await waysOf(c.env.DB, id);
   // Then it is the account that says it.
-  if (account) throw new HTTPException(409, { message: 'account_linked' });
-  if (kind !== 'openshock' || !cables.length) throw new HTTPException(409, { message: 'no_cable' });
+  if (ways.account && !ways.account.hub) throw new HTTPException(409, { message: 'account_linked' });
+  if (ways.kind !== 'openshock' || !(ways.cables.length || ways.account)) throw new HTTPException(409, { message: 'no_cable' });
+  // A kind that a hub only takes over its cable.
+  if (ways.account && !radioFrom(radioId(radio))) throw new HTTPException(400, { message: 'invalid_body' });
   await stopFirst(c, [id]);
-  await c.env.DB.prepare('UPDATE device_keys SET cable=?2,model=?3 WHERE deviceId=?1 AND cable IS NOT NULL AND NOT EXISTS (SELECT 1 FROM device_connections WHERE deviceId=?1)')
-    .bind(id, radio.shocker, radio.model)
-    .run();
+  if (!(await setRadio(c.env, id, ways, radio))) throw new HTTPException(409, { message: 'no_cable' });
   await refreshAll(c.env, [id]);
-  return c.json({ radio: (await waysOf(c.env.DB, id)).radio } satisfies RadioView);
+  return c.json({ radio } satisfies RadioView);
 });
 resources.patch('/devices/:deviceId', async (c) => {
   const row = await oneDevice(c, 'owner');

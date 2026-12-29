@@ -1,0 +1,110 @@
+// The hubs with OpenShock that have this server as their own: how their owner makes one, what each asks for, and the way to its
+// shockers. OpenShock calls what they talk to a gateway. Their socket is in src/hub-session.ts.
+import { HUB_PREFIX, HUB_TIMING, HubInputSchema, type DeviceDriver, type HubCreated, type HubView, type Radio } from '@concurrent/core';
+import type { SendResult } from '@concurrent/drivers';
+import { Hono, type Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import { z } from 'zod';
+import { spaceFor, type AppEnv, type Env } from './access';
+import { hashSecret, newSecret } from './bytes';
+import { body } from './http';
+import type { HubOrder } from './hub-wire';
+
+export const HUB_OFFLINE = 'The hub is offline';
+export const NO_ANSWER = 'The hub did not answer';
+
+export const hubOf = (env: Env, hub: string) => env.HUBS.get(env.HUBS.idFromName(hub));
+/** The hash of the token of a hub. Null when it is gone. */
+export const tokenOf = (db: D1Database, hub: string) => db.prepare('SELECT tokenHash FROM connections WHERE id=?').bind(hub).first<string>('tokenHash');
+/** Those in the spaces of `where`, which has one `?`. */
+export const hubsIn = async (db: D1Database, where: string, value: string) =>
+  (await db.prepare(`SELECT id FROM connections WHERE tokenHash IS NOT NULL AND spaceId IN (${where})`).bind(value).all<{ id: string }>()).results.map(({ id }) => id);
+/** Once their tokens open nothing, so that they do not come back. */
+export const endHubs = (env: Env, hubs: string[]) => Promise.all(hubs.map((id) => hubOf(env, id).end()));
+
+/** The way to one shocker of a hub. */
+export function hubDriver(env: Env, hub: string, radio: Radio): DeviceDriver & { send(command: Parameters<DeviceDriver['send']>[0]): Promise<SendResult> } {
+  // The object of the hub starts again with every new version, whatever it was doing.
+  const send = (order: HubOrder) => hubOf(env, hub).send(radio, order).catch((): SendResult => ({ ok: false, error: NO_ANSWER, unsure: true }));
+  return {
+    kind: 'openshock',
+    timing: HUB_TIMING,
+    send: ({ mode, intensity, durationMs }) => send({ mode, intensity, ms: Math.min(durationMs, HUB_TIMING.pulseMs) }),
+    stop: () => send({ mode: 'stop', intensity: 0, ms: HUB_TIMING.minMs }),
+    /** The hub keeps its socket open and its shockers awake. */
+    warm() {},
+    status: async () => ({ online: await hubOf(env, hub).online() }),
+  };
+}
+
+// For the owner
+
+export const hubs = new Hono<AppEnv>();
+const onePath = '/spaces/:spaceId/hubs/:hubId';
+hubs.put(onePath, async (c) => {
+  const space = await spaceFor(c, true);
+  const id = z.uuid().safeParse(c.req.param('hubId')).data;
+  if (!id) throw new HTTPException(400, { message: 'invalid_id' });
+  const { name } = await body(c, HubInputSchema);
+  const secret = newSecret(HUB_PREFIX);
+  const saved = await c.env.DB.prepare(
+    `INSERT INTO connections(id,spaceId,kind,label,createdAt,ciphertext,tokenHash) VALUES (?1,?2,'openshock',?3,?4,'',?5)
+    ON CONFLICT(id) DO UPDATE SET label=?3,tokenHash=?5 WHERE spaceId=?2 AND tokenHash IS NOT NULL
+    RETURNING createdAt,(SELECT json_group_array(deviceId ORDER BY deviceId) FROM device_connections WHERE connectionId=?1) AS devices`,
+  )
+    .bind(id, space.id, name, new Date().toISOString(), await hashSecret(secret))
+    .first<{ createdAt: string; devices: string }>();
+  // It is something else, or of somebody else.
+  if (!saved) throw new HTTPException(404, { message: 'not_found' });
+  await endHubs(c.env, [id]);
+  return c.json({ id, kind: 'openshock', label: name, server: null, hub: true, createdAt: saved.createdAt, deviceIds: JSON.parse(saved.devices), secret } satisfies HubCreated);
+});
+hubs.get(onePath, async (c) => {
+  const space = await spaceFor(c, true);
+  const id = c.req.param('hubId');
+  if (!(await c.env.DB.prepare('SELECT 1 FROM connections WHERE id=? AND spaceId=? AND tokenHash IS NOT NULL').bind(id, space.id).first())) throw new HTTPException(404, { message: 'not_found' });
+  return c.json((await hubOf(c.env, id).view()) satisfies HubView);
+});
+
+// For the hubs, at the addresses that their firmware has written in it
+
+/** What `HubSession` is told of the hub that opens its socket. */
+export type HubCall = { hub: string; token: string; firmware: string | null };
+export const gateway = new Hono<AppEnv>();
+/**
+ * The hub with the token that it sends. One that is told that its token is wrong waits for 5 minutes, and with most other
+ * errors it asks again every second. So when the database fails it is told to slow down.
+ */
+async function callerOf(c: Context<AppEnv>, header: string) {
+  c.header('Cache-Control', 'no-store');
+  const token = c.req.header(header) ?? '';
+  // It may be the one that it had for OpenShock, which nobody else has to see.
+  if (!token.startsWith(HUB_PREFIX) || token.length > 128) throw new HTTPException(401, { message: 'unauthorized' });
+  const hash = await hashSecret(token);
+  const row = await c.env.DB.prepare('SELECT id,label FROM connections WHERE tokenHash=?')
+    .bind(hash)
+    .first<{ id: string; label: string }>()
+    .catch(() => {
+      throw new HTTPException(429, { message: 'state_unavailable' });
+    });
+  if (!row) throw new HTTPException(401, { message: 'unauthorized' });
+  return { ...row, hash };
+}
+const SOCKET = '/2/ws/hub';
+/** Asked by the command of the hub that changes its server. It does not say that it is OpenShock, because it has no accounts. */
+gateway.get('/1', (c) => c.json({ message: 'ConCurrent', data: { version: c.env.VERSION, commit: '', currentTime: new Date().toISOString() } }));
+gateway.get('/1/device/self', async (c) => {
+  const { id, label } = await callerOf(c, 'DeviceToken');
+  // It only prints its shockers.
+  return c.json({ data: { id, name: label, shockers: [] } });
+});
+gateway.get('/2/device/assignLCG', async (c) => {
+  await callerOf(c, 'DeviceToken');
+  return c.json({ host: new URL(c.req.url).hostname, port: 443, path: SOCKET, country: 'XX' });
+});
+gateway.get(SOCKET, async (c) => {
+  if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'websocket_required' }, 426);
+  const { id, hash } = await callerOf(c, 'Device-Token');
+  const firmware = /^[\w.+-]{1,64}$/.exec(c.req.header('Firmware-Version') ?? '')?.[0] ?? null;
+  return hubOf(c.env, id).fetch('https://hub.internal/', { headers: { Upgrade: 'websocket', 'x-hub': JSON.stringify({ hub: id, token: hash, firmware } satisfies HubCall) } });
+});

@@ -1,0 +1,244 @@
+import { randomUUID } from 'node:crypto';
+import { expect, it } from 'vitest';
+import { phone } from './cable.mjs';
+import { grant, setup, sleep, token, until } from './faults.mjs';
+import { ask, linkTo, make, onHub, RADIO, start, VERSION } from './hub.mjs';
+import { origin } from './worker.mjs';
+
+// A hub with OpenShock that has this server as its own, with no account in between.
+const b = setup();
+const send = (f, more = {}, status = 200) => b.w.json(f.device + '/commands', b.w.owner, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 300, ...more }, status);
+const cable = (f, more = RADIO, status = 201) => b.w.json(f.device + '/keys', b.w.owner, 'POST', { name: 'Pixel', cable: more }, status);
+const seen = (f, made) => b.w.json(`${f.space}/hubs/${made.id}`);
+const online = (f, is = true) => expect.poll(async () => (await b.w.json(f.device)).ways.find(({ way }) => way === 'wifi').online).toBe(is);
+
+it('its owner makes it, and it comes with what it gets over its cable: an address and a token', async () => {
+  const { w } = b;
+  const f = await w.fixture('openshock');
+  const made = await make(w, f, undefined, 'Living room');
+  expect(made).toMatchObject({ kind: 'openshock', label: 'Living room', server: null, hub: true, deviceIds: [] });
+  expect(await seen(f, made)).toEqual({ online: false, firmware: null });
+
+  const version = await ask(w, '/1');
+  expect(await version.json()).toEqual({ message: 'ConCurrent', data: { version: 'dev', commit: '', currentTime: expect.any(String) } });
+  const hub = await start(w, made.secret);
+  expect(hub.self).toEqual({ data: { id: made.id, name: 'Living room', shockers: [] } });
+  expect(await seen(f, made)).toEqual({ online: true, firmware: VERSION });
+  await until(() => hub.pings() > 0);
+
+  const view = await linkTo(w, f, made);
+  expect(view).toMatchObject({ linked: true, online: true, shocker: 2244, ways: [{ way: 'wifi', online: true, hub: true }] });
+  const { secret: _, ...listed } = made;
+  expect(await w.json(f.space + '/connections')).toEqual([{ ...listed, deviceIds: [f.id] }]);
+  expect(await w.json(f.device + '/radio')).toEqual({ radio: RADIO });
+
+  hub.ws.close(1000);
+  await expect.poll(() => seen(f, made)).toEqual({ online: false, firmware: VERSION });
+});
+
+it('a command goes to the shocker by its number and ends with a stop that the hub read', async () => {
+  const { f, hub } = await onHub(b.w);
+  expect(await send(f, { mode: 'sound', intensity: 35 })).toMatchObject({ way: 'wifi', mode: 'sound', acknowledgedLevel: 35 });
+  await b.quiet(f);
+  expect(hub.orders).toMatchObject([
+    { ...RADIO, mode: 'sound', intensity: 35, ms: 300 },
+    { ...RADIO, mode: 'stop', intensity: 0, ms: 300 },
+  ]);
+  expect(await b.w.json(f.device + '/state')).toMatchObject({ stopUnconfirmed: false });
+});
+
+it('a hold goes in pulses of a second every 600 ms, a new level at once, and a release stops it', async () => {
+  const { f, hub } = await onHub(b.w);
+  const s = await b.w.live(f);
+  s.hold(20);
+  await until(() => hub.pulses().length === 4);
+  const pulses = hub.pulses();
+  expect(pulses.map(({ ms }) => ms)).toEqual([1000, 1000, 1000, 1000]);
+  expect(pulses[3].came - pulses[0].came).toBeGreaterThanOrEqual(1750);
+  expect(pulses[3].came - pulses[0].came).toBeLessThan(2200);
+  const asked = Date.now();
+  s.hold(60, 'shock');
+  await until(() => hub.pulses().some(({ mode, intensity }) => mode === 'shock' && intensity === 60));
+  expect(hub.pulses().at(-1).came - asked).toBeLessThan(300);
+  s.lift();
+  await until(() => hub.stops().length);
+  await sleep(800);
+  expect(hub.orders.at(-1).mode).toBe('stop');
+  s.close();
+});
+
+it('the permission of somebody holds here as on any other way', async () => {
+  const { f, hub } = await onHub(b.w);
+  const vera = await b.w.join(f, 'vera', grant);
+  await b.w.json(f.device + '/commands', vera, 'POST', { mode: 'vibrate', intensity: 90, durationMs: 300 });
+  expect(hub.orders[0]).toMatchObject({ mode: 'vibrate', intensity: 30 });
+  expect(await b.w.json(f.device + '/commands', vera, 'POST', { mode: 'shock', intensity: 5, durationMs: 300 }, 403)).toEqual({ error: 'mode_denied' });
+  expect((await b.w.call(`${f.space}/connections`, vera)).status).toBe(404);
+});
+
+it('a hub that is not there is said at once, and one that reads nothing fails without a doubt about its stop', async () => {
+  const { w } = b;
+  const f = await w.fixture('openshock');
+  const made = await make(w, f);
+  await linkTo(w, f, made);
+  expect(await send(f, {}, 502)).toEqual({ error: 'send_failed', detail: 'The hub is offline' });
+  let reads = true;
+  const hub = await start(w, made.secret, () => reads);
+  expect(await send(f)).toMatchObject({ way: 'wifi' });
+  await b.quiet(f);
+  reads = false;
+  expect(await send(f, {}, 502)).toEqual({ error: 'send_failed', detail: 'The hub did not answer' });
+  expect(await w.json(f.device + '/state')).toMatchObject({ stopUnconfirmed: true });
+  // After a while without a word it is taken for gone, and the first that it hears when it is back is that stop.
+  await until(() => hub.closed() !== undefined, 14_000);
+  await online(f, false);
+  const back = await start(w, made.secret);
+  await until(() => back.stops().length);
+  await expect.poll(async () => (await w.json(f.device + '/state')).stopUnconfirmed).toBe(false);
+  expect(back.pulses()).toEqual([]);
+}, 30_000);
+
+it('USB takes over at once from a hub that loses its Wi-Fi in a hold, and the other way round', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w);
+  const pixel = await phone(w, f, (await cable(f)).secret);
+  const s = await w.live(f);
+  s.hold(20, 'vibrate', 200, { way: 'wifi' });
+  await until(() => hub.pulses().length === 2);
+  const at = Date.now();
+  hub.ws.close(1000);
+  await until(() => pixel.pulses().length);
+  expect(Date.now() - at).toBeLessThan(500);
+  await until(() => s.last().way === 'usb');
+  s.lift();
+  await until(() => pixel.stops().length);
+
+  const back = await start(w, made.secret);
+  await online(f);
+  s.hold(20);
+  await until(() => pixel.pulses().length > 2);
+  pixel.ws.close(1000);
+  await until(() => back.pulses().length);
+  await until(() => s.last().way === 'wifi');
+  expect(s.errors()).toEqual([]);
+  s.lift();
+  await until(() => back.stops().length);
+  s.close();
+});
+
+it('pairing changes the number on the hub and on every cable, except for a kind that a hub does not take from its server', async () => {
+  const { w } = b;
+  const { f, hub } = await onHub(w);
+  const pixel = await phone(w, f, (await cable(f)).secret);
+  const other = { shocker: 40123, model: 'petrainer998dr' };
+  expect(await w.json(f.device + '/radio', w.owner, 'PUT', other)).toEqual({ radio: other });
+  await until(() => pixel.radios.at(-1)?.shocker === 40123);
+  expect(await w.json(f.device + '/radio')).toEqual({ radio: other });
+  await send(f, { way: 'wifi' });
+  expect(hub.orders.at(0)).toMatchObject({ ...other, mode: 'vibrate' });
+  expect(await w.json(f.device + '/radio', w.owner, 'PUT', { shocker: 7, model: 'd80' }, 400)).toEqual({ error: 'invalid_body' });
+  expect(await w.json(f.device)).toMatchObject({ shocker: 40123, ways: [{ way: 'usb', online: true }, { way: 'wifi', online: true, hub: true }] });
+});
+
+it('the hub and the cable of a device are always of the same shocker', async () => {
+  const { w } = b;
+  const { f, made } = await onHub(w);
+  expect(await cable(f, { shocker: 1, model: 'caixianlin' }, 409)).toEqual({ error: 'other_shocker' });
+  const { secret } = await cable(f, { shocker: 2244, model: 'd80' });
+  // The kind is the one that the hub has.
+  const pixel = await phone(w, f, secret);
+  await until(() => pixel.radios.length);
+  expect(pixel.radios[0]).toEqual({ type: 'radio', ...RADIO });
+  await linkTo(w, f, made, { shocker: 5, model: 'petrainer' });
+  await until(() => pixel.closed() === 4403);
+  expect(await w.json(f.device)).toMatchObject({ shocker: 5, ways: [{ way: 'wifi' }] });
+});
+
+it('several shockers of one hub play at the same time, each on its own', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w);
+  const g = await b.another(f, 'Second', 'openshock');
+  await linkTo(w, g, made, { shocker: 9, model: 'petrainer' });
+  await Promise.all([send(f, { durationMs: 1500 }), send(g, { durationMs: 1500, intensity: 70 })]);
+  await send(g, { mode: 'stop', intensity: undefined, durationMs: undefined });
+  await sleep(300);
+  expect(hub.stops().map(({ shocker }) => shocker)).toEqual([9]);
+  await b.quiet(f);
+  expect(hub.pulses().filter(({ shocker }) => shocker === 2244).length).toBeGreaterThanOrEqual(2);
+  expect(hub.pulses().every(({ shocker, intensity }) => intensity === (shocker === 9 ? 70 : 20))).toBe(true);
+});
+
+it('another token ends the one before and its socket, and the hub that is removed is cut off', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w);
+  const again = await make(w, f, made.id, 'Bedroom');
+  expect(again).toMatchObject({ id: made.id, label: 'Bedroom', createdAt: made.createdAt, deviceIds: [f.id] });
+  await until(() => hub.closed() === 1008);
+  expect((await ask(w, '/1/device/self', { DeviceToken: made.secret })).status).toBe(401);
+  const next = await start(w, again.secret);
+  await online(f);
+  await w.json(`${f.space}/connections/${made.id}`, w.owner, 'DELETE', undefined, 204);
+  await until(() => next.closed() === 1008);
+  expect((await ask(w, '/1/device/self', { DeviceToken: again.secret })).status).toBe(401);
+  expect(await w.json(f.device)).toMatchObject({ linked: false, ways: [] });
+  expect(await w.json(`${f.space}/hubs/${made.id}`, w.owner, 'GET', undefined, 404)).toEqual({ error: 'not_found' });
+});
+
+it('a hub that connects twice has one socket, and the space and the account of its owner take it with them', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w);
+  const second = await start(w, made.secret);
+  await until(() => hub.closed() === 1000);
+  await send(f);
+  expect([hub.orders.length, second.orders.length > 0]).toEqual([0, true]);
+  await b.quiet(f);
+  await w.json(f.space, w.owner, 'DELETE', undefined, 204);
+  await until(() => second.closed() === 1008);
+
+  const ada = token('ada');
+  const space = await w.json('/spaces', ada, 'POST', { name: 'Hers' }, 201);
+  const hers = await w.json(`/spaces/${space.id}/hubs/${randomUUID()}`, ada, 'PUT', { name: 'Hub' });
+  const third = await start(w, hers.secret);
+  await w.json('/me', ada, 'DELETE', undefined, 204);
+  await until(() => third.closed() === 1008);
+});
+
+it('nobody gets a hub that is not theirs, nor makes one of an account', async () => {
+  const { w } = b;
+  const { f, made } = await onHub(w);
+  const eve = token('eve');
+  const space = await w.json('/spaces', eve, 'POST', { name: 'Hers' }, 201);
+  expect((await w.call(`/spaces/${space.id}/hubs/${made.id}`, eve, 'PUT', { name: 'Mine' })).status).toBe(404);
+  expect((await w.call(`${f.space}/hubs/${made.id}`, eve, 'PUT', { name: 'Mine' })).status).toBe(404);
+  expect((await w.call(`${f.space}/hubs/${made.id}`, eve)).status).toBe(404);
+  const { id } = await w.json(f.space + '/connections', w.owner, 'POST', { label: 'House', account: { kind: 'openshock', apiToken: 'token' } }, 201);
+  expect((await w.call(`${f.space}/hubs/${id}`, w.owner, 'PUT', { name: 'Hub' })).status).toBe(404);
+  expect((await w.call(`${f.space}/hubs/${id}`, w.owner)).status).toBe(404);
+  expect((await w.call(`${f.space}/hubs/hub`, w.owner, 'PUT', { name: 'Hub' })).status).toBe(400);
+  // An account has shockers of its own, a hub has not.
+  const g = await b.another(f, 'Second', 'openshock');
+  expect(await linkTo(w, g, { id }, RADIO, 400)).toEqual({ error: 'invalid_link' });
+  expect(await w.json(g.device + '/link', w.owner, 'PUT', { connectionId: made.id, remoteId: randomUUID() }, 400)).toEqual({ error: 'invalid_link' });
+  expect((await w.call(`${f.space}/connections/${made.id}/shockers`, w.owner)).status).toBe(404);
+});
+
+it('the token of a hub opens nothing else, and its addresses take no other', async () => {
+  const { w } = b;
+  const { f, made } = await onHub(w);
+  for (const [path, header] of [['/1/device/self', 'DeviceToken'], ['/2/device/assignLCG', 'DeviceToken'], ['/2/ws/hub', 'Device-Token']])
+    for (const value of ['', 'the-token-that-it-had-for-openshock', made.secret + 'x', w.owner]) expect((await ask(w, path, { [header]: value, Upgrade: 'websocket' })).status, path).toBe(401);
+  expect((await ask(w, '/2/ws/hub', { 'Device-Token': made.secret })).status).toBe(426);
+  expect((await w.call('/devices', made.secret)).status).toBe(401);
+  expect((await w.call(f.device + '/stop', made.secret, 'POST')).status).toBe(401);
+  for (const path of ['/1/shockers/own', '/2/shockers/control']) expect((await w.mf.dispatchFetch(origin + path, { headers: { DeviceToken: made.secret } })).status).toBe(404);
+});
+
+it('the hub is found again after its object slept, and it is asked now and then whether it is there', async () => {
+  const { f, hub } = await onHub(b.w);
+  await until(() => hub.pings() > 0);
+  const before = hub.pings();
+  await sleep(13_000);
+  expect(await send(f)).toMatchObject({ way: 'wifi', acknowledgedLevel: 20 });
+  expect(hub.pings()).toBeGreaterThan(before);
+  expect(hub.closed()).toBeUndefined();
+}, 30_000);

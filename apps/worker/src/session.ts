@@ -287,6 +287,18 @@ export class DeviceSession extends DurableObject<Env> {
     await this.broadcast(device);
   }
 
+  /** The hub of this server that the device is on came or went. What is running looks for another way without waiting for its next pulse. */
+  async hubChanged(device: string, hub: string, online: boolean) {
+    const { hardware, output } = this;
+    if (hardware?.link.startsWith(hub + '/')) {
+      hardware.found(online);
+      if (!online && output?.lane === hardware) this.hurry(output);
+    }
+    // It may have gone without hearing the last stop.
+    if (online && this.shown.stopUnconfirmed) await this.release(device);
+    for (const ws of this.ctx.getWebSockets(LIVE)) this.push(ws, { type: 'access' });
+  }
+
   /** Remembers when a pause ends. Nothing has to happen then for it to end, only to say so. */
   async pausedUntil(device: string, until: number | null) {
     if (until === (this.pause?.until ?? null)) return;

@@ -85,13 +85,33 @@ Anyone who can view a device may authorise an integration on it. What it may do 
 The space owner manages connections under `/spaces/{spaceId}/connections`:
 
 - `POST /spaces/{spaceId}/connections` stores `{ label, account }` (`ConnectionInput`), where `account` is `{ kind: "pishock", username, apiKey }` or `{ kind: "openshock", apiToken, server? }`. `server` is the address of an OpenShock server of their own, `https://<public name>`, of which only the origin is kept. Every request of that account goes there and to nowhere else. Without it the account is of `api.openshock.app`. The address is asked first whether it is OpenShock, without the token: `502 provider_error` with a `detail` when it does not say so, `400 invalid_server` for the name of this server, and `429 rate_limited` after 30 in a minute.
-- `GET /spaces/{spaceId}/connections` lists `{ id, kind, label, server, createdAt, deviceIds }` (`ConnectionView[]`), where `server` is `null` for the usual one. Credentials are write-only and never returned.
+- `GET /spaces/{spaceId}/connections` lists `{ id, kind, label, server, hub, createdAt, deviceIds }` (`ConnectionView[]`), where `server` is `null` for the usual one, and `hub` is `true` for a [hub of this server](#hub-with-this-server-as-its-own), which has no account. Credentials are write-only and never returned.
 - `DELETE /spaces/{spaceId}/connections/{connectionId}` deletes a connection and unlinks its devices back to the simulator.
 - `GET /spaces/{spaceId}/connections/{connectionId}/shockers` lists the shockers visible to that stored connection (`ShockerOption[]`, with `remoteId`, `name`, `shared`, `number`, which is the one that a hub on USB knows it by or `null` when the provider does not say it, and any `problem` such as `old_firmware` or `paused`).
-- `PUT /devices/{deviceId}/link` links a device with `{ connectionId, remoteId }` (`DeviceLink`: `shocker:<id>` or `share:<code>` for PiShock; shocker UUID for OpenShock). `DELETE /devices/{deviceId}/link` unlinks it. Both work also with a key for a cable. A device is one shocker, so linking it to another one revokes the cable keys with another number, and all of them when the account does not say the number, as for a shocker that somebody shares through OpenShock. While the provider does not answer, a device with cable keys is not linked (`502 provider_error`). Without any, an unlinked device goes back to the simulator.
-- `GET /devices/{deviceId}/radio` returns `{ "radio": { "shocker": 12345, "model": "caixianlin" } }` (`RadioView`): how the shocker is called by radio, which a hub with OpenShock has to be told with each order over the cable. It comes from the linked OpenShock account or, without one, from the cable keys, and is `{ "radio": null }` when neither says it. Owner only.
-- `PUT /devices/{deviceId}/radio` with `{ shocker, model }` changes both on every cable key of the device, which is how a shocker is paired: while it is in pairing mode it learns the number of the next order that it hears. It may answer that one with a beep only, so send another a few seconds later to see that it obeys. What is on is stopped first (`409 stop_unconfirmed` unless `?force=true`), and whoever has the hub is told over its socket. It is refused with `409 no_cable` without a cable key or with PiShock, and with `409 account_linked` while an account is linked. Owner only.
+- `PUT /devices/{deviceId}/link` links a device with `{ connectionId, remoteId }` (`DeviceLink`: `shocker:<id>` or `share:<code>` for PiShock; shocker UUID for OpenShock; `radio:<model>:<number>` for a hub of this server). `DELETE /devices/{deviceId}/link` unlinks it. Both work also with a key for a cable. A device is one shocker, so linking it to another one revokes the cable keys with another number, and all of them when the account does not say the number, as for a shocker that somebody shares through OpenShock. While the provider does not answer, a device with cable keys is not linked (`502 provider_error`). Without any, an unlinked device goes back to the simulator.
+- `GET /devices/{deviceId}/radio` returns `{ "radio": { "shocker": 12345, "model": "caixianlin" } }` (`RadioView`): how the shocker is called by radio, which a hub with OpenShock has to be told with each order over the cable. It comes from the linked OpenShock account or the hub of this server or, without either, from the cable keys, and is `{ "radio": null }` when neither says it. Owner only.
+- `PUT /devices/{deviceId}/radio` with `{ shocker, model }` changes both on every cable key of the device and on its hub of this server, which is how a shocker is paired: while it is in pairing mode it learns the number of the next order that it hears. It may answer that one with a beep only, so send another a few seconds later to see that it obeys. What is on is stopped first (`409 stop_unconfirmed` unless `?force=true`), and whoever has the hub is told over its socket. It is refused with `409 no_cable` without a cable key or such a hub or with PiShock, with `409 account_linked` while an account is linked, and with `400 invalid_body` for the model `d80` on a hub of this server, which only takes that one over its cable. Owner only.
 - Unlinking a device, deleting a connection, deleting a device or deleting a space attempts to stop active output first, unless only the account goes away and the output can go on over USB; if the provider does not confirm the stop, the endpoint returns `409` with `{ "error": "stop_unconfirmed" }` unless `?force=true` is passed.
+
+## Hub with this server as its own
+
+A hub with OpenShock can have ConCurrent as its server instead of openshock.app. Its devices then have the way `wifi` without any account, and `hub: true` on it in `ways`. The space owner manages it:
+
+- `PUT /spaces/{spaceId}/hubs/{hubId}` with `{ name }` makes it and answers with `HubCreated`: the connection, and its `secret` (`ch_...`), which is shown once and kept as a hash. The id is a UUID of your own, so the request can be repeated. For a hub that is there it makes another secret, and the one before ends at once with its socket. `404 not_found` when the id is of something else.
+- `GET /spaces/{spaceId}/hubs/{hubId}` returns `{ online, firmware }` (`HubView`). `firmware` is the version that it said when it last connected, and `null` before the first time.
+- `DELETE /spaces/{spaceId}/connections/{connectionId}` removes it, as an account.
+- `PUT /devices/{deviceId}/link` with `{ connectionId: hubId, remoteId: "radio:caixianlin:12345" }` puts a shocker of the hub on a device. The hub does not know which shockers it has, so nothing checks the number. A device with cable keys keeps those with the same number.
+
+The hub is told the name of this server and the secret over its USB cable ([how](drivers.md#openshock-with-this-server-as-its-own)). From then on it calls these, which are for its firmware and take nothing but that secret:
+
+- `GET /1` says `{ message, data: { version, commit, currentTime } }`. Its command `domain` asks it. `message` is not `OpenShock`, because there are no accounts of OpenShock here.
+- `GET /1/device/self`, with the secret in `DeviceToken`, says `{ data: { id, name, shockers: [] } }`.
+- `GET /2/device/assignLCG`, with the same header, says `{ host, port, path, country }`: where its socket is.
+- `GET /2/ws/hub` is that socket, with the secret in `Device-Token`. Its messages are FlatBuffers, in `apps/worker/src/hub-wire.ts`.
+
+They answer `401` to a wrong secret, after which a hub waits for 5 minutes, and `429` while the database fails, because with other errors it asks again every second.
+
+A command for a hub that is not there fails with `502 send_failed` and the `detail` `The hub is offline`, and one that the hub did not read in 1.5 seconds with `The hub did not answer`.
 
 ## Webhooks and MCP
 
@@ -170,7 +190,7 @@ Server state frames (`StateFrame`) include `type: "state"`, `simulated`, `mode`,
 
 ## Hub on a USB cable
 
-USB is one of the two ways to a hub, next to Wi-Fi, which is its PiShock or OpenShock account. A device has it while it has a key made with `cable`, and may have several: one for each phone or computer that can have the hub. The socket that opened last is the one that counts. Making a key changes nothing for what is running. Revoking one ends an output only when it has no other way to go on. The kind of the device is the firmware of its hub.
+USB is one of the two ways to a hub, next to Wi-Fi, which is its PiShock or OpenShock account or, with OpenShock, this server itself. A device has it while it has a key made with `cable`, and may have several: one for each phone or computer that can have the hub. The socket that opened last is the one that counts. Making a key changes nothing for what is running. Revoking one ends an output only when it has no other way to go on. The kind of the device is the firmware of its hub.
 
 That key may do what every per-device key may, and also `GET /devices/{deviceId}`, `PATCH /devices/{deviceId}` with `worn`, `paused` and `pausedUntil`, and upgrade `GET /devices/{deviceId}/cable`. Every other key and person gets `403` there. The token goes in `Authorization` or, from a page, in the `bearer.<token>` subprotocol, as in [`/live`](#websocket).
 

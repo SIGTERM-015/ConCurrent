@@ -301,7 +301,7 @@ it('keeps credentials out of responses, rows, logs and errors, and lets the owne
   const input = { label: 'House', account: { kind: 'pishock', username, apiKey } };
   expect((await call(path, member)).status).toBe(404);
   const c = await json(path, owner, 'POST', input, 201);
-  expect(c).toEqual({ id: expect.any(String), createdAt: expect.any(String), label: 'House', kind: 'pishock', server: null, deviceIds: [] });
+  expect(c).toEqual({ id: expect.any(String), createdAt: expect.any(String), label: 'House', kind: 'pishock', server: null, hub: false, deviceIds: [] });
   const link = { connectionId: c.id, remoteId: 'share:' + code };
   expect(await json(other.device + '/link', owner, 'PUT', link, 400)).toEqual({ error: 'invalid_link' });
   expect(await json(f.device + '/link', owner, 'PUT', { ...link, remoteId: uuid }, 400)).toEqual({ error: 'invalid_link' });
