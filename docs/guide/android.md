@@ -6,7 +6,7 @@ ConCurrent works as an installable web app in any modern browser, in English and
 
 1. Open [GitHub Releases](https://github.com/SIGTERM-015/ConCurrent/releases). A release includes an APK (`concurrent-<version>.apk`) only when the Android app changed; other releases link to the latest release that has one.
 2. Download the APK on your phone (Android 8.0 or newer) and open it to install. Allow installation from your browser or file manager if Android asks.
-3. Open **ConCurrent** and sign in. Personal and public links (`https://concurrent.sigterm.vodka/g/...`) open directly in the app.
+3. Open **ConCurrent** and sign in. Personal and public links of its server (`/g/...`) open directly in the app.
 
 ## Two channels
 

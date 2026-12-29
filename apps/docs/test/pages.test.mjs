@@ -41,6 +41,16 @@ test('links between files are links between pages, and the rest of the repositor
 	assert.equal(links(same), same);
 });
 
+test('a link to the server leads to the one of this version, but where the two are told apart', () => {
+	const links = (text) => linksToPages(text, 'guide/devices.md');
+	assert.equal(
+		links('Open [concurrent.sigterm.vodka](https://concurrent.sigterm.vodka) or the [demo](https://concurrent.sigterm.vodka/?demo).'),
+		'Open [nightly.concurrent.sigterm.vodka](https://nightly.concurrent.sigterm.vodka) or the [demo](https://nightly.concurrent.sigterm.vodka/?demo).',
+	);
+	const same = '| [stable](https://concurrent.sigterm.vodka) | [nightly](https://nightly.concurrent.sigterm.vodka) |\n[docs](https://docs.concurrent.sigterm.vodka/llms.txt)';
+	assert.equal(links(same), same);
+});
+
 test('a page takes its title from the file and its description from the index, which has to know it', () => {
 	assert.deepEqual(toPage('# Control\n\nHold it.\n', 'guide/control.md', index), {
 		id: 'guide/control',

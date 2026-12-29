@@ -15,8 +15,9 @@ export const BASES = { stable: '', nightly: '/nightly' };
 export const BASE = BASES[CHANNEL];
 /** Where links to files of the repository point. */
 export const REF = CHANNEL === 'stable' ? `v${STABLE}` : 'main';
+export const SERVERS = { stable: 'https://concurrent.sigterm.vodka', nightly: 'https://nightly.concurrent.sigterm.vodka' };
 /** The server of this version. */
-export const SERVER = CHANNEL === 'stable' ? 'https://concurrent.sigterm.vodka' : 'https://nightly.concurrent.sigterm.vodka';
+export const SERVER = SERVERS[CHANNEL];
 
 /**
  * The address of a file of /docs. docs/guide/control.md is guide/control, and docs/README.md is the first page. The others at the
