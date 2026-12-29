@@ -98,22 +98,18 @@ describe('a list', () => {
     expect(await day.innerText()).toBe('Sin espera');
   });
 
-  it('Escape closes only the list, not the sheet that it is in', async () => {
+  it('Escape closes the list of a row, and the focus goes back to it', async () => {
     w.seed();
     const page = await open(DESKTOP);
     await linked(page);
-    await page.getByRole('button', { name: 'Tu cuenta' }).click();
+    await page.getByRole('button', { name: 'Aparatos', exact: true }).click();
     const row = page.getByRole('button', { name: /^Vibrar antes de Electro/ });
     await row.click();
-    // Over the sheet, not behind it.
     const { x, y, width } = await inside(page);
     expect(await page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest('.unfolded'), [x + width / 2, y + 20])).toBe(true);
     await page.keyboard.press('Escape');
     await list(page).waitFor({ state: 'detached' });
-    expect(await page.getByRole('dialog', { name: 'Tu cuenta' }).isVisible()).toBe(true);
     await focused(row);
-    await page.keyboard.press('Escape');
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
   });
 
   for (const [size, options] of [['320', SMALL], ['a short window', { viewport: { width: 700, height: 320 } }]])

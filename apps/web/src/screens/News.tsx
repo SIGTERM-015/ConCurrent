@@ -1,16 +1,16 @@
 import { useEffect } from 'preact/hooks';
 import { markRead, type News } from '../control/news';
-import { dayText, pageLabel } from '../ui/format';
+import { dayText } from '../ui/format';
 import { language, t } from '../ui/language';
 import { Row } from '../ui/row';
-import { Under } from '../ui/screen';
+import { type Back, Under } from '../ui/screen';
 
 export const WHATS_NEW = t('Novedades', 'What’s new');
 
-export function WhatsNew({ all }: { all: News }) {
+export function WhatsNew({ all, back }: { all: News; back: Back }) {
   useEffect(() => void markRead(all), [all]);
   return (
-    <Under back={{ to: '#/', label: pageLabel.Control }} title={WHATS_NEW} class="uses">
+    <Under back={back} title={WHATS_NEW} class="uses">
       {[...new Set(all.map(({ on }) => on))].map((on) => (
         <section class="day" key={on}>
           {/* At noon, so that it is the same day everywhere. */}

@@ -3,6 +3,12 @@ import { centre, DESKTOP, fingers, linked, open, PHONE, shot, until, w } from '.
 
 const sky = (page) => page.evaluate(() => document.documentElement.dataset.sky);
 const icon = (page) => page.locator('link[rel="icon"]').getAttribute('href');
+const look = async (page) => {
+  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await page.getByRole('link', { name: /^Aspecto/ }).tap();
+  await page.getByRole('heading', { name: 'Aspecto', level: 1 }).waitFor();
+};
+const control = (page) => page.getByRole('button', { name: 'Control' }).tap();
 const choice = (page) => page.getByRole('group', { name: 'Cielo' });
 async function pull(page, by) {
   const touch = await fingers(page);
@@ -19,9 +25,9 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   await linked(page);
   expect(await sky(page)).toBe('dusk');
   await shot(page, 'sky-dusk');
-  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await look(page);
   expect(await choice(page).count()).toBe(0);
-  await page.getByRole('button', { name: 'Cerrar', exact: true }).tap();
+  await control(page);
 
   const half = await pull(page, 25);
   await half.up(1);
@@ -50,14 +56,15 @@ it('finds the aurora behind the clouds, and then lets choose', async () => {
   expect(await sky(page)).toBe('aurora');
   expect(await page.getByText('Has encontrado la aurora.').count()).toBe(0);
   // Right away: the pull does not swallow the next tap.
-  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await look(page);
   await shot(page, 'sky-account');
   await choice(page).getByRole('button', { name: 'Atardecer' }).tap();
   expect([await sky(page), await icon(page)]).toEqual(['dusk', '/nightly/icon.svg']);
   // Both stay to choose from.
+  await control(page);
   await page.reload();
   await linked(page);
-  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await look(page);
   expect(await choice(page).getByRole('button', { pressed: true }).innerText()).toBe('Atardecer');
 });
 

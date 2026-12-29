@@ -216,7 +216,7 @@ it('adds a second device from Devices with an account already saved', async () =
   const page = await open(PHONE, { path: '/#/devices' });
   await page.getByRole('link', { name: /^Collar/ }).waitFor();
   await shot(page, 'devices-phone');
-  expect(await page.locator('main a, main button').allInnerTexts()).toEqual([expect.stringMatching(/^Collar/), 'Añadir']);
+  expect(await page.locator('main a, main button').allInnerTexts()).toEqual([expect.stringMatching(/^Collar/), 'Añadir', 'Opcional']);
   await through(page, 'Añadir', 'PiShock', 'Wi-Fi');
   await page.getByRole('button', { name: /^Casa/ }).click();
   await page.getByRole('button', { name: /^Collar azul/ }).click();

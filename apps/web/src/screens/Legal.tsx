@@ -80,7 +80,7 @@ const Privacy = ({ mail }: Text) =>
       <h2>Quién ve tus datos</h2>
       <p>Quien te comparte un aparato ve el nombre que te puso, tus permisos y lo que le envías. Quien invitas ve tu nombre y el de tu aparato. Una integración que autorizas ve los aparatos que elegiste y su estado, y el dueño del aparato ve que la autorizaste. Quien gestiona este servidor puede acceder a la base de datos para mantenerlo.</p>
       <h2>Cuánto tiempo</h2>
-      <p>Hasta que lo borres. En Tu cuenta, <b>Eliminar la cuenta</b> borra tu cuenta, tus aparatos y todo lo tuyo al momento. Las copias de seguridad de la base de datos duran hasta 30 días más.</p>
+      <p>Hasta que lo borres. En Tu cuenta, en Perfil, <b>Eliminar la cuenta</b> borra tu cuenta, tus aparatos y todo lo tuyo al momento. Las copias de seguridad de la base de datos duran hasta 30 días más.</p>
       <h2>Tus derechos</h2>
       <p>Usamos tus datos para darte el servicio que pides y para protegerlo de abusos. Puedes pedir una copia, corregirlos, borrarlos u oponerte escribiendo a {mail}. También puedes reclamar ante la autoridad de protección de datos de tu país.</p>
     </>,
@@ -113,7 +113,7 @@ const Privacy = ({ mail }: Text) =>
       <h2>Who sees your data</h2>
       <p>Whoever shares a device with you sees the name they gave you, your permissions and what you send it. The people you invite see your name and the name of your device. An integration you authorise sees the devices you chose and their state, and the owner of the device sees that you authorised it. Whoever runs this server can reach the database to maintain it.</p>
       <h2>For how long</h2>
-      <p>Until you delete it. In Your account, <b>Delete account</b> deletes your account, your devices and everything of yours at once. Backups of the database last up to 30 days more.</p>
+      <p>Until you delete it. In Your account, under Profile, <b>Delete account</b> deletes your account, your devices and everything of yours at once. Backups of the database last up to 30 days more.</p>
       <h2>Your rights</h2>
       <p>We use your data to give you the service you ask for and to protect it from abuse. You can ask for a copy, correct it, delete it or object by writing to {mail}. You can also complain to the data protection authority of your country.</p>
     </>,

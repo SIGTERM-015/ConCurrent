@@ -10,8 +10,6 @@ const read = (path: string) => readFileSync(new URL(path, src), 'utf8');
 const LOOKS = ['action', 'actions', 'between', 'choice', 'error', 'grow', 'intro', 'plain', 'quiet', 'rows', 'side', 'small', 'sub', 'text', 'trouble', 'visually-hidden'];
 /** Written by hand all the same. These only go down. */
 const BY_HAND: Record<string, number> = {
-  // The languages, which are several buttons in one row.
-  'screens/Account.tsx': 1,
   // A step back inside a sheet, without an address.
   'screens/Chooser.tsx': 1,
   // A list that a screen reader counts.

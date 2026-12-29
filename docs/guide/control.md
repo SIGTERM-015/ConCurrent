@@ -87,7 +87,7 @@ If a linked device does not confirm that it stopped, a bar stays at the top of t
 
 ## Appearance and language
 
-Open **Your account** in the top corner to switch between **Automatic**, **Light** and **Dark** appearance, or change **Language** between English and Spanish. **Colours** changes the two inks of the print, and of the Android widgets: **Colour blind** is for protanopia, deuteranopia and tritanopia, and **No colour** for achromatopsia, where **Shock** also has a torn print. This browser remembers it. If you own a device, [**Vibrate before Shock**](sharing.md#vibrate-before-a-shock) for all of them is there too.
+Open **Your account** in the top corner to change **Language** between English and Spanish. In **Appearance**, **Theme** is **Automatic**, **Light** or **Dark**. In **Accessibility**, **Colours** changes the two inks of the print, and of the Android widgets: **Colour blind** is for protanopia, deuteranopia and tritanopia, and **No colour** for achromatopsia, where **Shock** also has a torn print. This browser remembers it. If you own a device, **Your account** also has [**Vibrate before Shock**](sharing.md#vibrate-before-a-shock) for all of them, and **Profile** has the name that the people you invite see.
 
 ## What changed
 

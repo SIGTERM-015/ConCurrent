@@ -21,7 +21,6 @@ import { Shared } from './screens/Shared';
 import { Control } from './screens/Control';
 import { later, Worn } from './screens/Worn';
 import { HISTORY, Uses } from './screens/History';
-import { WHATS_NEW, WhatsNew } from './screens/News';
 import { Account } from './screens/Account';
 import { Access } from './screens/Access';
 import { Integrations } from './screens/Integrations';
@@ -39,7 +38,7 @@ import { ShellContext, StopFailed, Toast } from './ui/shell';
 import { SkyBanner } from './ui/sky';
 import { storedJson } from './ui/stored';
 import { endSteps, goUp } from './ui/leave';
-import { DEVICES, Heading, hrefTo, PAGES, placeInHash, type Page } from './ui/screen';
+import { type Back, CONTROL, DEVICES, Heading, hrefTo, placeInHash, TABS, type Page } from './ui/screen';
 
 const HOME = { page: 'Control', at: [] } as const;
 
@@ -121,7 +120,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   /** The vibration this person wants before the shocks of everyone else, on their devices without one of its own. */
   const [general, setGeneral] = useState<number | null>(null);
   const [live, setLive] = useState<ControlState | null>(null);
-  const [sheet, setSheet] = useState<'account' | 'delete' | 'worn' | 'blocked' | null>(null);
+  const [sheet, setSheet] = useState<'delete' | 'worn' | 'blocked' | null>(null);
   const [message, setMessage] = useState('');
   const [releases, setReleases] = useState<News | null>(null);
   useEffect(() => void (api.kind !== 'offline' && readNews().then(setReleases)), []);
@@ -340,17 +339,19 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const mine = device?.owner ? device : own[0];
   const offline = api.kind === 'offline';
   // Offline there is only the control. Only the owner manages people, others see who shared with them, and a guest has no account to connect anything with.
-  const pages = PAGES.filter((p) => (offline ? p === 'Control' : p === 'Access' ? own.length > 0 || (auth.kind !== 'guest' && theirs.length > 0) : p === 'Devices' ? auth.kind !== 'guest' : true));
-  const { page, at } = pages.includes(asked.page) ? asked : HOME;
+  const tabs = TABS.filter((p) => (offline ? p === 'Control' : p === 'Access' ? own.length > 0 || (auth.kind !== 'guest' && theirs.length > 0) : p === 'Devices' ? auth.kind !== 'guest' : true));
+  const { page, at } = asked.page === 'Account' || tabs.includes(asked.page) ? asked : HOME;
+  /** Where the account opened from. */
+  const under = useRef<Back>(CONTROL);
+  if (page !== 'Account') under.current = page === 'Control' ? CONTROL : { to: hrefTo(page.toLowerCase()), label: pageLabel[page] };
   /** Who used the device in use. It is for its owner, and the server has it. */
   const history = page === 'Control' && at[0] === 'history' && !offline && !!device?.owner;
-  const news = page === 'Control' && at[0] === 'news' && !!releases?.length;
-  const title = history ? HISTORY : news ? WHATS_NEW : pageLabel[page];
+  const title = history ? HISTORY : pageLabel[page];
   // Before the screens under it, which say their own.
   useLayoutEffect(() => void (document.title = `${title} · ConCurrent`), [title]);
   const sharedWithMe = theirs.length > 0 && <Shared devices={theirs} here={taking === 'on'} onTake={answer} />;
   /** The address that programs and keys had when they were of one device. */
-  const advanced = page === 'Devices' && at[1] === 'advanced' && pages.includes('Access');
+  const advanced = page === 'Devices' && at[1] === 'advanced' && tabs.includes('Access');
   useEffect(() => void (advanced && location.replace(hrefTo('access', at[2] === 'key' ? 'key' : 'integrations'))), [advanced]);
   /** One of this person, whose screens are open. */
   const opened = page === 'Devices' && own.find((d) => d.id === at[0]);
@@ -362,7 +363,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const firstTime = auth.kind !== 'guest' && !offline && devices?.length === 0 && !(page === 'Devices' && (adding || band.known.length > 0));
   // To whoever begins now nothing is new.
   useEffect(() => void (firstTime && releases && markRead(releases)), [firstTime, releases]);
-  const isNews = auth.kind === 'clerk' && !!devices?.length && !news && unread(releases ?? []);
+  const isNews = auth.kind === 'clerk' && !!devices?.length && !(page === 'Account' && at[0] === 'news') && unread(releases ?? []);
   useEffect(() => void (canUseBand() && !offline && band.resume()), []);
   // What the steps made and never connected, when the page that did it is gone.
   useEffect(() => {
@@ -415,7 +416,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         <Brand />
         {device && !loadError && (
           <nav class="nav" aria-label={t('Pantallas', 'Screens')}>
-            {pages.map((p) => (
+            {tabs.map((p) => (
               <button key={p} aria-current={p === page ? 'page' : undefined} onClick={() => go(p)}>
                 <Icon name={p} />
                 <span>{pageLabel[p]}</span>
@@ -424,7 +425,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           </nav>
         )}
         <div class="top-end">
-          <button class="account" aria-label={offline ? t('Ajustes', 'Settings') : isNews ? t('Tu cuenta, hay novedades', 'Your account, with news') : t('Tu cuenta', 'Your account')} onClick={() => setSheet('account')}>
+          <button class="account" aria-label={offline ? t('Ajustes', 'Settings') : isNews ? t('Tu cuenta, hay novedades', 'Your account, with news') : pageLabel.Account} aria-current={page === 'Account' ? 'page' : undefined} onClick={() => go('Account')}>
             <Icon name="account" />
             {isNews && <i class="dot" />}
           </button>
@@ -496,7 +497,33 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         )
       )}
       <main id="main" tabIndex={-1}>
-        {guestOver ? (
+        {page === 'Account' ? (
+          // Before anything that may go wrong: whoever cannot load their devices can still sign out.
+          <Account
+            auth={auth}
+            at={at}
+            back={under.current}
+            name={mine?.ownerName ?? undefined}
+            update={update}
+            releases={releases}
+            isNews={isNews}
+            onRename={
+              mine && userId
+                ? async (name) => {
+                    await api.renameMember(mine.spaceId, userId, name);
+                    await load();
+                  }
+                : null
+            }
+            onLeave={async () => {
+              session?.release();
+              // Whoever signs in here next must not read what is for this person. Without a network, leaving goes first.
+              if (userId && given(userId)) await Promise.race([forget(api).catch(console.error), new Promise((done) => setTimeout(done, 3000))]);
+            }}
+            // Clerk asks in a window of its own, which an open sheet would cover.
+            onDelete={() => void auth.confirm!().then((yes) => yes && setSheet('delete'), (error) => toast(explain(error)))}
+          />
+        ) : guestOver ? (
           <Entry
             title={t('Invitación terminada', 'Invitation over')}
             text={t('Pide un enlace nuevo a quien te invitó.', 'Ask whoever invited you for a new link.')}
@@ -505,8 +532,6 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <Failed title={t('Tus aparatos no han cargado', 'Your devices did not load')} error={loadError} retry={() => load()} />
         ) : !devices ? (
           <Entry title={t('Cargando', 'Loading')} text="" />
-        ) : news ? (
-          <WhatsNew all={releases} />
         ) : firstTime ? (
           <Welcome />
         ) : adding && userId ? (
@@ -514,7 +539,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         ) : opensBand ? (
           <OneBand key={opensBand.key} of={opensBand.key} name={opensBand.name} back={DEVICES} onGone={() => goUp(hrefTo('devices'))} />
         ) : page === 'Devices' && !device ? (
-          <Devices devices={own} />
+          <Devices devices={own} general={general} onWarn={(warn) => void changeGeneral(warn)} />
         ) : !device || !session || !live ? (
           <Entry title={t('Sin aparatos', 'No devices')} text={offline ? '' : t('Esta invitación ya no tiene ningún aparato.', 'This invitation no longer has any device.')} retry={() => void load()} />
         ) : history ? (
@@ -567,7 +592,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             }}
           />
         ) : (
-          <Devices devices={own} />
+          <Devices devices={own} general={general} onWarn={(warn) => void changeGeneral(warn)} />
         )}
       </main>
       {sheet === 'worn' && device?.owner && (
@@ -582,34 +607,6 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
         />
       )}
       {sheet === 'blocked' && <Blocked onClose={() => setSheet(null)} />}
-      {sheet === 'account' && (
-        <Account
-          auth={auth}
-          name={mine?.ownerName ?? undefined}
-          warn={mine && userId ? { value: general, onChange: (warn) => void changeGeneral(warn) } : null}
-          update={update}
-          news={releases?.length ? (isNews ? 'unread' : 'read') : null}
-          onRename={
-            mine && userId
-              ? async (name) => {
-                  await api.renameMember(mine.spaceId, userId, name);
-                  await load();
-                }
-              : null
-          }
-          onLeave={async () => {
-            session?.release();
-            // Whoever signs in here next must not read what is for this person. Without a network, leaving goes first.
-            if (userId && given(userId)) await Promise.race([forget(api).catch(console.error), new Promise((done) => setTimeout(done, 3000))]);
-          }}
-          onDelete={() => {
-            // Clerk asks in a window of its own, which an open sheet would cover.
-            setSheet(null);
-            void auth.confirm!().then((yes) => yes && setSheet('delete'), (error) => toast(explain(error)));
-          }}
-          onClose={() => setSheet(null)}
-        />
-      )}
       {sheet === 'delete' && (
         <ConfirmSheet
           title={t('Eliminar la cuenta', 'Delete account')}

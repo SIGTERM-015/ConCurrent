@@ -52,9 +52,9 @@ it('says that a vibration is required only when every device asks for it, and th
   expect(ruleOf([])).toBe(null);
 });
 
-it('says where the owner asked for it: the account, one device or several', () => {
+it('says where the owner asked for it: one device, or all of them', () => {
   const [follows, own] = [{ name: 'Collar', warn: 60, ownWarn: false }, { name: 'Band', warn: 0, ownWarn: true }];
-  expect(ruleOf([follows, follows])?.from).toMatch(/^(Como en tu cuenta|As in your account)$/);
+  expect(ruleOf([follows])?.from).toMatch(/^(Como en tus aparatos|As on your devices)$/);
   expect(ruleOf([own])?.from).toMatch(/^(Como en|As on) Band$/);
   expect(ruleOf([follows, own])?.from).toMatch(/^(Como en tus aparatos|As on your devices)$/);
 });

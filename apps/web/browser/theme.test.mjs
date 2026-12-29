@@ -31,7 +31,9 @@ it('keeps what the person chose, whatever the system says, from the first paint'
   await linked(page);
   const choose = async (name) => {
     await page.getByRole('button', { name: 'Tu cuenta' }).click();
+    await page.getByRole('link', { name: /^Aspecto/ }).click();
     await page.getByRole('button', { name, exact: true }).click();
+    await page.getByRole('button', { name: 'Control' }).click();
   };
   await choose('Oscuro');
   expect(await paper(page)).toBe(DARK);
@@ -56,12 +58,15 @@ it('keeps the colour vision from the first paint, and the print takes its inks',
   const vision = () => page.evaluate(() => document.documentElement.dataset.vision);
   expect(await vision()).toBe('normal');
   await page.getByRole('button', { name: 'Tu cuenta' }).click();
+  await page.getByRole('link', { name: /^Accesibilidad/ }).click();
   const choices = page.getByRole('group', { name: 'Colores' }).getByRole('button');
   expect((await choices.allInnerTexts()).map((one) => one.split('\n').filter(Boolean))).toEqual([['Normales'], ['Daltonismo', 'Protanopía', 'Deuteranopía', 'Tritanopía'], ['Sin color', 'Acromatopsia']]);
   await page.waitForTimeout(150);
   await shot(page, 'vision-phone');
   await page.getByRole('button', { name: /^Daltonismo/ }).click();
-  await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await page.getByRole('link', { name: 'Tu cuenta' }).click();
+  await page.getByRole('link', { name: 'Accesibilidad Daltonismo' }).waitFor();
+  await page.getByRole('button', { name: 'Control' }).click();
   /** The mean colour of the ink of the big print. */
   const inked = () =>
     page.locator('.touch canvas').evaluate((c) => {
@@ -118,9 +123,9 @@ it('looks right in the dark', async () => {
       return getComputedStyle(el).overflow === 'visible' || el.clientHeight >= range.getBoundingClientRect().height - 1;
     })).toBe(true);
     await page.getByRole('button', { name: 'Tu cuenta' }).click();
-    await page.locator('dialog').getByText('ada@example.test').waitFor();
+    await page.locator('main').getByText('ada@example.test').waitFor();
     await shot(page, `dark-account-${size}`);
-    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await page.getByRole('button', { name: 'Control' }).click();
     await page.getByRole('button', { name: 'Juegos' }).click();
     await shot(page, `dark-games-${size}`);
     await page.getByRole('button', { name: 'Deslizar' }).click();

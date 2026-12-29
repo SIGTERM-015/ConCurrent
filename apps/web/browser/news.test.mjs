@@ -7,7 +7,7 @@ const NEWS = [
   { version: '0.2.0-nightly.1', on: '2026-12-20', news: [one('Colores para daltonismo', 'Colours for colour blind people')] },
 ];
 const account = (page, name = 'Tu cuenta') => page.getByRole('button', { name, exact: true });
-const row = (page) => page.getByRole('button', { name: 'Novedades', exact: true });
+const row = (page) => page.getByRole('link', { name: 'Novedades', exact: true });
 
 for (const [size, options] of [['phone', PHONE], ['320-dark', { ...PHONE, viewport: { width: 320, height: 568 }, colorScheme: 'dark' }], ['desktop', DESKTOP]])
   it(`marks what is new until it is seen (${size})`, async () => {
@@ -20,18 +20,19 @@ for (const [size, options] of [['phone', PHONE], ['320-dark', { ...PHONE, viewpo
     await shot(page, `news-account-${size}`);
     await row(page).click();
     await page.getByRole('heading', { name: 'Novedades', level: 1 }).waitFor();
-    expect([new URL(page.url()).hash, await page.title(), await page.locator('dialog').count()]).toEqual(['#/control/news', 'Novedades · ConCurrent', 0]);
+    // The title comes just after the heading.
+    await expect.poll(() => page.title()).toBe('Novedades · ConCurrent');
+    expect([new URL(page.url()).hash, await row(page).count()]).toEqual(['#/account/news', 0]);
     expect(await page.locator('main h2').allInnerTexts()).toHaveLength(2);
     expect(await page.locator('main strong').allInnerTexts()).toEqual(['USB o Wi-Fi', 'Claves de API anuladas', 'Colores para daltonismo']);
     await fits(page);
     await shot(page, `news-${size}`);
-    await page.getByRole('link', { name: 'Control' }).click();
-    await linked(page);
+    await page.getByRole('link', { name: 'Tu cuenta' }).click();
+    await row(page).waitFor();
     await account(page).waitFor();
     await page.reload();
-    await linked(page);
-    await account(page).click();
     await row(page).waitFor();
+    await account(page).waitFor();
   });
 
 it('has nothing new for whoever begins, and no such row in a build that is no release', async () => {

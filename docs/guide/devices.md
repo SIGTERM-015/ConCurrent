@@ -43,7 +43,7 @@ Tap a device in **Devices** to see:
 
 - The pencil next to the name changes it.
 - **People.** Who can use it. It opens [Access](sharing.md).
-- **Vibrate before Shock.** Whether everyone else needs a [vibration before a shock](sharing.md#vibrate-before-a-shock) here. It is as in your account until you choose something else.
+- **Vibrate before Shock.** Whether everyone else needs a [vibration before a shock](sharing.md#vibrate-before-a-shock) here. It is as on all your devices, under the list of **Devices**, until you choose something else.
 - **Connection.** The ways to reach it. **Remove** ends one, and **Add** adds the one that is missing. With both, **Preferred** and **Switch if it fails** choose [which one is used](android.md#usb-or-wi-fi). A device that loses its last way moves to the built-in simulator, and keeps every permission.
 - **Delete.** Stops the device and removes it for you and for everyone you invited.
 
@@ -57,4 +57,4 @@ An account that no device uses can be deleted in the step where you pick one, wi
 
 ## Delete your account
 
-Open **Your account**, tap **Delete account** and confirm with **Delete**. Your devices, links, keys and history are deleted, everyone you invited loses access, and you lose access to what others shared with you. You may be asked for a code sent to your email first. It cannot be undone.
+Open **Your account**, then **Profile**, tap **Delete account** and confirm with **Delete**. Your devices, links, keys and history are deleted, everyone you invited loses access, and you lose access to what others shared with you. You may be asked for a code sent to your email first. It cannot be undone.

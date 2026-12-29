@@ -91,6 +91,7 @@ How the app looks and speaks, and why. The code is in `apps/web/src`: `screens` 
 
 - Something with steps, or with a list of its own, is a screen with an address and a way back. A sheet over the screen is for one short choice or to confirm something that cannot be undone.
 - Few things at once. What is seldom used goes one level down, folded or on its own screen, and a symbol is enough for what everybody knows.
+- What cannot be undone is not beside what is done every day, nor looks like it. **Sign out** is at the end of **Your account**, and **Delete account** is in its **Profile**, in crimson.
 - What works for one device works for several: inviting, permissions, and one finger on the print, where the level is relative to the maximum of each.
 - What the app can find out by itself, it does not ask. Whoever sets up a hub does not have to know what a radio number is.
 
@@ -111,7 +112,7 @@ They are variables in `apps/web/src/styles.css`, light and dark.
 - **Trouble is crimson** (`--bad`), so that nobody takes it for a shock, and always has words with it.
 - No colour says something alone.
 
-**Your account** has **Colours** for who sees them differently. `cvd` keeps shock apart from the rest for protanopia, deuteranopia and tritanopia, whole or partial. One palette does it for the three, so there is one choice. `achroma` is for who sees no colour, and there the print of a shock is also torn. Only the inks of Control change. `apps/web/src/ui/sight.test.ts` measures every pair of colours as each of those eyes sees it, in light and dark, and `apps/web/browser/sight.test.mjs` does it on the print as it is drawn. These are simulations: nobody who is colour-blind has tried them yet.
+**Your account** has **Colours**, in **Accessibility**, for who sees them differently. `cvd` keeps shock apart from the rest for protanopia, deuteranopia and tritanopia, whole or partial. One palette does it for the three, so there is one choice. `achroma` is for who sees no colour, and there the print of a shock is also torn. Only the inks of Control change. `apps/web/src/ui/sight.test.ts` measures every pair of colours as each of those eyes sees it, in light and dark, and `apps/web/browser/sight.test.mjs` does it on the print as it is drawn. These are simulations: nobody who is colour-blind has tried them yet.
 
 ### For everybody
 

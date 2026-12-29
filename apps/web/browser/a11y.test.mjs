@@ -60,9 +60,15 @@ for (const [size, look, nightly] of [
     await page.keyboard.press('Escape');
     for (const touch of ['Anillos', 'Toque', 'Azar', 'Ritmo']) await visit(touch, () => button(touch).click());
     await visit('Cuenta', () => button('Tu cuenta, hay novedades').click());
-    await visit('Novedades', () => button('Novedades').click());
-    await visit('Acceso', () => button('Acceso').click());
     const to = (name) => page.getByRole('link', { name }).first().click();
+    await visit('Perfil', () => to(/^Perfil/));
+    await to('Tu cuenta');
+    await visit('Aspecto', () => to(/^Aspecto/));
+    await to('Tu cuenta');
+    await visit('Accesibilidad', () => to(/^Accesibilidad/));
+    await to('Tu cuenta');
+    await visit('Novedades', () => to('Novedades'));
+    await visit('Acceso', () => button('Acceso').click());
     await visit('Una persona', () => to(/^Vera/));
     await visit('Avisar', () => to(/^Avisar al ponérmelo/));
     await visit('Permisos', () => page.goto(`${w.origin}/#/access/person/vera/${device.id}`));
@@ -221,7 +227,7 @@ for (const [size, look, nightly] of [
     found.push(...(await problems(offline, 'Modo offline')));
     await offline.getByRole('button', { name: 'Ajustes' }).click();
     found.push(...(await problems(offline, 'Modo offline, ajustes')));
-    await offline.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await offline.getByRole('link', { name: 'Control' }).click();
     await offline.evaluate(() => window.__online(false));
     await offline.locator('.stamp', { hasText: 'Apagado' }).waitFor();
     found.push(...(await problems(offline, 'Modo offline, sin el hub')));

@@ -51,7 +51,7 @@ it('says that a stop was not confirmed, also over a sheet, until one is', async 
   await shot(page, 'stop-unconfirmed-phone');
   const [hold, nav] = [await page.locator('.touches').boundingBox(), await page.locator('.nav').boundingBox()];
   expect(hold.y + hold.height).toBeLessThanOrEqual(nav.y);
-  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await page.locator('button.link').tap();
   await page.locator('dialog .stop-failed').waitFor();
   await shot(page, 'stop-unconfirmed-sheet-phone');
   w.stopRefused = null;
@@ -106,23 +106,25 @@ for (const [width, height] of [[390, 844], [390, 664], [360, 640], [320, 568]])
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 
-it('what goes on by itself stops when a sheet covers the print, and so does a finger', async () => {
+it('what goes on by itself stops when a sheet covers the print or another screen opens, and so does a finger', async () => {
   w.seed();
   const page = await open();
   await linked(page);
   await page.getByRole('button', { name: 'Ritmo' }).tap();
   const [account, light] = [page.getByRole('button', { name: 'Tu cuenta' }), page.locator('button.link')];
-  for (const opens of [account, light]) {
+  const close = page.getByRole('button', { name: 'Cerrar', exact: true });
+  for (const [opens, back] of [[account, page.getByRole('link', { name: 'Control' })], [light, close]]) {
     const before = holds().length;
     await page.locator('.touch').tap();
     await until(() => holds().length > before + 1);
     await opens.tap();
-    await page.getByRole('dialog').waitFor();
+    await back.waitFor();
     await until(() => last() === 'release');
     const sent = w.messages.length;
     await page.waitForTimeout(700);
     expect(w.messages.slice(sent).filter(({ type }) => type === 'hold')).toEqual([]);
-    await page.getByRole('button', { name: 'Cerrar', exact: true }).tap();
+    await back.tap();
+    await linked(page);
   }
   await page.getByRole('button', { name: 'Deslizar' }).tap();
   const { touch } = await holding(page);

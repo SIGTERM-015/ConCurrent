@@ -37,7 +37,10 @@ it('has every screen in English', async () => {
     await page.getByRole('group', { name: 'Your answer' }).waitFor();
   });
   await look('account', () => button('Your account').click());
-  await close();
+  await look('profile', () => page.getByRole('link', { name: /^Profile/ }).click());
+  await look('appearance', () => page.goto(`${w.origin}/#/account/appearance`));
+  await look('accessibility', () => page.goto(`${w.origin}/#/account/accessibility`));
+  await button('Control').click();
   await look('worn', () => page.locator('button.link').click());
   await look('paused', () => page.getByRole('button', { name: /^Pause 10 min/ }).click());
   await look('paused-sheet', () => page.locator('button.link').click());
@@ -165,12 +168,12 @@ it('changes with one tap in the account, and stays', async () => {
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
   await shot(page, 'account-language-phone');
   await page.getByRole('button', { name: 'English' }).tap();
-  await connected(page);
+  // It loads again, and they are where they were.
+  await page.getByRole('heading', { name: 'Your account', level: 1 }).waitFor();
   await page.reload();
-  await connected(page);
-  await page.getByRole('button', { name: 'Your account' }).tap();
+  await page.getByRole('heading', { name: 'Your account', level: 1 }).waitFor();
   await page.getByRole('button', { name: 'Español' }).tap();
-  await linked(page);
+  await page.getByRole('heading', { name: 'Tu cuenta', level: 1 }).waitFor();
 });
 
 it('fits the narrowest screen in English', async () => {

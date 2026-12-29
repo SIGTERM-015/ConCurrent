@@ -1,8 +1,12 @@
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, linked, open, shot, w } from './harness.mjs';
+import { DESKTOP, PHONE, fits, linked, open, shot, w } from './harness.mjs';
 
 const account = async (page) => {
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await page.getByRole('heading', { name: 'Tu cuenta', level: 1 }).waitFor();
+  // It is not beside what is done every day.
+  expect(await page.getByRole('button', { name: 'Eliminar la cuenta' }).count()).toBe(0);
+  await page.getByRole('link', { name: /^Perfil/ }).tap();
   await page.getByRole('button', { name: 'Eliminar la cuenta' }).tap();
 };
 const answer = (page, what) => page.evaluate((name) => window.__asked[name](), what);
@@ -70,6 +74,7 @@ it('does not send a name that is only spaces', async () => {
   const page = await open();
   await linked(page);
   await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await page.getByRole('link', { name: 'Perfil Ada · ada@example.test' }).tap();
   const name = page.getByLabel('Tu nombre para quien invites');
   await name.fill('   ');
   await name.press('Enter');
@@ -78,4 +83,37 @@ it('does not send a name that is only spaces', async () => {
   await name.press('Enter');
   await page.getByText('Guardado').first().waitFor();
   expect(w.hits('PATCH', /members/).map((r) => r.body)).toEqual([{ name: 'Ada L.' }]);
+});
+
+it('goes back to the page that it opened from, and fits the narrowest screen', async () => {
+  w.contact = 'us@example.test';
+  w.seed();
+  const page = await open({ ...PHONE, viewport: { width: 320, height: 568 } });
+  await linked(page);
+  await page.getByRole('button', { name: 'Aparatos', exact: true }).tap();
+  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await page.getByRole('heading', { name: 'Tu cuenta', level: 1 }).waitFor();
+  await fits(page, 'account');
+  for (const name of ['Perfil', 'Aspecto', 'Accesibilidad']) {
+    await page.getByRole('link', { name: new RegExp(`^${name}`) }).tap();
+    await page.getByRole('heading', { name, level: 1 }).waitFor();
+    await fits(page, name);
+    await shot(page, `account-320-${name}`);
+    await page.getByRole('link', { name: 'Tu cuenta' }).tap();
+  }
+  await page.getByRole('link', { name: 'Aparatos' }).tap();
+  await page.getByRole('heading', { name: 'Aparatos', level: 1 }).waitFor();
+});
+
+it('lets them sign out also when their devices do not load', async () => {
+  w.seed();
+  const init = `(() => {
+    const real = window.fetch;
+    window.fetch = (what, ...rest) => (String(what.url ?? what).includes('/api/') ? Promise.reject(new TypeError('Failed to fetch')) : real(what, ...rest));
+  })();`;
+  const page = await open(PHONE, { init });
+  await page.getByRole('heading', { name: 'Sin conexión' }).waitFor();
+  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await page.getByRole('button', { name: 'Cerrar sesión' }).tap();
+  await page.getByText('Formulario de Clerk').waitFor();
 });
