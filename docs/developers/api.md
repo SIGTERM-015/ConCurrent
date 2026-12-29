@@ -95,7 +95,7 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 
 ## Hub with this server as its own
 
-A hub with OpenShock can have ConCurrent as its server instead of OpenShock.app. In the app this is **ConCurrent Bridge**. Its devices then have the way `wifi` without any account, and `hub: true` on it in `ways`. The space owner manages it:
+A hub with OpenShock can have ConCurrent as its server instead of OpenShock.app. In the app this is [ConCurrent Bridge](../guide/bridge.md). Its devices then have the way `wifi` without any account, and `hub: true` on it in `ways`. The space owner manages it:
 
 - `PUT /spaces/{spaceId}/hubs/{hubId}` with `{ name }` makes it and answers with `HubCreated`: the connection, and its `secret` (`ch_...`), which is shown once and kept as a hash. The id is a UUID of your own, so the request can be repeated. For a hub that is there it makes another secret, and the one before ends at once with its socket. `404 not_found` when the id is of something else.
 - `GET /spaces/{spaceId}/hubs/{hubId}` returns `{ online, firmware }` (`HubView`). `firmware` is the version that it said when it last connected, and `null` before the first time.

@@ -65,6 +65,7 @@ The demo needs no account and no device.
 
 - **Android app** with a home-screen widget that sends without opening the app, and a notification to pause or take it off that says who used it last. [Download the APK](https://github.com/SIGTERM-015/ConCurrent/releases) or read [how to use it](docs/guide/android.md).
 - **Hub on a USB cable.** Plug a PiShock hub into your Android phone and it runs through the phone, with the screen off and without internet too. A computer with Chrome or Edge can have it as well. [How to plug it in](docs/guide/android.md#hub-on-a-usb-cable).
+- **ConCurrent Bridge.** A hub with OpenShock connects straight to your ConCurrent server over Wi-Fi, without OpenShock.app. [What it is](docs/guide/bridge.md).
 - **iPhone button** through Apple's Shortcuts, for the home screen, the Action button or Siri.
 - **Installable web app**, light and dark.
 
@@ -103,7 +104,7 @@ flowchart LR
 
 Every command passes the same permission check, whatever sent it, and one Durable Object per device decides what goes out. Provider credentials are encrypted and never returned. More in [Architecture](docs/developers/architecture.md).
 
-PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. With **ConCurrent Bridge**, a hub with OpenShock has your ConCurrent server as its own over Wi-Fi, without OpenShock.app. The bridge and OpenShock.app are experimental and have only been tested against stand-ins, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
+PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. With [ConCurrent Bridge](docs/guide/bridge.md), a hub with OpenShock has your ConCurrent server as its own over Wi-Fi, without OpenShock.app. The bridge and OpenShock.app are experimental and have only been tested against stand-ins, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
 
 ## Run your own
 
