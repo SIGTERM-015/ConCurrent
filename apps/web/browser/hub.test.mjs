@@ -42,7 +42,7 @@ for (const [size, options] of [['desktop', DESKTOP], ['desktop-dark', { ...DESKT
     const said = [];
     page.on('console', (message) => said.push(message.text()));
     await heading(page, 'OpenShock');
-    expect(await page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'USB', 'OpenShock.app', 'Otro servidor']);
+    await expect.poll(() => page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'USB', 'OpenShock.app', 'Otro servidor']);
     await fits(page);
     await shot(page, `hub-ways-${size}`);
     await through(page, BRIDGE);
@@ -109,7 +109,7 @@ it('gives the Wi-Fi of its hub to a device that has it on USB, which goes on', a
   const [{ shocker, model }] = w.keys;
   await page.goto(`${w.origin}/#/devices/${device.id}/connection`);
   await through(page, 'Añadir');
-  expect(await page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'OpenShock.app', 'Otro servidor']);
+  await expect.poll(() => page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'OpenShock.app', 'Otro servidor']);
   await through(page, BRIDGE);
   await type(page);
   await heading(page, 'Conexión');
@@ -135,7 +135,7 @@ it('from Add, the devices that are on the USB of this computer are marked', asyn
   await type(page);
   await heading(page, 'Next');
   // The one that has no hub here is not offered.
-  expect(await page.getByRole('checkbox').evaluateAll((all) => all.map((one) => [one.closest('label').innerText, one.checked]))).toEqual([['Collar', true], ['Nuevo', false]]);
+  await expect.poll(() => page.getByRole('checkbox').evaluateAll((all) => all.map((one) => [one.closest('label').innerText, one.checked]))).toEqual([['Collar', true], ['Nuevo', false]]);
   await shot(page, 'hub-devices-desktop');
   await button(page, 'Conectar').click();
   await heading(page, 'Collar');
@@ -407,7 +407,7 @@ it('is on an Android phone only for who has a hub, and not in the demo', async (
   expect(await page.locator('.under .rows a').count()).toBe(0);
   let_go();
   await link(page, BRIDGE).waitFor();
-  expect(await page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'OpenShock.app', 'Otro servidor']);
+  await expect.poll(() => page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'OpenShock.app', 'Otro servidor']);
   await through(page, BRIDGE);
   await link(page, /^Next/).waitFor();
   expect(await link(page, 'Otro hub').count()).toBe(0);
