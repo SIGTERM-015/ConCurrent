@@ -254,6 +254,10 @@ export class HttpClient {
   updateGeneral(spaceId: string, userId: string, grant: Grant) {
     return this.read(GrantSchema, 'PUT', `/spaces/${enc(spaceId)}/members/${enc(userId)}/grant`, GrantSchema.parse(grant));
   }
+  /** Holds somebody back on every device of this person, or lets them on again where they were before. */
+  async pausePerson(userId: string, paused: boolean) {
+    await this.request('PATCH', `/people/${enc(userId)}`, { paused });
+  }
   /** Makes a device follow the general permission, or holds them back on it alone. Answers with what counts there. */
   changeGrant(deviceId: string, userId: string, change: GrantChange) {
     return this.read(GrantSchema, 'PATCH', `/devices/${enc(deviceId)}/grants/${enc(userId)}`, GrantChangeSchema.parse(change));

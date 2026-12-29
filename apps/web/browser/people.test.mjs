@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PHONE, w, open, shot, linked, until, holds, holding, fingers, centre, modesOf, stamp, lent, fits } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, holds, holding, fingers, centre, modesOf, stamp, lent, fits } from './harness.mjs';
 import { chooseKind, goOn, inviteUrl, linkAt, openDevice, openPerson, unfold } from './people.mjs';
 
 const VERA = lent({ sound: true, maxIntensity: 55, maxDuration: 12, cooldown: 3, games: true, schedule: [{ day: 5, start: '19:00', end: '22:30' }] });
@@ -273,6 +273,72 @@ for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: {
     expect(grantOf('vera')).toEqual(VERA);
   });
 
+const LONG = 'Maximiliana Fernández de Córdoba';
+for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }], ['desktop', DESKTOP]])
+  it(`turns somebody off in the list on every device, and on again where they were (${size})`, async () => {
+    const { space, device } = w.seed();
+    const band = { ...device, id: 'band', name: 'Banda' };
+    w.devices.push(band);
+    w.connections[0].deviceIds.push(band.id);
+    w.lend(space, 'vera', { [device.id]: { ...VERA }, band: { ...VERA, paused: true } }, { name: LONG });
+    w.lend(space, 'leo', { [device.id]: { ...VERA, shock: true, maxIntensity: 100 }, band: { ...VERA } });
+    // Nothing to turn off: one has ended, and the other has none.
+    w.lend(space, 'noa', { [device.id]: { ...VERA, expiresAt: '2020-01-01T00:00:00.000Z' } });
+    w.lend(space, 'eva');
+    const page = await open(options, { path: '/#/access' });
+    const vera = await open(PHONE, { user: 'vera' });
+    await linked(vera);
+    const { touch } = await holding(vera);
+    const row = page.locator('.row', { hasText: LONG });
+    const flip = page.getByRole('switch', { name: `${LONG} puede usarlo` });
+    const says = (on) => until(async () => (await flip.getAttribute('aria-checked')) === String(on) && (await flip.isEnabled()));
+    await row.getByText('En pausa: Banda').waitFor();
+    await says(true);
+    expect(await page.getByRole('switch', { name: /puede usarlo$/ }).count()).toBe(2);
+    await fits(page);
+    await shot(page, `people-on-${size}`);
+    await flip.click();
+    await stamp(vera, 'En pausa');
+    await touch.up(1);
+    await says(false);
+    await page.locator('.row.off', { hasText: LONG }).getByText('En pausa', { exact: true }).waitFor();
+    // One request, for all of it.
+    expect(w.hits('PATCH', /./)).toHaveLength(1);
+    await fits(page);
+    await shot(page, `people-off-${size}`);
+
+    // Their screen says the same.
+    await openPerson(page, LONG);
+    for (const name of ['Collar', 'Banda']) await until(async () => (await page.getByRole('switch', { name: `${LONG} puede usar ${name}` }).getAttribute('aria-checked')) === 'false');
+    await page.getByRole('link', { name: 'Acceso' }).click();
+    await flip.click();
+    await says(true);
+    await linked(vera);
+    // The one that was paused by itself still is.
+    await row.getByText('En pausa: Banda').waitFor();
+    // One device from their screen turns them on there alone.
+    await flip.click();
+    await says(false);
+    await openPerson(page, LONG);
+    await page.getByRole('switch', { name: `${LONG} puede usar Banda` }).click();
+    await until(async () => (await page.getByRole('switch', { name: `${LONG} puede usar Banda` }).getAttribute('aria-checked')) === 'true');
+    await page.getByRole('link', { name: 'Acceso' }).click();
+    await says(true);
+    await row.getByText('En pausa: Collar').waitFor();
+  });
+
+it('says why somebody could not be turned off, and shows them on', async () => {
+  const { space, device } = w.seed();
+  w.lend(space, 'vera', { [device.id]: { ...VERA } });
+  const page = await open(PHONE, { path: '/#/access' });
+  const flip = page.getByRole('switch', { name: 'Vera puede usarlo' });
+  await flip.waitFor();
+  await page.context().route('**/people/vera', failing);
+  await flip.tap();
+  await page.locator('.toast').first().waitFor();
+  await until(async () => (await flip.getAttribute('aria-checked')) === 'true' && (await flip.isEnabled()));
+});
+
 it('makes a key for an assistant, with its address', async () => {
   const { device } = w.seed();
   const page = await open(PHONE, { path: '/#/access' });
@@ -474,6 +540,7 @@ it('a row with a switch turns without opening, and opens from anywhere else on i
   const { space, device } = w.seed();
   w.members.push({ spaceId: space.id, userId: 'vera', name: 'Vera', grants: { [device.id]: VERA } });
   w.invitations.set('AAAA-BBBB-CCCC', { kind: 'guest', name: 'Fiesta', grant: { ...VERA }, devices: [device.id] });
+  w.lend(space, 'eva');
   w.invitations.set('DDDD-EEEE-FFFF', { kind: 'member', name: 'Leo', grant: { ...VERA }, devices: [device.id] });
   const page = await open(PHONE, { path: '/#/access' });
   const row = (name) => page.locator('.row', { hasText: name });
@@ -482,7 +549,7 @@ it('a row with a switch turns without opening, and opens from anywhere else on i
   await row('Fiesta').and(page.locator('.off')).waitFor();
   expect(page.url()).toBe(`${w.origin}/#/access`);
   // Only what opens as a whole has an arrow. Nobody used this link yet, so it has no switch either.
-  expect([await row('Vera').locator('.arrow').count(), await row('Fiesta').locator('.arrow').count()]).toEqual([1, 0]);
+  expect(await Promise.all(['Eva', 'Vera', 'Fiesta'].map((name) => row(name).locator('.arrow').count()))).toEqual([1, 0, 0]);
   expect([await row('Leo').locator('.arrow').count(), await row('Leo').getByRole('switch').count()]).toEqual([0, 0]);
   const box = await row('Fiesta').boundingBox();
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);

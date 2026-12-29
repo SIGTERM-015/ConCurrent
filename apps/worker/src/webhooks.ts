@@ -110,7 +110,7 @@ webhooks.post(list, async (c) => {
       .bind(row.id, row.spaceId, row.deviceId, row.name, row.rules, row.salt, row.createdAt),
     db.prepare('INSERT OR IGNORE INTO users(id) VALUES (?)').bind(memberOf(row.id)),
     db.prepare('INSERT INTO members(spaceId,userId,name) VALUES (?,?,?)').bind(row.spaceId, memberOf(row.id), row.name),
-    setOwn(db, memberIn(row), grant),
+    ...setOwn(db, memberIn(row), grant),
   ]);
   c.header('Cache-Control', 'no-store');
   return c.json({ ...view(row, grant), secret: await secretOf(c.env, row) }, 201);
@@ -127,7 +127,7 @@ webhooks.patch(one, async (c) => {
   await db.batch([
     db.prepare('UPDATE webhooks SET name=?, rules=? WHERE id=?').bind(next.name, next.rules, row.id),
     db.prepare('UPDATE members SET name=? WHERE spaceId=? AND userId=?').bind(next.name, row.spaceId, memberOf(row.id)),
-    ...(input.grant ? [setOwn(db, memberIn(row), input.grant)] : []),
+    ...(input.grant ? setOwn(db, memberIn(row), input.grant) : []),
   ]);
   if (input.grant) await refreshAll(c.env, [row.deviceId]);
   return c.json(await viewNow(db, next));

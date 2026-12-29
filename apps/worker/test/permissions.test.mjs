@@ -187,7 +187,156 @@ it('a link that names its own for a device does not touch the one that they have
   expect(await on(c, vera)).toEqual({ own: true, grant: high });
 });
 
+// One person, on every device
+
+const everywhere = (id, paused, status = 204, jwt = owner) => json('/people/' + id, jwt, 'PATCH', { paused }, status);
+const off = (grant) => ({ ...grant, paused: true });
+/** Where they are held back, of these. */
+const heldOn = (who, ...some) => Promise.all(some.map(async (f) => (await on(f, who)).grant.paused === true));
+
+it('holds somebody back on every device of the owner at once, and what they are sending stops', async () => {
+  const vera = await guestOf({ grant: high, devices: [a.id, c.id], own: { [c.id]: low } });
+  const leo = await guestOf({ grant: high, devices: [a.id] });
+  // Another space of the same owner.
+  const far = await w.fixture();
+  await w.join(far, vera.id, high);
+  const [here, there, other] = [await w.live(a, vera.jwt), await w.live(far, vera.jwt), await w.live(c, vera.jwt)];
+  here.hold(50);
+  there.hold(50);
+  await until(() => here.last()?.acknowledgedLevel === 50 && there.last()?.acknowledgedLevel === 50);
+  expect(await everywhere(vera.id, true)).toBeNull();
+  await until(() => here.errors().includes('paused') && there.errors().includes('paused'));
+  for (const f of [a, c, far]) expect(await (await vibrate(f, vera.jwt)).json()).toEqual({ error: 'paused' });
+  // Their limits stay, and nobody else is held back.
+  expect(await on(a, vera)).toEqual({ follows: true, grant: off(high) });
+  expect(await on(c, vera)).toEqual({ own: true, grant: off(low) });
+  expect((await json('/devices', vera.jwt)).map(({ grant }) => grant.paused)).toEqual([true, true, true]);
+  expect(await on(a, leo)).toEqual({ follows: true, grant: high });
+  // Again changes nothing.
+  await everywhere(vera.id, true);
+  await everywhere(vera.id, false);
+  expect(await on(a, vera)).toEqual({ follows: true, grant: high });
+  expect(await on(c, vera)).toEqual({ own: true, grant: low });
+  expect((await w.lentTo(far, vera.id)).grant).toEqual(high);
+  for (const s of [here, there, other]) s.lift(), s.close();
+});
+
+it('lets somebody on again where they were before, and on all when that was nowhere', async () => {
+  const vera = await guestOf({ grant: low, devices: [a.id, c.id, d.id], own: { [d.id]: high } });
+  await change(a, vera.id, { paused: true });
+  await change(d, vera.id, { paused: true });
+  await everywhere(vera.id, true);
+  expect(await heldOn(vera, a, c, d)).toEqual([true, true, true]);
+  await everywhere(vera.id, false);
+  expect(await heldOn(vera, a, c, d)).toEqual([true, false, true]);
+  // One by one, until there is none left.
+  await change(c, vera.id, { paused: true });
+  await everywhere(vera.id, false);
+  expect([await on(a, vera), await on(c, vera), await on(d, vera)]).toEqual([{ follows: true, grant: low }, { follows: true, grant: low }, { own: true, grant: high }]);
+  // The same when it is the general one that holds them back, and one that has ended does not count.
+  await give(d, vera.id, { ...high, expiresAt: PAST });
+  await general(vera.id, off(low));
+  await everywhere(vera.id, true);
+  await everywhere(vera.id, false);
+  expect(await heldOn(vera, a, c)).toEqual([false, false]);
+  expect((await person(vera.id)).grant).toEqual(low);
+});
+
+it('whatever somebody gets while they are off does not let them in', async () => {
+  const vera = await guestOf({ grant: low, devices: [a.id] });
+  await everywhere(vera.id, true);
+  await general(vera.id, high);
+  expect(await on(a, vera)).toEqual({ follows: true, grant: off(high) });
+  // What was read says that they are held back, and is written with the rest.
+  await give(a, vera.id, off(low));
+  expect(await change(c, vera.id, { own: false })).toEqual(off(high));
+  await take(vera.id, { grant: low, devices: [d.id] });
+  const far = await w.fixture();
+  await w.join(far, vera.id, low);
+  for (const f of [a, c, d, far]) expect((await vibrate(f, vera.jwt)).status).toBe(403);
+  await everywhere(vera.id, false);
+  expect(await heldOn(vera, a, c, d)).toEqual([false, false, false]);
+  expect((await vibrate(far, vera.jwt)).status).toBe(200);
+});
+
+it.each(['a link', 'the general one', 'its own'])('somebody who was paused one by one on every device stays off with one more, from %s', async (from) => {
+  const vera = await guestOf({ grant: low, devices: [a.id, c.id] });
+  for (const f of [a, c]) await change(f, vera.id, { paused: true });
+  if (from === 'a link') await take(vera.id, { grant: high, devices: [d.id] });
+  else if (from === 'its own') await give(d, vera.id, high);
+  else await change(d, vera.id, { own: false });
+  expect(await heldOn(vera, a, c, d)).toEqual([true, true, true]);
+  // With one that they could use, the new one is as it says.
+  const leo = await guestOf({ grant: low, devices: [a.id, c.id] });
+  await change(a, leo.id, { paused: true });
+  await take(leo.id, { grant: high, devices: [d.id] });
+  expect(await heldOn(leo, a, c, d)).toEqual([true, false, false]);
+});
+
+it('renewing what had ended lets nobody in who is off on the rest', async () => {
+  const vera = await guestOf({ grant: low, devices: [a.id, c.id], own: { [c.id]: high } });
+  await general(vera.id, { ...low, expiresAt: PAST });
+  await change(c, vera.id, { paused: true });
+  await general(vera.id, low);
+  expect(await heldOn(vera, a, c)).toEqual([true, true]);
+  await everywhere(vera.id, false);
+  expect(await heldOn(vera, a, c)).toEqual([false, true]);
+  const leo = await guestOf({ grant: low, devices: [a.id, c.id] });
+  await give(c, leo.id, { ...high, expiresAt: PAST });
+  await change(a, leo.id, { paused: true });
+  await give(c, leo.id, high);
+  expect(await heldOn(leo, a, c)).toEqual([true, true]);
+});
+
+it('one device can be let on alone while they are off', async () => {
+  const vera = await guestOf({ grant: low, devices: [a.id, c.id], own: { [c.id]: high } });
+  await everywhere(vera.id, true);
+  // Off once more, there, is what stays of it afterwards.
+  await change(c, vera.id, { paused: true });
+  expect(await change(a, vera.id, { paused: false })).toEqual(low);
+  expect(await heldOn(vera, a, c)).toEqual([false, true]);
+  await everywhere(vera.id, true);
+  // Also one that they had not.
+  expect(await change(d, vera.id, { own: false, paused: false })).toEqual(low);
+  expect(await heldOn(vera, a, c, d)).toEqual([true, true, false]);
+  await general(vera.id, high);
+  expect(await heldOn(vera, a, c, d)).toEqual([true, true, false]);
+  expect((await vibrate(a, vera.jwt)).status).toBe(403);
+});
+
+it('only the owner of the devices holds somebody back, and only on their own', async () => {
+  const vera = await guestOf({ grant: low, devices: [a.id] });
+  expect(await everywhere(vera.id, false, 409, vera.jwt)).toEqual({ error: 'owner_membership' });
+  expect(await everywhere('owner', true, 404, vera.jwt)).toEqual({ error: 'member_not_found' });
+  expect(await everywhere('owner', true, 409)).toEqual({ error: 'owner_membership' });
+  expect(await everywhere('nobody', true, 404)).toEqual({ error: 'member_not_found' });
+  for (const bad of [{}, { paused: 1 }, { paused: true, grant: high }]) expect((await call('/people/' + vera.id, owner, 'PATCH', bad)).status).toBe(400);
+  const key = await w.invite(a, { kind: 'key', grant: low });
+  const { secret } = await cableKey(w, c);
+  for (const jwt of ['cc_sk_' + key.id, secret]) expect((await call('/people/' + vera.id, jwt, 'PATCH', { paused: true })).status).toBe(403);
+  const hook = await json(a.device + '/webhooks', owner, 'POST', { name: 'Stream', rules: [{ when: [], command: { mode: 'vibrate', intensity: 5, durationMs: 300 } }], grant: low }, 201);
+  await everywhere('webhook:' + hook.id, true, 404);
+  // Somebody else has devices too, and what they say of Vera is only about those.
+  const eva = token('eva-' + ++count);
+  const { id: space } = await json('/spaces', eva, 'POST', { name: 'Eva' }, 201);
+  const { id: device } = await json(`/spaces/${space}/devices`, eva, 'POST', { name: 'Hers', kind: 'pishock' }, 201);
+  await json(`/spaces/${space}/members`, eva, 'POST', { userId: vera.id }, 201);
+  await json(`/devices/${device}/grants/${vera.id}`, eva, 'PUT', low);
+  await everywhere(vera.id, true, 204, eva);
+  expect((await vibrate(a, vera.jwt)).status).toBe(200);
+  expect((await vibrate({ device: '/devices/' + device }, vera.jwt)).status).toBe(403);
+});
+
 // Two at once
+
+it('of an off and an on at once, one counts on every device', async () => {
+  const vera = await guestOf({ grant: low, devices: [a.id, c.id, d.id], own: { [c.id]: high } });
+  for (let i = 0; i < 6; i++) {
+    await Promise.all([everywhere(vera.id, i % 2 === 0), everywhere(vera.id, i % 2 !== 0), general(vera.id, { ...low, maxIntensity: 10 + i })]);
+    const held = await heldOn(vera, a, c, d);
+    expect(new Set(held).size).toBe(1);
+  }
+});
 
 it('of two changes at once, what counts is one of the two, and what follows is always a copy', async () => {
   const vera = await guestOf({ grant: low, devices: [a.id, c.id, d.id] });

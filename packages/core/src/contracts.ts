@@ -123,8 +123,9 @@ export const GrantChangeSchema = z.strictObject({ own: z.literal(false).optional
 /** PUT /api/v1/spaces/:id/invitations/:id. Without `own`, no device has another one. */
 export const InvitationChangeSchema = z.strictObject({ grant: GrantSchema, own: z.record(z.string(), GrantSchema).optional() });
 /**
- * PATCH /api/v1/spaces/:id/invitations/:id, on all of its devices, and PATCH /api/v1/devices/:id/integrations/:id/grant. It holds
- * back or lets on again, and changes nothing else, so whoever has an old permission on screen does not write it back.
+ * PATCH /api/v1/people/:userId, on all the devices of whoever asks, PATCH /api/v1/spaces/:id/invitations/:id, on all of its
+ * devices, and PATCH /api/v1/devices/:id/integrations/:id/grant. It holds back or lets on again, and changes nothing else, so
+ * whoever has an old permission on screen does not write it back.
  */
 export const PauseSchema = z.strictObject({ paused: z.boolean() });
 /** PATCH /api/v1/spaces/:id/worn, for its owner, who puts several devices on or takes them off at once. It answers with those devices. */

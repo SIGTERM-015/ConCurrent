@@ -15,6 +15,7 @@ const vibrate = { mode: 'vibrate', intensity: 80, durationMs: 300 };
 const cable = { name: 'Pixel', cable: { shocker: 1001 } };
 const LIMIT = 'PUT /spaces/{space}/members/vera/grant';
 const ON_COLLAR = '/devices/{collar}/grants/vera';
+const ON_BAND = '/devices/{band}/grants/vera';
 /** Who asks, what for, the body, and the name that the id in the answer has in the ones that come next. */
 const REQUESTS = [
   // An owner with two devices
@@ -67,6 +68,29 @@ const REQUESTS = [
   ['vera', 'GET /devices/{collar}/integrations'],
   ['vera', 'POST /devices/{collar}/stop'],
   ['ada', 'PATCH ' + ON_COLLAR, { own: false }],
+  // One person, on every device at once
+  ['ada', 'PATCH ' + ON_BAND, { paused: true }],
+  ['ada', 'PATCH /people/vera', { paused: true }],
+  ['ada', 'GET /spaces/{space}/people'],
+  ['vera', 'GET /devices'],
+  ['vera', 'POST /devices/{collar}/commands', vibrate],
+  ['ada', LIMIT, { ...grant, maxIntensity: 40 }],
+  ['ada', 'PUT ' + ON_COLLAR, { ...grant, maxIntensity: 45, paused: true }],
+  ['ada', 'GET /spaces/{space}/people'],
+  ['ada', 'PATCH /people/vera', { paused: false }],
+  ['ada', 'GET /spaces/{space}/people'],
+  ['ada', 'PATCH /people/vera', { paused: true }],
+  ['ada', 'PATCH ' + ON_BAND, { paused: false }],
+  ['ada', 'GET /spaces/{space}/people'],
+  ['ada', 'PATCH ' + ON_BAND, { paused: true }],
+  ['ada', 'PATCH /people/vera', { paused: false }],
+  ['ada', 'GET /spaces/{space}/people'],
+  ['vera', 'PATCH /people/vera', { paused: false }],
+  ['vera', 'PATCH /people/ada', { paused: true }],
+  ['ada', 'PATCH /people/ada', { paused: true }],
+  ['ada', 'PATCH /people/nobody', { paused: true }],
+  ['ada', 'PATCH ' + ON_COLLAR, { own: false }],
+  ['ada', LIMIT, { ...grant, maxIntensity: 60 }],
   ['ada', 'PUT /spaces/{space}/members/ada/grant', grant],
   ['ada', 'PUT /spaces/{space}/members/nobody/grant', grant],
   ['ada', 'PUT /devices/{collar}/grants/nobody', grant],
@@ -116,6 +140,7 @@ const REQUESTS = [
   ['{open}', 'POST /devices/{collar}/commands', vibrate],
   ['{open}', 'GET /devices/{band}'],
   ['{open}', 'GET /devices/{collar}/keys'],
+  ['{open}', 'PATCH /people/vera', { paused: true }],
   ['ada', 'PATCH /spaces/{space}/invitations/{open}', { paused: true }],
   ['{open}', 'GET /devices'],
   ['ada', 'PUT /spaces/{space}/invitations/{open}', { grant: { ...grant, maxIntensity: 15 } }],

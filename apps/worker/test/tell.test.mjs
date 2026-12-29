@@ -93,6 +93,9 @@ it('does not tell who could not use it, nor who left or was taken off the list',
   await json(f.device + '/grants/vera', owner, 'PUT', { ...grant, expiresAt: new Date(Date.now() - 1000).toISOString() });
   await quiet();
   await json(f.device + '/grants/vera', owner, 'PUT', grant);
+  await json('/people/vera', owner, 'PATCH', { paused: true }, 204);
+  await quiet();
+  await json('/people/vera', owner, 'PATCH', { paused: false }, 204);
   await json(f.device, owner, 'PATCH', { paused: true });
   await quiet();
   await json(f.device, owner, 'PATCH', { paused: false });
