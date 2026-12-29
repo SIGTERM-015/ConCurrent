@@ -417,21 +417,22 @@ it('a stop that waits for the hub gets there, also when the database fails as it
   await until(() => s.errors().length);
   s.lift();
   await expect.poll(async () => (await state(f)).stopUnconfirmed).toBe(true);
-  await w.faults({ set: { tellFail: 1 } });
+  await w.faults({ set: { tellFail: 2 } });
   const back = await start(w, made.secret);
   await until(() => back.stops().length, 6000);
   await expect.poll(async () => (await state(f)).stopUnconfirmed).toBe(false);
   s.close();
 }, 20_000);
 
-it('a token that ends while its socket opens opens none, and leaves the good one alone', async () => {
+// Before the object of the hub reads the token, and after it did.
+it.each(['hubDelay', 'tokenDelay'])('a token that ends while its socket opens opens none, and leaves the good one alone (%s)', async (slow) => {
   const { w } = b;
   const { f, made } = await onHub(w);
-  await w.faults({ set: { hubDelay: 700 } });
+  await w.faults({ set: { [slow]: 700 } });
   const late = ask(w, '/2/ws/hub', { Upgrade: 'websocket', 'Device-Token': made.secret });
   await sleep(250);
   const again = await make(w, f, made.id);
-  await w.faults({ set: { hubDelay: 0 } });
+  await w.faults({ set: { [slow]: 0 } });
   const good = await start(w, again.secret);
   expect((await late).status).toBe(401);
   await sleep(200);
@@ -461,4 +462,7 @@ it('a hub that asks while the database fails is told to wait, not that its token
   } finally {
     await w.db.prepare('ALTER TABLE away RENAME TO connections').run();
   }
+  // Also when it fails a moment later.
+  await w.faults({ set: { tokenFail: 1 } });
+  expect((await ask(w, '/2/ws/hub', { 'Device-Token': made.secret, Upgrade: 'websocket' })).status).toBe(429);
 });

@@ -12,7 +12,7 @@ export function setup(bindings) {
   afterAll(() => box.w?.dispose());
   beforeEach(async () => {
     box.w.provider.reset();
-    await box.w.faults({ set: { dbDelay: 0, dbFail: 0, putFail: 0, hubDelay: 0, lookFail: 0, tellFail: 0, arrivals: [] } });
+    await box.w.faults({ set: { dbDelay: 0, dbFail: 0, putFail: 0, hubDelay: 0, lookFail: 0, tellFail: 0, tokenDelay: 0, tokenFail: 0, arrivals: [] } });
   });
   box.outputs = () => box.w.provider.calls.filter((c) => c.mode !== 'stop');
   box.stops = () => box.w.provider.calls.filter((c) => c.mode === 'stop');

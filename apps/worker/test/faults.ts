@@ -1,8 +1,8 @@
 import worker, { DeviceSession as Base, HubSession as HubBase } from '../src/index';
 // The real Worker, plus a way to slow down or fail the database and storage of a device session, or restart it. Also of the
 // object of a hub: `hubDelay` slows down how it opens a socket, `lookFail` fails when it is asked whether its hub is there, and
-// `tellFail` when it tells the devices.
-const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, hubDelay: 0, lookFail: 0, tellFail: 0, arrivals: [] as any[] });
+// `tellFail` when it tells the devices. `tokenDelay` holds back the answer when it reads the token, and `tokenFail` fails it.
+const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, hubDelay: 0, lookFail: 0, tellFail: 0, tokenDelay: 0, tokenFail: 0, arrivals: [] as any[] });
 const gate = async (sql: string) => {
   if (p.dbDelay) await new Promise((r) => setTimeout(r, p.dbDelay));
   if (p.dbFail > 0 && !sql.includes('audit_log')) {
@@ -55,7 +55,17 @@ export class HubSession extends HubBase {
         p.tellFail--;
         throw new Error('D1_ERROR: injected');
       }
-      return env.DB.prepare(sql);
+      if (!sql.includes('SELECT tokenHash')) return env.DB.prepare(sql);
+      const first = async (id: string) => {
+        if (p.tokenFail > 0) {
+          p.tokenFail--;
+          throw new Error('D1_ERROR: injected');
+        }
+        const token = await env.DB.prepare(sql).bind(id).first('tokenHash');
+        if (p.tokenDelay) await new Promise((r) => setTimeout(r, p.tokenDelay));
+        return token;
+      };
+      return { bind: (id: string) => ({ first: () => first(id) }) };
     };
     super(ctx, { ...env, DB: { prepare } });
   }
