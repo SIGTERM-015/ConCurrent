@@ -198,6 +198,7 @@ function document() {
   route('patch', members + '/{userId}', 'Set member display name', 200, member, MemberUpdate);
   route('delete', members + '/{userId}', 'Remove member and grants', 204);
   route('put', members + '/{userId}/grant', 'Set the general permission of a member, and of every device that follows it', 200, grant, grant);
+  route('patch', '/people/{userId}', 'Hold somebody back on every device of yours, or let them on again', 204, undefined, PauseSchema);
   route('put', grants, 'Give a member a permission of its own on this device', 200, grant, grant);
   route('patch', grants, 'Make a device follow the general permission of a member, or hold them back on it alone', 200, grant, GrantChangeSchema);
   route('delete', grants, 'Delete grant', 204);

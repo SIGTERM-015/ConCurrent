@@ -27,7 +27,7 @@ const THEIRS = {
     get /devices/{deviceId}/live, post /devices/{deviceId}/commands, post /devices/{deviceId}/stop`,
 };
 /** It reads the body before it looks who asks. */
-const BODIES = { 'put /spaces/{spaceId}/invitations/{invitationId}': { grant } };
+const BODIES = { 'put /spaces/{spaceId}/invitations/{invitationId}': { grant }, 'patch /people/{userId}': { paused: true } };
 
 it.each(['member', 'guest'])('a %s who may do everything on a device manages nothing of it', async (kind) => {
   const { w } = b;

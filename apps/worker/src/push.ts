@@ -2,7 +2,7 @@ import type { PushSubscriptionInput } from '@concurrent/core';
 import type { Env } from './access';
 import { base64url, fromBase64url } from './bytes';
 import { seal, unseal } from './credentials';
-import { hasEnded, pausedIn } from './permissions';
+import { counting, hasEnded, pausedIn } from './permissions';
 
 // Web Push. Without a message it only wakes a phone, which then reads the device with its own key. A message is
 // encrypted for one browser, so the service that carries it cannot read it.
@@ -123,7 +123,7 @@ function listed(names: string[], language: 'es' | 'en') {
 export async function tell(env: Env, spaceId: string, devices: { id: string; name: string }[], ownerName: string | null) {
   const rows = await env.DB.prepare(
     `SELECT p.*,g.deviceId FROM grants g JOIN pushes p ON p.userId=g.userId WHERE g.deviceId IN (SELECT value FROM json_each(?)) AND g.told=1 AND g.takes=1
-    AND NOT ${pausedIn('g.policy')} AND ${hasEnded('g.policy')} IS NOT 1`,
+    AND NOT ${pausedIn(counting('g'))} AND ${hasEnded('g.policy')} IS NOT 1`,
   )
     .bind(JSON.stringify(devices.map(({ id }) => id)))
     .all<{ endpoint: string; p256dh: string; auth: string; language: 'es' | 'en'; deviceId: string }>();

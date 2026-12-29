@@ -285,11 +285,22 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const device = w.devices.find((d) => d.id === id);
     if (!device) return null;
     const owner = w.spaces.find((s) => s.id === device.spaceId)?.ownerId === actor.id;
-    const grant = owner ? OWNER_GRANT : actor.invitation ? (actor.invitation.devices.includes(id) ? grantOn(actor.invitation, id) : null) : memberOf(device.spaceId, actor.id)?.grants[id];
+    const grant = owner ? OWNER_GRANT : actor.invitation ? (actor.invitation.devices.includes(id) ? grantOn(actor.invitation, id) : null) : countingOn(memberOf(device.spaceId, actor.id), id);
     if (device.pausedUntil && Date.parse(device.pausedUntil) <= Date.now()) Object.assign(device, { paused: false, pausedUntil: null });
     return grant ? { device, owner, actor, worn: device.worn, grant: owner ? grant : lent(grant, device) } : null;
   }
   const memberOf = (spaceId, userId) => w.members.find((m) => m.spaceId === spaceId && m.userId === userId);
+  /** Somebody in every space of an owner. `off` holds them back on all of it, and is in none of their grants. */
+  const everywhere = (ownerId, userId) => w.members.filter((m) => m.userId === userId && w.spaces.some((s) => s.id === m.spaceId && s.ownerId === ownerId));
+  const countingOn = (m, id) => m?.grants[id] && (m.off ? pausedAs(m.grants[id], true) : m.grants[id]);
+  const eachPaused = (all) => {
+    const now = all.flatMap((m) => Object.values(m.grants)).filter((grant) => !isOver(grant));
+    return now.length > 0 && now.every((grant) => grant.paused);
+  };
+  /** Before they get a device that is new to them, or one that had ended. */
+  const staysOff = (all) => {
+    if (all.some((m) => m.off) || eachPaused(all)) for (const m of all) m.off = true;
+  };
   const lent = (grant, device) => {
     const warn = strictestWarn(grant.warn, device.warn);
     return { ...grant, ...(device.paused && { paused: true }), ...(warn !== undefined && { warn }) };
@@ -323,7 +334,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const here = w.devices.filter((d) => d.spaceId === m.spaceId && (owner || m.grants[d.id]));
     return {
       userId: m.userId, name: m.name, kind: owner ? 'owner' : m.userId.startsWith('webhook:') ? 'webhook' : 'member', reachable: w.pushes.some((p) => p.userId === m.userId), grant: owner ? OWNER_GRANT : (m.general ?? null),
-      devices: here.map((d) => ({ deviceId: d.id, grant: owner ? OWNER_GRANT : m.grants[d.id], own: !owner && !m.follows?.includes(d.id), ...toldOf(m, d.id) })),
+      devices: here.map((d) => ({ deviceId: d.id, grant: owner ? OWNER_GRANT : countingOn(m, d.id), own: !owner && !m.follows?.includes(d.id), ...toldOf(m, d.id) })),
     };
   };
   const pausedAs = ({ paused: _, ...grant }, paused) => ({ ...grant, ...(paused && { paused: true }) });
@@ -352,7 +363,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const key = `${method} ${collection}${id ? '/:id' : ''}${sub ? '/' + sub : ''}${subId ? '/:id' : ''}${leaf ? '/' + leaf : ''}`;
     const access = collection === 'devices' && id ? accessTo(actor, id) : null;
     if (collection === 'devices' && id && !access) return fail(404, 'device_not_found');
-    if (actor.kind === 'guest' && (sub === 'keys' || collection === 'invitations')) return fail(403, 'member_required');
+    if (actor.kind === 'guest' && (sub === 'keys' || collection === 'invitations' || collection === 'people')) return fail(403, 'member_required');
     const space = collection === 'spaces' && id ? w.spaces.find((s) => s.id === id && s.ownerId === actor.id) : null;
     if (collection === 'spaces' && id && !space) return fail(404, 'space_not_found');
     const owned = /grants|link|history|radio/.test(sub ?? '') || (sub === 'told' && subId) || (method !== 'GET' && !sub);
@@ -447,7 +458,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         const grant = read(GrantSchema);
         const member = memberOf(access.device.spaceId, subId);
         if (!member) return fail(404, 'not_found');
-        member.grants[id] = grant;
+        if (!member.grants[id] || isOver(member.grants[id])) staysOff(everywhere(actor.id, subId));
+        // The pause that was read with it is not of this device.
+        member.grants[id] = member.off && member.grants[id] && !member.grants[id].paused ? pausedAs(grant, false) : grant;
         member.follows = member.follows?.filter((d) => d !== id);
         changedOn(id);
         return ok(GrantSchema, grant);
@@ -457,18 +470,35 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         const member = memberOf(access.device.spaceId, subId);
         const next = own === false ? member?.general : member?.grants[id];
         if (!next) return fail(404, 'grant_not_found');
+        if (!member.grants[id] || isOver(member.grants[id])) staysOff(everywhere(actor.id, subId));
+        if (paused === false && member.off)
+          for (const m of everywhere(actor.id, subId)) (m.off = false), (m.grants = Object.fromEntries(Object.entries(m.grants).map(([d, one]) => [d, pausedAs(one, true)])));
         const { paused: _, ...rest } = next;
         if (paused ?? member.grants[id]?.paused) rest.paused = true;
         member.grants[id] = rest;
         if (own === false) member.follows = [...new Set([...(member.follows ?? []), id])];
         changedOn(id);
-        return ok(GrantSchema, rest);
+        return ok(GrantSchema, countingOn(member, id));
+      }
+      case 'PATCH people/:id': {
+        const { paused } = read(PauseSchema);
+        const all = everywhere(actor.id, id);
+        if (id === actor.id) return fail(409, 'owner_membership');
+        if (!all.length || id.startsWith('webhook:')) return fail(404, 'member_not_found');
+        const lift = !paused && eachPaused(all);
+        for (const m of all) {
+          m.off = paused;
+          if (lift) (m.general &&= pausedAs(m.general, false)), (m.grants = Object.fromEntries(Object.entries(m.grants).map(([d, one]) => [d, pausedAs(one, false)])));
+          Object.keys(m.grants).forEach(changedOn);
+        }
+        return none;
       }
       case 'PUT spaces/:id/members/:id/grant': {
         const grant = read(GrantSchema);
         const member = memberOf(id, subId);
         if (subId === space.ownerId) return fail(409, 'owner_membership');
         if (!member || subId.startsWith('webhook:')) return fail(404, 'member_not_found');
+        if (member.general && isOver(member.general)) staysOff(everywhere(actor.id, subId));
         member.general = grant;
         for (const device of member.follows ?? []) (member.grants[device] = heldAs(grant, member.grants[device])), changedOn(device);
         return ok(GrantSchema, grant);

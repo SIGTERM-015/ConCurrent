@@ -7,6 +7,7 @@ import {
   GrantSchema,
   MeChangeSchema,
   OWNER_GRANT,
+  PauseSchema,
   PushSubscriptionSchema,
   radioFrom,
   radioId,
@@ -29,7 +30,7 @@ import { endHubs, hubsIn } from './hubs';
 import { actedBy } from './history';
 import { body, changed } from './http';
 import { allowedToChange } from './keys';
-import { answerOf, follow, hold, ownerNameOf, peopleOf, readGrant, setGeneral, setOwn, untold, type Told } from './permissions';
+import { answerOf, counting, follow, hold, holdPerson, ownerNameOf, peopleOf, readGrant, setGeneral, setOwn, untold, type Told } from './permissions';
 import { phonesOf, pushKey, tell, wake } from './push';
 import { access, canView, deviceFor, held, isPaused, guestInvitation, personOf, refreshAll, sessionOf, spaceFor, stopFirst, visibleSpaces, type AppEnv, type Env, type Held } from './access';
 import { DeviceInput, DeviceUpdate, MemberInput, MemberUpdate, SpaceInput } from './contracts';
@@ -170,7 +171,7 @@ async function visibleDevices(c: Context<AppEnv>, space: Space) {
   }
   const rows = await db
     .prepare(
-      `SELECT d.*, g.policy, g.told, g.takes FROM devices d JOIN grants g ON d.id=g.deviceId
+      `SELECT d.*, ${counting('g')} AS policy, g.told, g.takes FROM devices d JOIN grants g ON d.id=g.deviceId
     WHERE d.spaceId=? AND g.userId=? ORDER BY d.id`,
     )
     .bind(space.id, actor.id)
@@ -439,12 +440,24 @@ resources.put(memberPath + '/grant', async (c) => {
   await refreshAll(c.env, devices);
   return c.json(grant);
 });
+/** Somebody on every device of whoever asks, in all of their spaces. */
+resources.patch('/people/:userId', async (c) => {
+  const { id: ownerId } = personOf(c);
+  const { paused } = await body(c, PauseSchema);
+  const userId = c.req.param('userId');
+  if (userId === ownerId) throw new HTTPException(409, { message: 'owner_membership' });
+  // A webhook is for one device, and is held back there.
+  const devices = userId.startsWith('webhook:') ? null : await holdPerson(c.env.DB, ownerId, userId, paused);
+  if (!devices) throw new HTTPException(404, { message: 'member_not_found' });
+  await refreshAll(c.env, devices);
+  return c.body(null, 204);
+});
 const grantPath = '/devices/:deviceId/grants/:userId';
 resources.put(grantPath, async (c) => {
   const { spaceId } = await deviceFor(c, 'owner');
   const grant = await body(c, GrantSchema);
   const { deviceId, userId } = c.req.param();
-  if (!(await setOwn(c.env.DB, { spaceId, deviceId, userId }, grant).run()).meta.changes) throw new HTTPException(404, { message: 'not_found' });
+  if (!(await c.env.DB.batch(setOwn(c.env.DB, { spaceId, deviceId, userId }, grant))).at(-1)!.meta.changes) throw new HTTPException(404, { message: 'not_found' });
   await refreshAll(c.env, [deviceId]);
   return c.json(grant);
 });
