@@ -13,7 +13,7 @@ export default defineConfig({
     compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
     entrypoint,
     triggers: [triggers.scheduled({ schedule: '17 4 * * *' })],
-    exports: { DeviceSession: exports.durableObject({ storage: 'sqlite' }) },
+    exports: { DeviceSession: exports.durableObject({ storage: 'sqlite' }), HubSession: exports.durableObject({ storage: 'sqlite' }) },
     // Hostnames on zones of the same Cloudflare account. DNS and certificates are created on deploy.
     domains: process.env.CONCURRENT_DOMAINS?.split(','),
     // Off by default once there is a domain, which would cut off whoever uses this address.
@@ -36,6 +36,10 @@ export default defineConfig({
             '/mcp',
             '/hooks/*',
             '/b/*',
+            // The hubs of this server.
+            '/1',
+            '/1/*',
+            '/2/*',
           ],
         }
       : undefined,
@@ -43,6 +47,7 @@ export default defineConfig({
       VERSION: bindings.text(process.env.CONCURRENT_VERSION ?? '0.0.0-dev'),
       DB: bindings.d1({ name: 'concurrent' }),
       SESSIONS: bindings.durableObject({ worker: 'concurrent', exportName: 'DeviceSession' }),
+      HUBS: bindings.durableObject({ worker: 'concurrent', exportName: 'HubSession' }),
       // Public, but a secret so that an update keeps the deployed value instead of blanking it.
       CLERK_PUBLISHABLE_KEY: bindings.secret(),
       PISHOCK_BASE_URL: bindings.text(process.env.PISHOCK_BASE_URL ?? ''),

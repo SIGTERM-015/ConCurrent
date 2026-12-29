@@ -76,6 +76,46 @@ export function useTogether(api: ApiClient, devices: readonly Device[] | null, o
   }, [sure.map(({ device }) => device).join()]);
 }
 
+/** The hub that a set-up is about, for as long as its screen is open. */
+export function usePlugged() {
+  const { hub } = useComputer();
+  const [busy, setBusy] = useState(false);
+  const plug = async (another = false) => {
+    setBusy(true);
+    await computer.choose(another);
+    setBusy(false);
+  };
+  useEffect(() => {
+    computer.setUp();
+    // The tap that opened this screen is enough for the browser to let somebody pick the port, and a known one needs none.
+    if (!computer.hub && computer.at === 'out') void plug();
+    return () => computer.leave();
+  }, []);
+  return { hub, busy, plug };
+}
+
+/** Until it is there. `error` is what went wrong before the hub went away, and `class` the one of the screen that comes next. */
+export function NoHub({ back, title, class: look, busy, plug, error = null }: { back: Back; title: string; class?: string; error?: string | null } & Pick<ReturnType<typeof usePlugged>, 'busy' | 'plug'>) {
+  const { at, keys, problem } = useComputer();
+  return (
+    <Under {...(look && { class: look })} back={back} title={title}>
+      {(at !== 'out' || keys.length > 0) && (
+        <p class="sub pad" role="status">
+          {AT[at]}
+        </p>
+      )}
+      <Failure text={problem ?? error} />
+      {(at === 'out' || (at === 'elsewhere' && !keys.length)) && (
+        <div class="actions">
+          <button class="action" disabled={busy} onClick={() => void plug(problem !== null)}>
+            {problem || at === 'elsewhere' ? AGAIN : t('Conectar', 'Connect')}
+          </button>
+        </div>
+      )}
+    </Under>
+  );
+}
+
 type Props = {
   api: ApiClient;
   back: Back;
@@ -86,27 +126,14 @@ type Props = {
 };
 /** The step where each shocker of the hub gets its device. */
 export function ConnectHub({ api, back, only, onDone }: Props) {
-  const { at, hub, keys, problem } = useComputer();
-  const [busy, setBusy] = useState(false);
+  const { keys } = useComputer();
+  const { hub, busy, plug } = usePlugged();
   const run = useRef(new SetUpRun(api, browserName())).current;
   /** What was connected in this visit. */
   const done = useRef<{ ids: string[]; made: boolean }>({ ids: [], made: false }).current;
   const over = useRef(false);
   const here = useHere();
-  useEffect(() => {
-    computer.setUp();
-    // The tap that opened this screen is enough for the browser to let somebody pick the port, and a known one needs none.
-    if (!computer.hub && computer.at === 'out') void plug();
-    return () => {
-      computer.leave();
-      leave(run.undo());
-    };
-  }, []);
-  const plug = async (another = false) => {
-    setBusy(true);
-    await computer.choose(another);
-    setBusy(false);
-  };
+  useEffect(() => () => leave(run.undo()), []);
   const [failed, setFailed] = useState<{ ids: string[]; made: boolean; why: string } | null>(null);
   const finish = async (ids: string[], made: boolean) => {
     if (over.current) return;
@@ -127,24 +154,7 @@ export function ConnectHub({ api, back, only, onDone }: Props) {
       </Under>
     );
 
-  if (!hub)
-    return (
-      <Under back={back} title="USB">
-        {(at !== 'out' || keys.length > 0) && (
-          <p class="sub pad" role="status">
-            {AT[at]}
-          </p>
-        )}
-        <Failure text={problem} />
-        {(at === 'out' || (at === 'elsewhere' && !keys.length)) && (
-          <div class="actions">
-            <button class="action" disabled={busy} onClick={() => void plug(problem !== null)}>
-              {problem || at === 'elsewhere' ? AGAIN : t('Conectar', 'Connect')}
-            </button>
-          </div>
-        )}
-      </Under>
-    );
+  if (!hub) return <NoHub back={back} title="USB" busy={busy} plug={plug} />;
   return (
     <Pairing
       key={hub.firmware}

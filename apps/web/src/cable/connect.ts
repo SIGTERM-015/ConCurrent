@@ -2,7 +2,7 @@
 // key. Both are of use only to whoever has the hub, so what fails halfway is taken back.
 import type { DeviceKeyCreated, DriverKind } from '@concurrent/core';
 import type { ApiClient, Device } from '../api/client';
-import { explain } from '../api/errors';
+import { explain, Explained } from '../api/errors';
 import { Begun, NewDevices } from '../api/made';
 import { between, toPair } from './keys';
 import { has, type Pair } from './match';
@@ -32,7 +32,7 @@ class NewKeys {
 }
 
 /** An error about one device, which says which. `cause` is what went wrong. */
-export class DeviceError extends Error {
+export class DeviceError extends Explained {
   constructor(name: string, cause: unknown) {
     super(`${name}: ${explain(cause)}`, { cause });
   }
@@ -96,7 +96,7 @@ export class SetUpRun {
           const pair: Pair = { device: known ?? (await this.made.make(what, { name, kind })), ...called };
           const one = { what, pair, key: await this.keys.make(pair) };
           all.push(one);
-          if (fresh) toPair.write([...toPair.read().filter((id) => id !== pair.device), pair.device]);
+          if (fresh) toPair.add(pair.device);
           if (!give) continue;
           // First, so that the next visit never takes back one that is in use.
           keep(one);

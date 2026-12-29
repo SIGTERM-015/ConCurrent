@@ -214,3 +214,39 @@ nav.sidebar a[aria-current='page'] {
 		scroll-behavior: auto;
 	}
 }
+
+/* Diagrams, which src/lib/diagrams.mjs draws. */
+.sl-markdown-content .diagram {
+	--_node-fill: var(--cc-surface);
+	--_node-stroke: var(--cc-hairline);
+	--_text: var(--cc-text-strong);
+	--_text-sec: var(--cc-text-muted);
+	--_text-muted: var(--cc-text-muted);
+	--_line: var(--cc-text-muted);
+	--_arrow: var(--cc-text-muted);
+	--bg: var(--cc-bg);
+	margin-block: 2rem;
+	container-type: inline-size;
+}
+.diagram svg {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin-inline: auto;
+	font-family: var(--cc-font-sans);
+}
+.diagram .node rect {
+	rx: 0.5rem;
+	ry: 0.5rem;
+}
+.diagram .down {
+	display: none;
+}
+@container (max-width: 32rem) {
+	.diagram .across {
+		display: none;
+	}
+	.diagram .down {
+		display: block;
+	}
+}

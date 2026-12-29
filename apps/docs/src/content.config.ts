@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { docsSchema } from '@astrojs/starlight/schema';
 import type { Loader } from 'astro/loaders';
 import { defineCollection } from 'astro:content';
+import { withDiagrams } from './lib/diagrams.mjs';
 import { index } from './lib/index';
 import { toPage } from './lib/pages.mjs';
 
@@ -19,7 +20,7 @@ const repositoryDocs: Loader = {
 			if (lost.length > 0) throw new Error(`docs/README.md has pages that are not there: ${lost.join(', ')}`);
 			store.clear();
 			for (const { path, id, body, data } of pages) {
-				const rendered = await renderMarkdown(body, { fileURL: pathToFileURL(path) });
+				const rendered = await renderMarkdown(withDiagrams(body), { fileURL: pathToFileURL(path) });
 				store.set({ id, body, data: await parseData({ id, data, filePath: path }), filePath: relative(fileURLToPath(config.root), path), rendered, assetImports: rendered.metadata?.imagePaths as string[] });
 			}
 		};

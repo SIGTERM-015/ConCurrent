@@ -1,4 +1,4 @@
-// What the steps of Add make on the server: devices, and the keys of a hub on USB. Each is made right before it is
+// What the steps of Add make on the server: devices, hubs, and the keys of a hub on USB. Each is made right before it is
 // connected, and when that fails it goes away again, so that who leaves in the middle leaves nothing behind.
 import type { DriverKind } from '@concurrent/core';
 import { z } from 'zod';
@@ -19,6 +19,8 @@ const SavedSchema = z.object({
   devices: z.array(z.object({ id: z.string(), name: z.string() })),
   /** Written down before they are asked for, so this side says their ids. */
   keys: z.array(z.object({ device: z.string(), id: z.string(), at: z.number() })),
+  /** The same for the hubs that do not have their settings yet. */
+  hubs: z.array(z.object({ space: z.string(), id: z.string(), at: z.number() })).default([]),
 });
 type Saved = z.infer<typeof SavedSchema>;
 
@@ -50,7 +52,7 @@ export class Begun {
   constructor(
     private readonly api: ApiClient,
     private readonly at = PREFIX + crypto.randomUUID(),
-    private saved: Saved = { userId: '', devices: [], keys: [] },
+    private saved: Saved = { userId: '', devices: [], keys: [], hubs: [] },
   ) {}
 
   /** Before anything is made. What others left goes first, but for the devices that somebody chose now. */
@@ -70,9 +72,12 @@ export class Begun {
   get keys() {
     return this.saved.keys;
   }
-  write(what: Partial<Pick<Saved, 'devices' | 'keys'>>) {
+  get hubs() {
+    return this.saved.hubs;
+  }
+  write(what: Partial<Pick<Saved, 'devices' | 'keys' | 'hubs'>>) {
     this.saved = { ...this.saved, ...what };
-    storedAt(this.at).write(this.devices.length || this.keys.length ? this.saved : null);
+    storedAt(this.at).write(this.devices.length || this.keys.length || this.hubs.length ? this.saved : null);
   }
 
   /** The keys that nobody got. True when there was one. */
@@ -85,9 +90,18 @@ export class Begun {
     }
     return gone;
   }
-  /** Also the devices, but for those that are of use to somebody by now. True when something went. */
+  /** The hubs that never got their settings. One that was connected did, although nobody heard it. */
+  private async takeBackHubs() {
+    for (const one of this.hubs) {
+      const view = await this.api.hubView(one.space, one.id).catch((e) => void whyGone(e));
+      if (view && !view.online && view.firmware === null) await this.api.deleteConnection(one.space, one.id).catch(whyGone);
+      if (view || Date.now() - one.at >= LATE_MS) this.write({ hubs: this.hubs.filter((other) => other !== one) });
+    }
+  }
+  /** Also the hubs, and the devices, but for those that are of use to somebody by now. True when something of a device went. */
   async takeBack(chosen: readonly string[] = []) {
     let gone = await this.takeBackKeys();
+    await this.takeBackHubs();
     if (!this.devices.length) return gone;
     const there = await this.api.devices();
     for (const one of this.devices) {

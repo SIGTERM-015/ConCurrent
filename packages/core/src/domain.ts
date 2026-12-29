@@ -147,6 +147,8 @@ export const CABLE_TIMING: Record<DriverKind, PulseTiming> = {
   pishock: { minMs: 16, pulseMs: 1000, renewMs: 800, changeMs: 80 },
   openshock: { minMs: 300, pulseMs: 1000, renewMs: 800, changeMs: 80 },
 };
+/** A hub that has this server as its own. It takes the same as over its cable, and saves power between messages, which holds some back. */
+export const HUB_TIMING: PulseTiming = { minMs: 300, pulseMs: 1000, renewMs: 600, changeMs: 80 };
 /** How long after a stop that was not confirmed it is tried again. */
 export const STOP_RETRY_MS = [150, 400];
 export interface DeviceDriver {

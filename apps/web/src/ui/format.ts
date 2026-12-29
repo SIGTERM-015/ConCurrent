@@ -48,6 +48,10 @@ export const pageLabel = { Control: 'Control', Access: t('Acceso', 'Access'), De
 export const modeLabel = { vibrate: t('Vibración', 'Vibration'), sound: t('Sonido', 'Sound'), shock: t('Electro', 'Shock') };
 export const dayNames = t(['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'], ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 export const wayLabel = { usb: 'USB', wifi: 'Wi-Fi' } as const;
+/** What a hub that has this server as its own is called, in every language. */
+export const BRIDGE = 'ConCurrent Bridge';
+/** The usual server of OpenShock, as a name. Its address has no capitals. */
+export const OPENSHOCK_APP = 'OpenShock.app';
 export const providerName = { pishock: 'PiShock', openshock: 'OpenShock' } as const;
 export const touchLabel = {
   slide: t('Deslizar', 'Slide'),

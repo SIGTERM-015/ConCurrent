@@ -183,7 +183,8 @@ for (const [size, options] of [['phone', PHONE], ['desktop-dark', { ...DESKTOP, 
     const several = ada.getByRole('group', { name: 'Puestos' });
     const boxes = () => several.getByRole('checkbox').evaluateAll((all) => all.map((one) => one.checked));
     const save = ada.getByRole('button', { name: 'Guardar' });
-    expect([await boxes(), await save.isDisabled()]).toEqual([[true, true, false], true]);
+    await expect.poll(boxes).toEqual([true, true, false]);
+    expect(await save.isDisabled()).toBe(true);
     await several.getByRole('checkbox', { name: 'Collar' }).uncheck();
     await several.getByRole('checkbox', { name: 'Banda' }).uncheck();
     await several.getByRole('checkbox', { name: 'Tobillera' }).check();

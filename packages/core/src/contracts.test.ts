@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { AccountSchema, CableOrderSchema, ConnectionInputSchema, DeviceKeyInputSchema, DeviceLinkSchema, grantOn, InvitationSchema, LiveFrameSchema, WornChangeSchema } from './index.ts';
+import { AccountSchema, CableOrderSchema, ConnectionInputSchema, DeviceKeyInputSchema, DeviceLinkSchema, grantOn, InvitationSchema, LiveFrameSchema, radioFrom, radioId, WornChangeSchema } from './index.ts';
 
 it('asks for account credentials only, never for a shocker, nor for a server of PiShock', () => {
   const account = { kind: 'pishock', username: 'ada', apiKey: 'k' };
@@ -14,8 +14,20 @@ it.each([
   ['11111111-2222-4333-8444-555555555555', true],
   ['1001', false],
   ['share:../Account', false],
+  ['radio:caixianlin:2244', true],
+  ['radio:petrainer998dr:0', true],
+  ['radio:caixianlin:65536', false],
+  ['radio:caixianlin:', false],
+  // A hub does not take this one from its server.
+  ['radio:d80:12', false],
 ])('remote id %s is valid: %s', (remoteId, valid) => {
   expect(DeviceLinkSchema.safeParse({ connectionId: 'c', remoteId }).success).toBe(valid);
+});
+
+it('a shocker of a hub of this server is named by how it is called by radio', () => {
+  expect(radioId({ shocker: 2244, model: 'caixianlin' })).toBe('radio:caixianlin:2244');
+  expect(radioFrom('radio:caixianlin:2244')).toEqual({ shocker: 2244, model: 'caixianlin' });
+  expect(radioFrom('shocker:1001')).toBeNull();
 });
 
 it('tells state frames and errors apart', () => {

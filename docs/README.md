@@ -6,13 +6,14 @@ You hold a fingerprint and slide to change the intensity, and you decide who els
 
 To try it without an account or a device, open the [demo](https://concurrent.sigterm.vodka/?demo).
 
-PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. OpenShock over the network is experimental and has only been tested against a stand-in of its API.
+PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. With [ConCurrent Bridge](guide/bridge.md), a hub with OpenShock has your ConCurrent server as its own over Wi-Fi, without OpenShock.app. The bridge and OpenShock.app are experimental and have only been tested against stand-ins.
 
 ## Guide
 
 ### Use it
 
 - [Adding a device](guide/devices.md): Sign in, add a PiShock or OpenShock device over Wi-Fi or USB, use your own OpenShock server, or try the app without hardware.
+- [ConCurrent Bridge](guide/bridge.md): Connect a hub with OpenShock straight to your ConCurrent server over Wi-Fi: what it is, what it needs and how to set it up.
 - [Controlling a device](guide/control.md): Modes, ways of touching the print, rhythms, heart-rate bands, several devices at once, USB or Wi-Fi, and the history.
 - [Mini-games](guide/mini-games.md): Roulette and Guess, and who may play them.
 - [Sharing access](guide/sharing.md): Invite people to one device or to several, set general and per-device limits, pause one person or everyone, and share public links.

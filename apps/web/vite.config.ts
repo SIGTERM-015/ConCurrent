@@ -34,7 +34,7 @@ function serviceWorker(): Plugin {
 }
 
 /** For Vitest, whose own types come with another Vite. */
-const sequencer = slowFirst(['usb', 'a11y', 'integrations', 'people', 'worn', 'setup']);
+const sequencer = slowFirst(['usb', 'hub', 'a11y', 'integrations', 'people', 'worn', 'setup']);
 const tests = { test: { setupFiles: ['src/test-setup.ts'], sequence: { sequencer }, maxWorkers } };
 
 // Preact needs no plugin: the automatic JSX runtime is enough, and hooks need no refresh transform.

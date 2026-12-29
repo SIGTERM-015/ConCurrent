@@ -3,7 +3,7 @@
 import type { Radio } from '@concurrent/core';
 import { ApiError, type ApiClient } from '../api/client';
 import { t } from '../ui/language';
-import type { HubInfo } from './hub';
+import type { Hub, HubInfo } from './hub';
 import { KEYS_KEY, keyStore, type CableKey, type Saved } from './keys';
 import { Relay, type Server } from './relay';
 import { server } from './server';
@@ -37,6 +37,10 @@ const LOCK = 'concurrent-usb';
 const ASK_MS = 2000;
 /** What says nothing for this long is no hub, and one that was unplugged is waited for without looking. */
 const LOOK_MS = 30_000;
+/** What the hub has room for until it reads, which it does every 20 ms. A longer line goes in pieces, and the rest would get lost. */
+const ROOM = 256;
+const PIECE = 96;
+const PIECE_MS = 30;
 
 /** Where the hub of this computer is. */
 export type At =
@@ -102,6 +106,22 @@ export class Computer {
   get hub(): HubInfo | null {
     return this.relay.hub.info;
   }
+  /** For what it is asked and told besides orders. */
+  get talk(): Pick<Hub, 'says' | 'set'> {
+    return this.relay.hub;
+  }
+  /** One at a time. Whoever leaves the set-up in the middle of it closes the port only once it is over. */
+  async hold<T>(work: () => Promise<T>): Promise<T> {
+    this.held++;
+    const mine = this.last.then(work);
+    this.last = mine.catch(() => {});
+    try {
+      return await mine;
+    } finally {
+      this.held--;
+      if (!this.settingUp) this.leave();
+    }
+  }
   get at(): At {
     if (this.elsewhere) return 'elsewhere';
     if (!this.port) return 'out';
@@ -149,7 +169,7 @@ export class Computer {
   private use() {
     this.relay.use(this.saved.keys);
     if (this.saved.keys.length) this.resume();
-    else if (!this.settingUp) this.end();
+    else if (!this.settingUp && !this.held) this.end();
     this.tell();
   }
 
@@ -204,6 +224,8 @@ export class Computer {
 
   /** While somebody chooses what each shocker is, the port stays open without any key. */
   private settingUp = false;
+  private held = 0;
+  private last: Promise<unknown> = Promise.resolve();
   get isSettingUp() {
     return this.settingUp;
   }
@@ -245,7 +267,7 @@ export class Computer {
   /** The set-up is over, one way or the other. */
   leave() {
     this.settingUp = false;
-    if (!this.saved.keys.length) this.end();
+    if (!this.saved.keys.length && !this.held) this.end();
     else this.tell();
   }
 
@@ -317,9 +339,17 @@ export class Computer {
     this.unplug();
     this.look();
   }
+  /** A long line that is on its way. What comes after it waits. */
+  private long: Promise<void> | null = null;
   private write(line: string) {
-    // When it fails the port is out, which is also how the reading ends.
-    this.writer?.write(new TextEncoder().encode(line + '\n')).catch(() => {});
+    const { writer, long } = this;
+    if (!writer) return;
+    const bytes = new TextEncoder().encode(line + '\n');
+    // At once, because the page may be going away. When it fails the port is out, which is also how the reading ends.
+    if (!long && bytes.length <= ROOM) return void writer.write(bytes).catch(() => {});
+    const mine = inPieces(writer, bytes, long);
+    this.long = mine;
+    void mine.then(() => this.long === mine && (this.long = null));
   }
 
   /** What is on is stopped before anything else, in this same moment, because the page may not have another. */
@@ -328,7 +358,7 @@ export class Computer {
     clearTimeout(this.looking);
     this.relay.close();
     if (!port) return;
-    this.port = this.writer = this.reader = null;
+    this.port = this.writer = this.reader = this.long = null;
     this.isHub = false;
     this.turn = this.turn.then(async () => {
       // What was written goes out first. Closing the port throws away the rest.
@@ -382,6 +412,15 @@ export class Computer {
       }
       this.keep(this.saved.keys, this.saved.off.filter((key) => key.id !== id));
     }
+  }
+}
+
+/** The hub reads what came before each piece while this waits. */
+async function inPieces(writer: WritableStreamDefaultWriter<Uint8Array>, bytes: Uint8Array, after: Promise<void> | null) {
+  await after;
+  for (let at = 0; at < bytes.length; at += PIECE) {
+    await new Promise((next) => setTimeout(next, PIECE_MS));
+    await writer.write(bytes.slice(at, at + PIECE)).catch(() => {});
   }
 }
 

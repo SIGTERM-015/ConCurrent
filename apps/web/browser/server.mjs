@@ -19,10 +19,16 @@ import {
   ConsentInputSchema,
   ConsentViewSchema,
   IntegrationViewSchema,
+  HUB_PREFIX,
+  HubCreatedSchema,
+  HubInputSchema,
+  HubViewSchema,
   DeviceKeyCreatedSchema,
   DeviceKeyInputSchema,
   DeviceKeyViewSchema,
   PushKeyViewSchema,
+  radioFrom,
+  radioId,
   RadioSchema,
   RadioViewSchema,
   PushSubscriptionSchema,
@@ -69,6 +75,7 @@ import { z } from 'zod';
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.webmanifest': 'application/manifest+json' };
 export const CLERK_HOST = 'clerk.test';
 const NOT_CONNECTED = 'The cable phone is not connected';
+const HUB_OFFLINE = 'The hub is offline';
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const jwt = (sub, lifeSec) => {
   const iat = Date.now() / 1000;
@@ -115,7 +122,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       for (const s of [...w.sockets, ...w.cables]) s.ws.terminate();
       Object.assign(w, {
         dist, nightly: false, contact: null, news: null, tokenLife: 60, providerError: null, noServer: false, shockers: SHOCKERS, stopRefused: null, requests: [], messages: [], violations: [], warning: false,
-        general: null, asks: null, uses: [], historyPage: 50, integrations: [], pushes: [], spaces: [], devices: [], connections: [], keys: [], cables: new Set(), answers: [], members: [], invitations: new Map(), revoked: [], outputs: new Map(), sockets: new Set(),
+        general: null, asks: null, uses: [], historyPage: 50, integrations: [], pushes: [], spaces: [], devices: [], connections: [], hubs: new Map(), keys: [], cables: new Set(), answers: [], members: [], invitations: new Map(), revoked: [], outputs: new Map(), sockets: new Set(),
       });
     },
     token: (sub) => jwt(sub, w.tokenLife),
@@ -132,6 +139,23 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       w.members.push({ spaceId: space.id, userId: 'ada', name: 'Ada', grants: {} });
       if (linked) w.connections.push({ id: randomUUID(), spaceId: space.id, kind, label: 'Casa', createdAt: new Date().toISOString(), deviceIds: [device.id] });
       return { space, device };
+    },
+    /** A hub that has this server as its own, with these devices on it: their ids, and how it calls the shocker of each. */
+    hubOf(space, radios = {}, { label = 'Next', online = true } = {}) {
+      const hub = { id: randomUUID(), spaceId: space.id, kind: 'openshock', label, server: null, hub: true, createdAt: new Date().toISOString(), deviceIds: Object.keys(radios) };
+      w.connections.push(hub);
+      w.hubs.set(hub.id, { secret: HUB_PREFIX + 'x'.repeat(43), online, firmware: online ? '1.6.0' : null });
+      for (const [id, radio] of Object.entries(radios)) w.devices.find((d) => d.id === id).radio = radio;
+      return hub;
+    },
+    /** A hub opens its socket with this token. */
+    hubCalls(token) {
+      for (const [id, hub] of w.hubs) if (hub.secret === token) Object.assign(hub, { online: true, firmware: '1.6.0' }), hubChanged(id);
+    },
+    /** It went away. */
+    hubLeaves(id) {
+      w.hubs.get(id).online = false;
+      hubChanged(id);
     },
     /** Somebody in a space, with what they may do on each device. Their name is their id with a capital, unless `more` says another. */
     lend: (space, userId, grants = {}, more) => w.members.push({ spaceId: space.id, userId, name: userId[0].toUpperCase() + userId.slice(1), grants, ...more }),
@@ -168,12 +192,17 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     const device = w.devices.find((d) => d.id === id);
     return [
       ...(w.keys.some((k) => k.deviceId === id && k.cable) ? [{ way: 'usb', online: device?.usb ?? !!cableOf(id) }] : []),
-      ...(w.connections.some((c) => c.deviceIds.includes(id)) ? [{ way: 'wifi', online: device?.online ?? null }] : []),
+      ...(accountOf(id) ? [{ way: 'wifi', ...(hubFor(id) ? { online: hubFor(id).online, hub: true } : { online: device?.online ?? null }) }] : []),
     ];
   };
   const accountOf = (id) => w.connections.find((c) => c.deviceIds.includes(id));
-  /** As its account says, or else its cable keys. */
-  const numberOf = (id) => (accountOf(id) && w.devices.find((d) => d.id === id).shocker) ?? w.keys.find((k) => k.deviceId === id && k.cable)?.shocker ?? null;
+  /** The hub that it is on, when that one has this server as its own. */
+  const hubFor = (id) => w.hubs.get(accountOf(id)?.id);
+  const hubChanged = (id) => w.connections.find((c) => c.id === id)?.deviceIds.forEach(changedOn);
+  /** What is said when no way is left. */
+  const lostOf = (id) => (hubFor(id) && !waysOf(id).some(({ way }) => way === 'usb') ? HUB_OFFLINE : NOT_CONNECTED);
+  /** As its account or its hub says, or else its cable keys. */
+  const numberOf = (id) => (hubFor(id) ? w.devices.find((d) => d.id === id).radio?.shocker : null) ?? (accountOf(id) && w.devices.find((d) => d.id === id).shocker) ?? w.keys.find((k) => k.deviceId === id && k.cable)?.shocker ?? null;
   const isLinked = (id) => waysOf(id).length > 0;
   /** The way that this order goes, or null when none is left. */
   const routeOf = (id, { way, failover = true }) => {
@@ -388,15 +417,19 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return none;
       case 'PUT devices/:id/link': {
         const link = read(DeviceLinkSchema);
-        if (!w.connections.some((c) => c.id === link.connectionId)) return fail(400, 'invalid_link');
+        const to = w.connections.find((c) => c.id === link.connectionId);
+        const radio = radioFrom(link.remoteId);
+        if (!to || to.kind !== access.device.kind || w.hubs.has(to.id) !== (radio !== null)) return fail(400, 'invalid_link');
         if (unconfirmed([id])) return fail(409, 'stop_unconfirmed');
         for (const c of w.connections) c.deviceIds = c.deviceIds.filter((d) => d !== id);
         w.connections.find((c) => c.id === link.connectionId).deviceIds.push(id);
-        const number = w.shockers.find((s) => s.remoteId === link.remoteId)?.number ?? null;
-        if (access.device.kind === 'pishock') access.device.shocker = number;
+        const number = radio?.shocker ?? w.shockers.find((s) => s.remoteId === link.remoteId)?.number ?? null;
+        if (radio) access.device.radio = radio;
+        else if (access.device.kind === 'pishock') access.device.shocker = number;
         else access.device.radio = number === null ? null : { shocker: number, model: 'caixianlin' };
         // A device is one shocker, whichever way.
         for (const key of w.keys.filter((k) => k.deviceId === id && k.cable && (number === null || k.shocker !== number))) w.revoke(key);
+        if (radio) call(id, radio);
         broadcast(id);
         return ok(DeviceViewSchema, viewOf(access));
       }
@@ -505,27 +538,47 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         const { label, account } = read(ConnectionInputSchema);
         checked(AccountSchema, account, 'account');
         if (account.server && w.noServer) return fail(502, 'provider_error', 'OpenShock is not at this address');
-        const view = { id: randomUUID(), kind: account.kind, label, server: account.server ?? null, createdAt: new Date().toISOString(), deviceIds: [] };
+        const view = { id: randomUUID(), kind: account.kind, label, server: account.server ?? null, hub: false, createdAt: new Date().toISOString(), deviceIds: [] };
         w.connections.push({ ...view, spaceId: id });
         return ok(ConnectionViewSchema, view, 201);
+      }
+      case 'PUT spaces/:id/hubs/:id': {
+        if (!z.uuid().safeParse(subId).success) return fail(400, 'invalid_id');
+        const { name } = read(HubInputSchema);
+        const known = w.connections.find((c) => c.id === subId);
+        if (known && (known.spaceId !== id || !w.hubs.has(subId))) return fail(404, 'not_found');
+        const hub = known ?? { id: subId, spaceId: id, kind: 'openshock', server: null, hub: true, createdAt: new Date().toISOString(), deviceIds: [] };
+        hub.label = name;
+        if (!known) w.connections.push(hub);
+        const secret = HUB_PREFIX + (randomUUID() + randomUUID()).replaceAll('-', '').slice(0, 43);
+        // The one before ends, and what had it is cut off.
+        w.hubs.set(subId, { firmware: null, ...w.hubs.get(subId), secret, online: false });
+        hubChanged(subId);
+        const { spaceId: _, ...view } = hub;
+        return ok(HubCreatedSchema, { ...view, secret });
+      }
+      case 'GET spaces/:id/hubs/:id': {
+        const hub = w.connections.some((c) => c.id === subId && c.spaceId === id) && w.hubs.get(subId);
+        return hub ? ok(HubViewSchema, { online: hub.online, firmware: hub.firmware }) : fail(404, 'not_found');
       }
       case 'DELETE spaces/:id/connections/:id': {
         const connection = w.connections.find((c) => c.id === subId);
         if (!connection) return fail(404, 'not_found');
         if (unconfirmed(connection.deviceIds)) return fail(409, 'stop_unconfirmed');
         w.connections = w.connections.filter((c) => c.id !== subId);
+        w.hubs.delete(subId);
         connection.deviceIds.forEach(broadcast);
         return none;
       }
       case 'GET spaces/:id/connections/:id/shockers':
-        if (!w.connections.some((c) => c.id === subId)) return fail(404, 'not_found');
+        if (!w.connections.some((c) => c.id === subId) || w.hubs.has(subId)) return fail(404, 'not_found');
         return w.providerError ? fail(502, 'provider_error', w.providerError) : ok(z.array(ShockerOptionSchema), w.shockers);
       case 'POST devices/:id/commands': {
         const command = read(CommandSchema);
         const check = checkCommand(access, command, Date.now(), null);
         if (!check.allowed) return fail(check.reason === 'not_worn' ? 409 : 403, check.reason);
         const way = routeOf(id, command);
-        if (isLinked(id) && !way) return fail(502, 'send_failed', NOT_CONNECTED);
+        if (isLinked(id) && !way) return fail(502, 'send_failed', lostOf(id));
         set(id, check.clamped.mode, check.clamped.intensity, way);
         ends.set(id, setTimeout(() => set(id, null, 0), check.clamped.durationMs));
         return ok(StateFrameSchema, frameOf(id, actor));
@@ -549,7 +602,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         const key = { id: chosen, deviceId: id, userId: actor.id, name, shot, widget, notice: !!notice, cable: !!cable, createdAt: new Date().toISOString() };
         if (notice) w.keys = w.keys.filter((k) => k.deviceId !== id || k.push !== notice.push);
         w.keys.push({ ...key, secret, push: notice?.push, shocker: cable?.shocker, model: cable?.model });
-        if (cable) call(id, cable);
+        // The hub says of which kind it is.
+        if (cable) call(id, hubFor(id) ? access.device.radio : cable);
         if (cable) changedOn(id);
         return ok(DeviceKeyCreatedSchema, { ...key, secret }, 201);
       }
@@ -606,8 +660,11 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(RadioViewSchema, { radio: accountOf(id) ? access.device.radio || null : radioOf(id) });
       case 'PUT devices/:id/radio': {
         const radio = read(RadioSchema);
-        if (accountOf(id)) return fail(409, 'account_linked');
-        if (access.device.kind !== 'openshock' || !w.keys.some((k) => k.deviceId === id && k.cable)) return fail(409, 'no_cable');
+        const hub = hubFor(id);
+        if (accountOf(id) && !hub) return fail(409, 'account_linked');
+        if (access.device.kind !== 'openshock' || !(hub || w.keys.some((k) => k.deviceId === id && k.cable))) return fail(409, 'no_cable');
+        if (hub && !radioFrom(radioId(radio))) return fail(400, 'invalid_body');
+        if (hub) access.device.radio = radio;
         call(id, radio);
         changedOn(id);
         return ok(RadioViewSchema, { radio });
@@ -736,7 +793,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         const check = access && checkCommand(access, { mode, intensity: level, durationMs: 1000 }, Date.now(), null);
         if (!check?.allowed) return (s.mustLift = true), send(s, { type: 'error', error: check?.reason ?? 'device_not_found' });
         if (!access.owner && frameOf(device, s.actor).busy) return (s.mustLift = true), send(s, { type: 'error', error: 'busy' });
-        if (isLinked(device) && !way) return (s.mustLift = true), lift(), send(s, { type: 'error', error: 'send_failed', detail: NOT_CONNECTED });
+        if (isLinked(device) && !way) return (s.mustLift = true), lift(), send(s, { type: 'error', error: 'send_failed', detail: lostOf(device) });
         for (const other of w.sockets) if (other !== s && other.device === device && other.holding) other.mustLift = true, other.holding = false, clearTimeout(other.silence);
         // A tap with a time of its own ends by itself, and the messages that still come are refused.
         if (!s.holding && forMs !== undefined) s.over = setTimeout(() => ((s.mustLift = true), lift()), forMs);

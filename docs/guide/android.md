@@ -65,7 +65,7 @@ To add another shocker later, tap the notification, or **Set up** on it with Ope
 The people you share the device with keep using ConCurrent as before. Your phone receives what they send from the server and passes it to the hub, inside the same limits.
 
 - The notification has a button to stop the device and another to turn USB off. You can also turn it off from any browser: open the device in **Devices**, tap **Connection** and **Remove**.
-- USB stays turned on when you unplug the hub or the phone loses its connection. Meanwhile ConCurrent uses Wi-Fi, if an account is connected.
+- USB stays turned on when you unplug the hub or the phone loses its connection. Meanwhile ConCurrent uses Wi-Fi, if the device has it.
 - The limits you set on PiShock's own website do not apply over USB. The ones in ConCurrent do.
 - A PiShock hub with its own firmware takes about 45 seconds to start, and needs its Wi-Fi to do it. With OpenShock it is ready in a few seconds, without Wi-Fi.
 
@@ -79,7 +79,7 @@ When a device has both, tap its name on **Control** and then **Connection**, whi
 
 ### Without internet
 
-On the phone that has the hub, the app opens **Control** in **Offline mode** when there is no connection. A PiShock hub with its own firmware has to have started with Wi-Fi. If the connection is lost while you are using it, tap **Offline mode**. It has the same modes, rhythms and games, except for the heart-rate band. Nobody else can send over USB meanwhile, but they still can over Wi-Fi if the hub has it and an account is connected. What you send is not added to its history. If you take the device off or pause it there, the others find it like that when the connection is back. If you put it on there, put it on again in ConCurrent afterwards.
+On the phone that has the hub, the app opens **Control** in **Offline mode** when there is no connection. A PiShock hub with its own firmware has to have started with Wi-Fi. If the connection is lost while you are using it, tap **Offline mode**. It has the same modes, rhythms and games, except for the heart-rate band. Nobody else can send over USB meanwhile, but they still can over Wi-Fi if the device has it. What you send is not added to its history. If you take the device off or pause it there, the others find it like that when the connection is back. If you put it on there, put it on again in ConCurrent afterwards.
 
 ## Updates
 

@@ -20,6 +20,9 @@ import {
   DeviceLinkSchema,
   DeviceViewSchema,
   ErrorBodySchema,
+  HubCreatedSchema,
+  HubInputSchema,
+  HubViewSchema,
   GrantChangeSchema,
   GrantSchema,
   InvitationChangeSchema,
@@ -304,6 +307,14 @@ export class HttpClient {
   async deleteConnection(spaceId: string, id: string, force = false) {
     await this.request('DELETE', `/spaces/${enc(spaceId)}/connections/${enc(id)}${forced(force)}`);
   }
+  /** A hub with OpenShock that has this server as its own. With the same id again it gets another secret, and the one before ends. */
+  makeHub(spaceId: string, id: string, name: string) {
+    return this.read(HubCreatedSchema, 'PUT', `/spaces/${enc(spaceId)}/hubs/${enc(id)}`, HubInputSchema.parse({ name }));
+  }
+  /** Whether it is connected now. */
+  hubView(spaceId: string, id: string) {
+    return this.read(HubViewSchema, 'GET', `/spaces/${enc(spaceId)}/hubs/${enc(id)}`);
+  }
   /** The shockers of a stored account. It fails with the provider's reason when the credentials are wrong. */
   shockers(spaceId: string, id: string) {
     const path = `/spaces/${enc(spaceId)}/connections/${enc(id)}/shockers`;
@@ -325,7 +336,7 @@ export class HttpClient {
   async radio(deviceId: string) {
     return (await this.read(RadioViewSchema, 'GET', `/devices/${enc(deviceId)}/radio`)).radio;
   }
-  /** For one on USB. Whoever has the hub is told before this answers. */
+  /** For one on USB or on a hub of this server. Whoever has the hub is told before this answers. */
   async setRadio(deviceId: string, radio: Radio) {
     return (await this.read(RadioViewSchema, 'PUT', `/devices/${enc(deviceId)}/radio`, radio)).radio ?? radio;
   }

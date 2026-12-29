@@ -144,7 +144,7 @@ function AccountStep({ api, kind, own, spaceId: wanted, writing, onWrite, onAcco
       const [{ actor, spaces }, devices] = await Promise.all([api.me(), api.devices()]);
       const spaceId = wanted ?? spaces.find((s) => s.ownerId === actor.id)?.id;
       const all = spaceId ? await api.connections(spaceId) : [];
-      setSaved({ spaceId, devices, accounts: all.filter((c) => c.kind === kind && (c.server !== null) === own) });
+      setSaved({ spaceId, devices, accounts: all.filter((c) => c.kind === kind && !c.hub && (c.server !== null) === own) });
     } catch (e) {
       setError(explain(e));
     }

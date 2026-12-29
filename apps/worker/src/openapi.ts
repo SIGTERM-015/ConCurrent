@@ -30,6 +30,9 @@ import {
   GrantChangeSchema,
   GrantSchema,
   HistoryViewSchema,
+  HubCreatedSchema,
+  HubInputSchema,
+  HubViewSchema,
   InvitationChangeSchema,
   InvitationSchema,
   MemberSchema,
@@ -174,7 +177,9 @@ function document() {
     200,
     z.array(ShockerOptionSchema),
   );
-  route('put', devices + '/link', 'Link a device to a provider account', 200, view, DeviceLinkSchema);
+  route('put', spaces + '/hubs/{hubId}', 'Make a hub with OpenShock that has this server as its own, or give it another token. The id is a UUID of your own', 200, HubCreatedSchema, HubInputSchema);
+  route('get', spaces + '/hubs/{hubId}', 'Read whether such a hub is connected, and its firmware', 200, HubViewSchema);
+  route('put', devices + '/link', 'Link a device to a provider account, or to a hub of this server', 200, view, DeviceLinkSchema);
   route('delete', devices + '/link', 'Unlink a device from its account. Without another way to its hub it goes back to the simulator', 200, view);
   route('get', '/spaces', 'List accessible spaces', 200, z.array(space), undefined, true);
   route('post', '/spaces', 'Create a space', 201, space, SpaceInput);
@@ -230,8 +235,8 @@ function document() {
     undefined,
     true,
   );
-  route('get', devices + '/radio', 'Read the number and the model of the shocker by radio, from its OpenShock account or its cable keys. Owner only', 200, RadioViewSchema);
-  route('put', devices + '/radio', 'Change the number or the model of the shocker on the cable of a hub with OpenShock, and tell whoever has the hub. Owner only', 200, RadioViewSchema, RadioSchema);
+  route('get', devices + '/radio', 'Read the number and the model of the shocker by radio, from its OpenShock account, its hub or its cable keys. Owner only', 200, RadioViewSchema);
+  route('put', devices + '/radio', 'Change the number or the model of the shocker of a hub with OpenShock, on its cable or with this server as its own, and tell whoever has the hub. Owner only', 200, RadioViewSchema, RadioSchema);
   route('get', devices + '/cable', 'WebSocket upgrade for a phone or a computer that has the hub on its cable, with its key in Authorization or in the bearer subprotocol. It takes the orders for the hub and answers each', 101, undefined, undefined, false, true);
   for (const [path, summary, schema] of [
     [

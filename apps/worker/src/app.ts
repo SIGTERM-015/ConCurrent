@@ -8,6 +8,7 @@ import type { Client } from './history';
 import { body, reply } from './http';
 import { allowedForDeviceKey, commandOfShot, deviceKeys, KEY_PREFIX, verifyDeviceKey } from './keys';
 import { connections } from './connections';
+import { gateway, hubs } from './hubs';
 import { invitations, previewInvitation } from './invitations';
 import { resources } from './resources';
 import { llms } from './llms';
@@ -90,7 +91,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
     return next();
   });
   const api = new Hono<AppEnv>();
-  for (const part of [resources, invitations, connections, deviceKeys, consent]) api.route('/', part);
+  for (const part of [resources, invitations, connections, hubs, deviceKeys, consent]) api.route('/', part);
   const client = (c: Context<AppEnv>): Client => ({ device: c.req.param('deviceId')!, actor: c.get('actor'), socket: null });
   api.get('/devices/:deviceId/state', async (c) =>
     reply(c, await sessionOf(c.env, c.req.param('deviceId')).state(client(c))),
@@ -128,14 +129,15 @@ export function createApp(fetcher: typeof fetch = fetch) {
     const client = { device: actor.deviceId, actor, socket: null };
     return reply(c, await sessionOf(c.env, actor.deviceId).command(client, actor.shot ?? { mode: 'stop' }));
   });
+  app.route('/', gateway);
   app.route('/', webhooks);
   app.route('/', oauth);
   app.route('/mcp', mcp(app));
   app.all('/api/*', (c) => c.json({ error: 'not_found' }, 404));
   app.get('/', page);
   app.get(AUTHORIZE, page);
-  // Programs look for documents here, and the page of the app is not one.
-  for (const path of ['/.well-known/*', '/oauth/*']) app.all(path, (c) => c.json({ error: 'not_found' }, 404));
+  // Programs and hubs look for documents here, and the page of the app is not one.
+  for (const path of ['/.well-known/*', '/oauth/*', '/1/*', '/2/*']) app.all(path, (c) => c.json({ error: 'not_found' }, 404));
   app.get('/g/*', page);
   for (const path of ['/privacy', '/terms']) app.get(path, (c) => (c.env.CONTACT ? page(c) : c.json({ error: 'not_found' }, 404)));
   app.get('*', (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.notFound()));

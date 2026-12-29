@@ -57,4 +57,5 @@ const waiting = storedJson('concurrent-to-pair', z.array(z.string()), []);
 export const toPair = {
   read: (): readonly string[] => waiting.read(),
   write: (devices: string[]) => waiting.write(devices.length ? devices : null),
+  add: (device: string) => toPair.write([...toPair.read().filter((id) => id !== device), device]),
 };

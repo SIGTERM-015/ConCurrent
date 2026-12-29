@@ -33,7 +33,10 @@ test('the OpenAPI document has every route, and no other', async () => {
   const real = app.routes.filter(({ method }) => method !== 'ALL').map(({ method, path }) => `${method} ${path.replace(/:(\w+)/g, '{$1}')}`);
   // It takes any method, to refuse the others itself.
   const button = 'POST /b/{key}';
+  // What the firmware of a hub asks of its server.
+  const hub = ['/1', '/1/device/self', '/2/device/assignLCG', '/2/ws/hub'].map((path) => 'GET ' + path);
   const known = [
+    ...hub,
     ...['/', '/*', '/g/*', '/privacy', '/terms', '/oauth/authorize', '/llms.txt', '/.well-known/assetlinks.json', '/.well-known/oauth-authorization-server', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/mcp'].map((path) => 'GET ' + path),
     'POST /mcp',
     'DELETE /mcp',

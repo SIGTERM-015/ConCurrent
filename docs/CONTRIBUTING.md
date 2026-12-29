@@ -134,6 +134,7 @@ The docs are the files in `docs`, and **each file is a page of the site**. The s
 - `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` are not inside `docs/developers` because GitHub only shows them from the top of `docs`. On the site they are with the other pages for developers.
 - `docs/README.md` is the first page and the list of the others, with one line about each. The sidebar and `llms.txt` come from it, and the build fails when a page is missing there.
 - Links go from file to file, such as `[Architecture](developers/architecture.md)`, and the site turns them into its own. Use only what GitHub shows too.
+- A diagram is a `mermaid` block. The site draws it when it is built, and one that goes from left to right (`flowchart LR`) goes down on a phone.
 - To send people to our server, link to the stable one, `https://concurrent.sigterm.vodka`. On the nightly site that link leads to the nightly server. A line that links to both stays as it is.
 
 The site has two versions. Nightly is built from `main` on every merge. Stable is built from the tag of the latest stable release, so a page there changes with the next one. `DOCS_CHANNEL` and `DOCS_STABLE` in `apps/docs/site.mjs` pick which one a build is. Every page is also published as Markdown for agents, with `llms.txt` as the index. A page that moves goes in `MOVED`, in the same file, so that its old address still leads to it.

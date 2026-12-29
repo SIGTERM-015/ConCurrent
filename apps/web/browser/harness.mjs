@@ -48,6 +48,8 @@ export async function open(options = PHONE, { user = 'ada', path = '/', block = 
   const context = await browser.newContext({ locale: 'es-ES', timezoneId: 'Europe/Madrid', serviceWorkers: block, ...options });
   contexts.push(context);
   await context.exposeFunction('__token', () => w.token(user));
+  // A hub is no part of the page: it calls the server by itself, with the token that it was told.
+  await context.exposeFunction('__calls', (domain, token) => domain === new URL(w.origin).host && w.hubCalls(token));
   await context.addInitScript((id) => (window.__user = sessionStorage.getItem('out') ? null : id), user);
   if (init) await context.addInitScript(init);
   await context.route(`https://${CLERK_HOST}/**`, (route) =>
@@ -180,8 +182,10 @@ export const hubApp = (devices = [HUB_VIEW]) => `(() => {
  * A hub on the USB of this computer, behind the port that the browser gives. It answers as the real one does, and what it
  * prints has secrets in it. Every line that it is told goes to the storage, where another tab can read it after this one
  * is gone. `radio: false` is one that is still starting, and `granted` one that this browser may use without asking.
+ * With OpenShock it joins the networks of `wifi`, by their passwords, and calls the server from there unless `reaches` is false.
+ * What it is told besides orders is only in `__settings` and `__asked` of the page, because there are secrets in it.
  */
-export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = true, granted = false } = {}) => `(() => {
+export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = true, granted = false, wifi = { 'Casa ñ': 'contraseña "1"' }, reaches = true } = {}) => `(() => {
   if (self !== top) return;
   const LOG = 'test-hub';
   if (${granted} && !localStorage.getItem(LOG + '-granted')) localStorage.setItem(LOG + '-granted', '1');
@@ -190,10 +194,63 @@ export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = tr
   let out = null, opened = false, plugged = localStorage.getItem(LOG + '-out') === null, radio = ${radio};
   const print = (line) => out?.enqueue(new TextEncoder().encode(line + '\\r\\n'));
   const info = () => 'TERMINALINFO: ' + JSON.stringify({ version: '1.0.5', type: 3, connected: radio, shockers: ${JSON.stringify(shockers)}.map((id) => ({ id, type: 1, paused: false })), networks: [{ ssid: 'home', password: 'hunter2' }], otk: 'pairing-key' });
+  // Before a test makes them slow.
+  const later = window.setTimeout.bind(window);
+  const isOpenShock = ${firmware === 'openshock'}, networks = ${JSON.stringify(wifi)};
+  const says = { '$rftxpin': 'RmtPin|15', '$keepalive': 'KeepAlive|false', '$estop enabled': 'EStopEnabled|true', '$estop pin': 'EStopPin|13', '$hostname': 'Hostname|Mi hub' };
+  const secrets = { '$jsonconfig': 'JsonConfig|{"wifi":{"credentials":[{"ssid":"home","password":"hunter2"}]}}', '$rawconfig': 'RawConfig|hunter2', '$networks': 'home hunter2', '$authtoken': 'AuthToken|hunter2' };
+  let joined = true;
+  /** Whether it is done with looking for its network. */
+  window.__settled = true;
+  window.__reaches = ${reaches};
+  window.__asked = [];
+  const begin = () => {
+    print('rst:0xc (SW_CPU_RESET),boot:0x13 (SPI_FAST_FLASH_BOOT)');
+    joined = window.__settled = false;
+    later(() => print('  Version:  1.6.0\\r\\n    Board:  Pishock-2023'), 150);
+    later(() => {
+      const { wifi: { credentials: [{ ssid, password }] }, backend: { domain, authToken } } = window.__settings;
+      joined = Object.hasOwn(networks, ssid) && networks[ssid] === password;
+      window.__settled = true;
+      if (joined && window.__reaches) window.__calls(domain, authToken);
+    }, 300);
+  };
+  /** What a hub with OpenShock says of itself, and its settings. False for anything else. */
+  const talk = (line) => {
+    if (!isOpenShock || line.startsWith('$rftransmit') || !line.startsWith('$')) return false;
+    window.__asked.push(line.split(' {')[0]);
+    if (says[line]) print('$SYS$|Response|' + says[line]);
+    else if (secrets[line]) print('$SYS$|Response|' + secrets[line]);
+    else if (line === '$sysinfo') {
+      print('$SYS$|Response|RTOSInfo|Free Heap|1234');
+      print('$SYS$|Response|WiFiInfo|Connected|' + joined);
+      if (joined) print('$SYS$|Response|WiFiInfo|SSID|home');
+    } else if (line.startsWith('$jsonconfig ')) {
+      let settings = null;
+      try {
+        settings = JSON.parse(line.slice(12));
+      } catch {}
+      if (window.__refuses || !settings?.wifi?.credentials?.[0]?.ssid) return print('$SYS$|Error|Failed to save config'), true;
+      window.__settings = settings;
+      print('$SYS$|Success|Saved config, restarting...');
+      begin();
+    } else return false;
+    return true;
+  };
+  /** It reads every 20 ms, and until then has room for 256 bytes. The rest is lost, and so is what it cannot print. */
+  let waiting = 0;
+  const fits = (bytes) => {
+    if (!isOpenShock) return bytes;
+    const taken = bytes.slice(0, Math.max(0, 256 - waiting));
+    waiting += taken.length;
+    later(() => (waiting -= taken.length), 20);
+    return taken.filter((byte) => byte === 10 || (byte > 31 && byte < 127));
+  };
   const take = (line) => {
     if (window.__mute) return;
     if (line.startsWith('{"cmd":"info"}')) return print(${firmware === 'pishock'} ? info() : '$SYS$|Error|Command "{"cmd":"info"}" not found');
     if (line === '$version') return print('  Version:  1.6.0\\r\\n  Board:    Pishock-2023');
+    if (talk(line)) return;
     localStorage.setItem(LOG, JSON.stringify([...JSON.parse(localStorage.getItem(LOG) ?? '[]'), { t: Date.now(), tab: window.__tab ?? 1, line }]));
     if (window.__deaf) return;
     print(line.startsWith('$rftransmit') ? '$SYS$|Success|Command sent' : 'Received JSON: ' + line);
@@ -210,7 +267,7 @@ export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = tr
       let rest = '';
       port.writable = new WritableStream({
         write(bytes) {
-          const all = (rest + new TextDecoder().decode(bytes)).split('\\n');
+          const all = (rest + new TextDecoder().decode(fits(bytes))).split('\\n');
           rest = all.pop();
           for (const line of all) take(line);
         },

@@ -73,7 +73,7 @@ for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]]) {
 it('makes no second device when only the link failed, and none at all for who leaves then', async () => {
   w.shockers = openshock;
   const page = await open();
-  await through(page, 'Añadir un aparato', 'OpenShock', 'openshock.app');
+  await through(page, 'Añadir un aparato', 'OpenShock', 'OpenShock.app');
   await page.getByText('shockers.use').waitFor();
   await shot(page, '2-account-openshock-phone');
   await page.getByLabel('Token de API').fill('token');
@@ -154,7 +154,7 @@ it('who leaves while the account is being joined to the new device keeps it', as
 
 it('leaves nothing behind from any step', async () => {
   const page = await open();
-  await through(page, 'Añadir un aparato', 'PiShock', 'Wi-Fi', 'PiShock', 'Añadir', 'OpenShock', 'openshock.app', 'OpenShock', 'Otro servidor', 'OpenShock', 'Añadir', 'Invitación');
+  await through(page, 'Añadir un aparato', 'PiShock', 'Wi-Fi', 'PiShock', 'Añadir', 'OpenShock', 'OpenShock.app', 'OpenShock', 'Otro servidor', 'OpenShock', 'Añadir', 'Invitación');
   await page.getByLabel('Código de invitación').waitFor();
   await through(page, 'Añadir');
   await page.getByRole('button', { name: 'Control', exact: true }).or(link(page, 'Aparatos')).first().click();
@@ -253,7 +253,7 @@ it('a server for a device on USB has its shocker chosen, and another one says th
   w.keyOf(device.id, { shocker: 12345 });
   w.shockers = [...openshock, { remoteId: '11111111-2222-4333-8444-888888888888', name: 'Tobillo', shared: false, problem: null, number: 8 }];
   const page = await open(PHONE, { path: `/#/devices/${device.id}/connection` });
-  await through(page, 'Añadir', 'openshock.app');
+  await through(page, 'Añadir', 'OpenShock.app');
   await page.getByLabel('Token de API').fill('token');
   await button(page, 'Conectar').click();
   expect(await page.getByRole('radio', { name: /^Pata/ }).isChecked()).toBe(true);
@@ -263,7 +263,7 @@ it('a server for a device on USB has its shocker chosen, and another one says th
   await shot(page, 'server-for-usb-phone');
   await button(page, 'Conectar').click();
   await heading(page, 'Conexión');
-  await page.getByText('openshock.app').waitFor();
+  await page.getByText('OpenShock.app').waitFor();
   expect(w.hits('PUT', /link$/).map((r) => r.body.remoteId)).toEqual([openshock[0].remoteId]);
   expect(w.keys).toHaveLength(1);
   // It has both, so all there is to add is the USB of this one.
