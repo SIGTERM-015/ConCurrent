@@ -258,9 +258,16 @@ export class DemoClient implements ApiClient {
     return this.accounts.filter((c) => c.spaceId === spaceId).map(({ spaceId: _, ...view }) => structuredClone(view));
   }
   async createConnection(spaceId: string, { label, account }: ConnectionInput) {
-    const view = { id: id(), kind: account.kind, label, server: (account.kind === 'openshock' && account.server) || null, createdAt: new Date().toISOString(), deviceIds: [] };
+    const view = { id: id(), kind: account.kind, label, server: (account.kind === 'openshock' && account.server) || null, hub: false, createdAt: new Date().toISOString(), deviceIds: [] };
     this.accounts.push({ ...view, spaceId });
     return structuredClone(view) as ConnectionView;
+  }
+  /** Only the USB of a computer sets one up, and nothing here has USB. */
+  async makeHub(): Promise<never> {
+    throw new ApiError(404, 'not_found');
+  }
+  async hubView(): Promise<never> {
+    throw new ApiError(404, 'not_found');
   }
   async deleteConnection(_spaceId: string, connectionId: string) {
     this.accounts = this.accounts.filter((c) => c.id !== connectionId);

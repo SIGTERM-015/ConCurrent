@@ -8,7 +8,7 @@ import { has } from '../cable/match';
 import { band, canUseBand } from '../control/heart';
 import { inApp } from '../control/notice';
 import { installed } from '../control/update';
-import { providerName, wayLabel } from '../ui/format';
+import { BRIDGE, OPENSHOCK_APP, providerName, wayLabel } from '../ui/format';
 import { t } from '../ui/language';
 import { useHere } from '../ui/leave';
 import { Failure, Loading } from '../ui/notice';
@@ -16,6 +16,7 @@ import { Row } from '../ui/row';
 import { type Back, hrefTo, Under } from '../ui/screen';
 import { CodeForm } from './Welcome';
 import { ConnectHub } from './ConnectHub';
+import { HubWifi, useHasHub } from './HubWifi';
 import { Setup, type Done } from './Setup';
 
 const ADD = t('Añadir', 'Add');
@@ -26,13 +27,14 @@ const onPhone = (kind: DriverKind) => inApp() && (installed()?.revision ?? Infin
 const canUsb = (api: ApiClient, kind: DriverKind) => api.kind === 'http' && (canPlug() || onPhone(kind));
 
 type Way = { at: string; label: string };
-/** The ways that a hub with this firmware can have from here. A device only gets those that it lacks. */
-export function waysFor(api: ApiClient, kind: DriverKind, device?: Device): Way[] {
+/** The ways that a hub with this firmware can have from here. A device only gets those that it lacks. `hub` is that some hub can have this server as its own. */
+export function waysFor(api: ApiClient, kind: DriverKind, device?: Device, hub = canPlug()): Way[] {
   const usb = canUsb(api, kind) && !(device && computer.keys.some((key) => key.device === device.id));
   const account = !device || !has(device, 'wifi');
   return [
+    ...(account && hub && kind === 'openshock' && api.kind === 'http' ? [{ at: 'hub', label: BRIDGE }] : []),
     ...(usb ? [{ at: 'usb', label: wayLabel.usb }] : []),
-    ...(!account ? [] : kind === 'pishock' ? [{ at: 'wifi', label: wayLabel.wifi }] : [{ at: 'wifi', label: 'openshock.app' }, { at: 'server', label: t('Otro servidor', 'Another server') }]),
+    ...(!account ? [] : kind === 'pishock' ? [{ at: 'wifi', label: wayLabel.wifi }] : [{ at: 'wifi', label: OPENSHOCK_APP }, { at: 'server', label: t('Otro servidor', 'Another server') }]),
   ];
 }
 /** With one way there is nothing to choose, so its step comes at once. */
@@ -69,22 +71,30 @@ type AddWayProps = { api: ApiClient; userId: string; base: readonly string[]; at
 export function AddWay({ api, userId, base, at, back, title, kind, device, onDone }: AddWayProps) {
   const [asked, ...rest] = at;
   // The one that is being added is there by the time that its step ends.
-  const [ways] = useState(() => waysFor(api, kind, device));
-  const way = ways.find((one) => one.at === asked);
+  const [all] = useState(() => waysFor(api, kind, device, true));
+  const hasHub = useHasHub(api, device, !canPlug() && all.some((one) => one.at === 'hub'));
+  const ways = all.filter((one) => one.at !== 'hub' || canPlug() || hasHub);
+  const way = all.find((one) => one.at === asked);
   // It has all of them already, so there is nothing to add.
   useEffect(() => void (ways.length || location.replace(back.to)), []);
   const above = ways.length === 1 ? back : { to: hrefTo(...base), label: title };
   if (way?.at === 'usb') return canPlug() ? <ConnectHub api={api} back={above} only={device?.id} onDone={onDone} /> : <PlugIntoPhone back={above} />;
+  if (way?.at === 'hub') return <HubWifi api={api} base={[...base, way.at]} at={rest} back={above} device={device} onDone={onDone} />;
   if (way)
     return <Setup key={way.at} api={api} userId={userId} base={[...base, way.at]} at={rest} back={above} title={way.label} kind={kind} own={way.at === 'server'} device={device} onDone={onDone} />;
   if (!ways.length) return null;
   return (
     <Under back={back} title={title}>
-      <div class="rows">
-        {ways.map((one) => (
-          <Row key={one.at} to={hrefTo(...base, one.at)} title={one.label} />
-        ))}
-      </div>
+      {hasHub === null ? (
+        // It would come on top of the others, under a finger that is on its way.
+        <Loading />
+      ) : (
+        <div class="rows">
+          {ways.map((one) => (
+            <Row key={one.at} to={hrefTo(...base, one.at)} title={one.label} />
+          ))}
+        </div>
+      )}
     </Under>
   );
 }

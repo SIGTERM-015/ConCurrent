@@ -1,6 +1,6 @@
 // Pairing a shocker with a hub that has OpenShock: it learns the number of the first order that it hears while its light blinks
 // fast. The number is of our own making, and its kind is found by trying, so nobody has to know either.
-import { HIGHEST_RADIO, ShockerModelSchema, type Radio, type ShockerModel } from '@concurrent/core';
+import { HIGHEST_RADIO, HUB_MODELS, ShockerModelSchema, type Radio, type ShockerModel } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ApiClient, Device } from '../api/client';
@@ -13,15 +13,16 @@ import { type Back, Under } from '../ui/screen';
 import { SelectRow } from '../ui/select';
 
 const MODEL_NAMES: Record<ShockerModel, string> = { caixianlin: 'CaiXianlin', petrainer: 'Petrainer', petrainer998dr: 'Petrainer 998DR', wellturnt330: 'WellturnT330', d80: 'D80' };
-const MODELS = ShockerModelSchema.options.map((value) => ({ value, label: MODEL_NAMES[value] }));
+/** A hub of this server does not take all of them over its Wi-Fi. */
+const kindsOf = ({ ways }: Device): readonly ShockerModel[] => (ways.some(({ hub }) => hub) ? HUB_MODELS : ShockerModelSchema.options);
 /** Long enough to be noticed on a table. */
 const TRY = { mode: 'vibrate', intensity: 20, durationMs: 2000 } as const;
 /** From the order that teaches the number to the one that is felt: the shocker answers the first with a long beep, and does not vibrate. */
 const LEARNS_MS = 4000;
 
 /** The first kind goes twice: what fails most is that the light was not blinking. */
-export const kindOf = (first: ShockerModel, tries: number) => {
-  const order = [first, first, ...(['caixianlin', 'petrainer998dr', 'petrainer', 'wellturnt330', 'd80'] as const).filter((one) => one !== first)];
+export const kindOf = (first: ShockerModel, tries: number, kinds: readonly ShockerModel[] = ShockerModelSchema.options) => {
+  const order = [first, first, ...(['caixianlin', 'petrainer998dr', 'petrainer', 'wellturnt330', 'd80'] as const).filter((one) => one !== first && kinds.includes(one))];
   return order[tries % order.length]!;
 };
 
@@ -69,7 +70,7 @@ export function PairShocker({ api, device, devices, back, onDone }: Props) {
   useEffect(() => () => void (here.current = false), []);
   const pair = () =>
     during(async () => {
-      const model = kindOf(radio!.model, tries);
+      const model = kindOf(radio!.model, tries, kindsOf(device));
       unsure.current = model !== radio!.model;
       // Said every time: another phone may have changed it.
       await api.setRadio(device.id, { shocker: radio!.shocker, model });
@@ -86,6 +87,7 @@ export function PairShocker({ api, device, devices, back, onDone }: Props) {
         back={back}
         title={device.name}
         radio={radio}
+        kinds={kindsOf(device)}
         busy={busy}
         onSave={(typed) =>
           during(async () => {
@@ -130,7 +132,7 @@ export function PairShocker({ api, device, devices, back, onDone }: Props) {
 }
 
 /** For a shocker that has a number already, from another hub or program. */
-function Typed({ back, title, radio, busy, onSave, children }: { back: Props['back']; title: string; radio: Radio; busy: boolean; onSave: (radio: Radio) => void; children: ComponentChildren }) {
+function Typed({ back, title, radio, kinds, busy, onSave, children }: { back: Props['back']; title: string; radio: Radio; kinds: readonly ShockerModel[]; busy: boolean; onSave: (radio: Radio) => void; children: ComponentChildren }) {
   const [shocker, setShocker] = useState('');
   const [model, setModel] = useState(radio.model);
   return (
@@ -140,7 +142,7 @@ function Typed({ back, title, radio, busy, onSave, children }: { back: Props['ba
           <span>{t('Número', 'Number')}</span>
           <NumberField required min={0} max={HIGHEST_RADIO} value={shocker} onInput={setShocker} />
         </label>
-        <SelectRow title={t('Modelo', 'Model')} options={MODELS} value={model} disabled={busy} onPick={setModel} />
+        <SelectRow title={t('Modelo', 'Model')} options={kinds.map((value) => ({ value, label: MODEL_NAMES[value] }))} value={model} disabled={busy} onPick={setModel} />
         {children}
         <button class="action big" type="submit" disabled={busy || shocker === ''}>
           {t('Guardar', 'Save')}

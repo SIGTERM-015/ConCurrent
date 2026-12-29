@@ -21,6 +21,10 @@ describe('what went wrong, in words', () => {
     expect(explainCode('send_failed', 'No account is linked')).toBe('El Wi-Fi no está conectado.');
     expect(explainCode('stop_failed', 'The hub did not take the order')).toBe('El aparato no ha confirmado la parada. El hub no ha recibido la orden.');
   });
+  it('says what is wrong with a hub of this server, which has no provider', () => {
+    expect(explainCode('send_failed', 'The hub is offline')).toBe('El hub no está conectado.');
+    expect(explainCode('stop_failed', 'The hub did not answer')).toBe('El aparato no ha confirmado la parada. El hub no responde.');
+  });
   it('says that the hub is offline, or that the account cannot be read, in the language of the page', () => {
     expect(explainCode('send_failed', 'OpenShock hub is offline')).toBe('El hub no está conectado a OpenShock.');
     expect(explainCode('stop_failed', 'Stored credentials cannot be read')).toBe('El aparato no ha confirmado la parada. Los datos guardados de la cuenta no se pueden leer. Escríbelos otra vez.');

@@ -172,7 +172,7 @@ export function Pairing({ api, hub, known, only, alone = false, onConnect, onNot
       // It may have lost its account or its kind before that. It is read before anything is said, and what cannot be read is not shown.
       if (isChanging && !(await load())) setRead(null);
       else if (cause instanceof ApiError && cause.code === 'stop_unconfirmed') setUnconfirmed({ choices, last });
-      else setError(e instanceof DeviceError ? e.message : explain(e));
+      else setError(explain(e));
     }
     setBusy(false);
   };
@@ -306,7 +306,7 @@ function taken(choices: readonly Choice[], { devices, radios }: Read): string | 
 }
 
 type FormProps = {
-  plan: Plan;
+  plan: Pick<Plan, 'ask' | 'flashed' | 'here'>;
   devices: readonly Device[];
   was: Was;
   only?: string | undefined;
@@ -314,6 +314,8 @@ type FormProps = {
   /** Connected with the same tap. */
   along: readonly Choice[];
   onConnect: (choices: Choice[]) => void;
+  /** What the button says when no device is new. */
+  action?: string;
   children: ComponentChildren;
 };
 const COLLAR = t('Collar', 'Collar');
@@ -323,7 +325,7 @@ const Submit = ({ disabled, children }: { disabled: boolean; children: string })
     {children}
   </button>
 );
-const submitText = (choices: readonly Choice[]) => (choices.some((one) => one.name !== undefined) ? t('Añadir', 'Add') : t('Activar USB', 'Turn USB on'));
+const submitText = (choices: readonly Choice[], action = t('Activar USB', 'Turn USB on')) => (choices.some((one) => one.name !== undefined) ? t('Añadir', 'Add') : action);
 const NameField = ({ value, onInput }: { value: string; onInput: (name: string) => void }) => (
   <label class="formrow">
     <span>{t('Nombre', 'Name')}</span>
@@ -397,8 +399,8 @@ function PiShockForm({ plan, devices, was, busy, along, onConnect, children }: F
 
 type Line = { device: string | null; on: boolean; name: string; radio: Radio; /** Nobody has called its shocker so yet. */ fresh: boolean };
 
-/** The hub sends to whatever it is told. A shocker whose number nobody says gets one here, and learns it when it is paired. */
-function OpenShockForm({ plan, devices, was, only, busy, along, onConnect, children }: FormProps) {
+/** The ones in `along` are marked. The hub sends to whatever it is told. A shocker whose number nobody says gets one here, and learns it when it is paired. */
+export function OpenShockForm({ plan, devices, was, only, busy, along, onConnect, action, children }: FormProps) {
   const [lines, setLines] = useState<Line[]>(() => {
     const taken = devices.map((d) => d.shocker);
     const invent = () => {
@@ -441,7 +443,7 @@ function OpenShockForm({ plan, devices, was, only, busy, along, onConnect, child
         );
       })}
       {children}
-      <Submit disabled={busy || !choices.length}>{submitText(choices)}</Submit>
+      <Submit disabled={busy || !choices.length}>{submitText(choices, action)}</Submit>
     </form>
   );
 }

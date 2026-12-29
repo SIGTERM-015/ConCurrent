@@ -358,7 +358,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   const opensBand = page === 'Devices' && at[0] === 'band' && band.known.find(({ key }) => key === at[1]);
   const adding = page === 'Devices' && at[0] === 'add';
   /** In the middle of some steps nothing else asks for anything. */
-  const steps = adding || (opened && at[2] === 'add');
+  const steps = adding || (opened && (at[2] === 'add' || at[2] === 'network'));
   // A band may be all that there is.
   const firstTime = auth.kind !== 'guest' && !offline && devices?.length === 0 && !(page === 'Devices' && (adding || band.known.length > 0));
   // To whoever begins now nothing is new.

@@ -917,7 +917,7 @@ it('is not offered without Web Serial, on an Android phone or in the demo, and i
     await heading(page, 'Wi-Fi');
     await page.goBack();
     await through(page, 'OpenShock');
-    await link(page, 'openshock.app').waitFor();
+    await link(page, 'OpenShock.app').waitFor();
     expect(await page.getByText(/USB/).count()).toBe(0);
   }
   const app = await open(android, { path: '/?android=0&version=0.2.0&revision=21' + path.slice(1) });
@@ -927,7 +927,7 @@ it('is not offered without Web Serial, on an Android phone or in the demo, and i
   // The ones from before it could have a hub, and then one with OpenShock.
   const middle = await open(android, { path: '/?android=0&version=0.1.0&revision=20' + path.slice(1) });
   await through(middle, 'OpenShock');
-  await link(middle, 'openshock.app').waitFor();
+  await link(middle, 'OpenShock.app').waitFor();
   expect(await link(middle, 'USB').count()).toBe(0);
   await through(middle, 'Añadir', 'PiShock');
   await link(middle, 'USB').waitFor();

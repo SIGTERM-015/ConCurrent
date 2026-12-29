@@ -68,6 +68,9 @@ const REASONS: ReadonlyArray<readonly [string, (provider: string) => string]> = 
   ['is not at this address', () => t('En esa dirección no hay un OpenShock.', 'There is no OpenShock at that address.')],
   ['cable phone is not connected', () => t('El USB no está conectado.', 'USB is not connected.')],
   ['cable phone did not answer', () => t('El USB no responde.', 'USB is not answering.')],
+  // Of this server, and no provider is in between.
+  ['The hub is offline', () => t('El hub no está conectado.', 'The hub is not connected.')],
+  ['The hub did not answer', () => t('El hub no responde.', 'The hub is not answering.')],
   ['hub is offline', (p) => t(`El hub no está conectado a ${p}.`, `The hub is not connected to ${p}.`)],
   ['credentials cannot be read', () => CODES.credentials_unavailable!],
   ['No account is linked', () => t('El Wi-Fi no está conectado.', 'Wi-Fi is not connected.')],
@@ -89,11 +92,15 @@ export function explainCode(code: string, detail?: string): string {
   return code === 'stop_failed' ? `${text} ${explainReason(detail)}` : text;
 }
 
+/** What went wrong away from the server, already in words. */
+export class Explained extends Error {}
+
 /** Nothing answered: no network, or no server at the other end. Trying again later can work by itself. */
 export const unreachable = (error: unknown) => !(error instanceof ApiError || error instanceof ZodError);
 
 export function explain(error: unknown): string {
   if (error instanceof ApiError) return explainCode(error.code, error.detail);
+  if (error instanceof Explained) return error.message;
   if (error instanceof DOMException && error.name === 'AbortError') return CODES.cancelled!;
   if (error instanceof ZodError) return t('El servidor ha dado una respuesta inesperada. Recarga la página.', 'The server gave an unexpected answer. Reload the page.');
   return t('No hay conexión con el servidor. Comprueba tu red.', 'Cannot reach the server. Check your network.');

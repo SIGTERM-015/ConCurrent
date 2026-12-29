@@ -4,11 +4,11 @@ import { useEffect, useState } from 'preact/hooks';
 import { cableKeys, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
 import { useKept, useRead } from '../api/kept';
-import { computer } from '../cable/computer';
+import { canPlug, computer } from '../cable/computer';
 import { has } from '../cable/match';
 import { choiceOf, choose, type Choice } from '../control/way';
 import { Field, NAMED } from '../ui/field';
-import { NO_NAME, PAUSED, wayLabel } from '../ui/format';
+import { BRIDGE, NO_NAME, OPENSHOCK_APP, PAUSED, wayLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
 import { goUp, useHere } from '../ui/leave';
@@ -24,6 +24,7 @@ import { EveryoneWarn } from '../ui/warn';
 import { AddWay, waysFor, waysHref } from './Add';
 import { Ways, waysNote, waysText } from './Devices';
 import { AT, useComputer } from './ConnectHub';
+import { HubNetwork, NETWORK } from './HubWifi';
 import { linkName } from './Link';
 import { PairShocker } from './Pair';
 import type { Done } from './Setup';
@@ -70,6 +71,8 @@ export function OneDevice({ api, userId, device, at, general, onWarn, onChange, 
     );
   if (at[0] === 'connection' && at[1] === 'pair' && canPair(device))
     return <PairShocker api={api} device={device} devices={devices} back={{ to: hrefTo('devices', device.id, 'connection'), label: CONNECTION }} onDone={() => (toast(t('Emparejado', 'Paired')), onPaired())} />;
+  if (at[0] === 'connection' && at[1] === 'network' && hubWay(device) && canPlug())
+    return <HubNetwork api={api} device={device} back={{ to: hrefTo('devices', device.id, 'connection'), label: CONNECTION }} onDone={() => (toast(t('Guardado', 'Saved')), goUp(hrefTo('devices', device.id, 'connection')), void onChange())} />;
   if (at[0] === 'connection') return <Connection api={api} device={device} back={back} onChange={onChange} />;
   if (at[0] === 'name') return <Rename api={api} device={device} back={back} onChange={onChange} />;
   return (
@@ -107,8 +110,10 @@ export function OneDevice({ api, userId, device, at, general, onWarn, onChange, 
   );
 }
 
+/** Its Wi-Fi is a hub that has this server as its own. */
+const hubWay = ({ ways }: Device) => ways.some(({ hub }) => hub);
 /** With an account next to it, the account says how its shocker is called. */
-export const canPair = (device: Device) => device.kind === 'openshock' && has(device, 'usb') && !has(device, 'wifi');
+export const canPair = (device: Device) => device.kind === 'openshock' && (hubWay(device) || (has(device, 'usb') && !has(device, 'wifi')));
 
 const SHOWN = 3;
 /** Who may use it, public links too. What they may do is in Access. */
@@ -269,6 +274,7 @@ function Connection({ api, device, back, onChange }: Pick<Props, 'api' | 'device
       {canPair(device) && (
         <div class="rows apart">
           <Row to={hrefTo('devices', device.id, 'connection', 'pair')} title={t('Emparejar', 'Pair')} />
+          {hubWay(device) && canPlug() && <Row to={hrefTo('devices', device.id, 'connection', 'network')} title={NETWORK} />}
         </div>
       )}
       <Failure text={error || problem} />
@@ -297,4 +303,4 @@ function Connection({ api, device, back, onChange }: Pick<Props, 'api' | 'device
   );
 }
 
-const accountText = ({ kind, server, label }: ConnectionView) => (kind === 'pishock' ? label : server ? new URL(server).host : 'openshock.app');
+const accountText = ({ kind, server, hub, label }: ConnectionView) => (hub ? `${BRIDGE} · ${label}` : kind === 'pishock' ? label : server ? new URL(server).host : OPENSHOCK_APP);

@@ -35,6 +35,24 @@ const RADIO = /Transmitter loop starting|Transmitter task going|task going sleep
 const START = /(rst|boot|load):0x|entry 0x/;
 const LONGEST_LINE = 16_384;
 
+const PIN = /^-?\d+$/, YES_NO = /^(true|false)$/;
+/** What a hub with OpenShock is asked about itself, by the name that its answer has, and what that looks like. None is a secret. */
+const ASKS = {
+  RmtPin: ['$rftxpin', PIN],
+  KeepAlive: ['$keepalive', YES_NO],
+  EStopEnabled: ['$estop enabled', YES_NO],
+  EStopPin: ['$estop pin', PIN],
+  Hostname: ['$hostname', /./],
+  // It says the name of the network too, which is dropped.
+  'WiFiInfo|Connected': ['$sysinfo', YES_NO],
+} as const;
+export type Asked = keyof typeof ASKS;
+const RESPONSE = SYSTEM + 'Response|';
+const SAYS_MS = 1000;
+const MOST_ASKS = 5;
+/** To hear its settings, in pieces, and write them down. */
+const SAVES_MS = 10_000;
+
 const InfoSchema = z.object({
   type: z.int(),
   connected: z.boolean().optional(),
@@ -72,6 +90,10 @@ export class Hub {
   private readonly pulses = new Map<string, Order>();
   /** The shockers that took no stop after their last pulse, and what stops each. */
   private readonly playing = new Map<string, { to: Target; stop: string }>();
+  /** Who waits for what it says of itself. */
+  private readonly asked = new Map<Asked, (value: string | null) => void>();
+  /** Who waits for it to take its settings. */
+  private saves: ((taken: boolean) => void) | null = null;
 
   constructor(
     private readonly write: (line: string) => void,
@@ -143,6 +165,52 @@ export class Hub {
     this.radio = false;
   }
 
+  /** What a hub with OpenShock says of itself. Null when it does not. Letters get lost, so it has to say the same twice in a row. */
+  async says(what: Asked): Promise<string | null> {
+    let before: string | null = null;
+    for (let n = 0; n < MOST_ASKS && this.info?.firmware === 'openshock'; n++) {
+      const now = await this.once(what);
+      if (now !== null && now === before) return now;
+      before = now;
+    }
+    return null;
+  }
+  private once(what: Asked) {
+    return new Promise<string | null>((resolve) => {
+      const done = (value: string | null) => {
+        clearTimeout(timer);
+        this.asked.delete(what);
+        resolve(value);
+      };
+      const timer = setTimeout(() => done(null), SAYS_MS);
+      this.asked.set(what, done);
+      this.write(ASKS[what][0]);
+    });
+  }
+
+  /**
+   * Gives one with OpenShock other settings, with which it starts again. False when it did not say that it took them. Either
+   * way it has to say again who it is before it gets anything else.
+   */
+  async set(settings: string): Promise<boolean> {
+    if (this.info?.firmware !== 'openshock') return false;
+    // What is on ends first, and nothing else goes to it until it has started again.
+    this.quit();
+    this.refuse();
+    this.onChange(this.info);
+    return new Promise<boolean>((resolve) => {
+      const done = (taken: boolean) => {
+        clearTimeout(timer);
+        this.saves = null;
+        this.lost();
+        resolve(taken);
+      };
+      const timer = setTimeout(() => done(false), SAVES_MS);
+      this.saves = done;
+      this.write('$jsonconfig ' + settings);
+    });
+  }
+
   private next() {
     const { info } = this;
     if (this.busy || !info) return;
@@ -187,18 +255,31 @@ export class Hub {
     else if (line.includes(SYSTEM)) {
       // Also a late answer to an order from before it was gone. The sooner it is known again, the sooner it is stopped.
       if (!this.info) this.write('$version');
+      else if (line.includes(RESPONSE)) this.said(line.slice(line.indexOf(RESPONSE) + RESPONSE.length));
+      else if (line.includes(SYSTEM + 'Success|Saved config')) this.saves?.(true);
+      else if (line.includes(SYSTEM + 'Error|Failed to save config')) this.saves?.(false);
       else if (line.includes(SYSTEM + 'Success|Command sent')) this.answered(true);
       // The question for PiShock is no order, and its answer can come after one went.
       else if (line.includes(SYSTEM + 'Error|') && !line.includes('|Command "{')) this.answered(false);
     } else if (line.includes(TAKEN)) {
       if (line.includes('"operate"')) this.answered(true);
     } else if (START.test(line)) {
+      // It does that with settings that it took, and what it said of them may have got lost.
+      this.saves?.(true);
       this.lost();
       this.playing.clear();
     } else if (RADIO.test(line)) {
       if (this.info) return this.known(this.info, true);
       this.radio = true;
       this.ask();
+    }
+  }
+
+  /** Only what was asked for. The rest is dropped. */
+  private said(text: string) {
+    for (const [what, answer] of [...this.asked]) {
+      const value = text.startsWith(what + '|') && text.slice(what.length + 1).trim();
+      if (value && ASKS[what][1].test(value)) answer(value);
     }
   }
 
@@ -236,14 +317,20 @@ export class Hub {
   lost() {
     this.text = '';
     this.radio = false;
+    this.saves?.(false);
+    for (const answer of [...this.asked.values()]) answer(null);
     if (!this.info) return;
     this.info = null;
+    this.refuse();
+    this.onChange(null);
+  }
+  /** The orders that did not get there. */
+  private refuse() {
     const open = [...(this.busy ? [this.busy] : []), ...this.stops.values(), ...this.pulses.values()];
     this.busy = null;
     this.stops.clear();
     this.pulses.clear();
     for (const order of open) settle(order, false);
-    this.onChange(null);
   }
 }
 

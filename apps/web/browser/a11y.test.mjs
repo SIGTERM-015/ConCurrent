@@ -213,6 +213,20 @@ for (const [size, look, nightly] of [
       await computer.goto(`${w.origin}/#/devices/open/connection`);
       await computer.locator('.row [role="status"]', { hasText: 'Conectado' }).waitFor();
     });
+    await step('ConCurrent Bridge', async () => {
+      await computer.goto(`${w.origin}/#/devices/add/openshock/hub`);
+      await computer.getByLabel('Red Wi-Fi').waitFor();
+    });
+    await step('ConCurrent Bridge, los aparatos', async () => {
+      await computer.getByLabel('Red Wi-Fi').fill('Casa ñ');
+      await computer.getByLabel('Contraseña').fill('contraseña "1"');
+      await computer.getByRole('button', { name: 'Conectar' }).click();
+      await computer.getByRole('checkbox', { name: 'Banda' }).waitFor();
+    });
+    await step('ConCurrent Bridge, los hubs', async () => {
+      await computer.goto(`${w.origin}/#/devices/add/openshock/hub`);
+      await computer.getByText('Conectado · Sin aparatos').waitFor();
+    });
     const nobody = await open(options, { user: 'leo' });
     await nobody.getByRole('heading', { level: 1 }).waitFor();
     found.push(...(await problems(nobody, 'Bienvenida')));

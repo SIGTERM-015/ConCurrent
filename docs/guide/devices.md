@@ -24,10 +24,28 @@ Then choose how to reach the hub. You can add the other way later.
 
 ### Over Wi-Fi
 
-1. **Where it is.** PiShock has **Wi-Fi**. For OpenShock, pick **openshock.app**, or **Another server** if you or someone else runs one. That server needs a public address with `https`.
+This is through an account. A hub with OpenShock needs none with [ConCurrent Bridge](#concurrent-bridge).
+
+1. **Where it is.** PiShock has **Wi-Fi**. For OpenShock, pick **OpenShock.app**, or **Another server** if you or someone else runs one. That server needs a public address with `https`.
 2. **Your account.** For PiShock, your **Username** and **API key**. For OpenShock, an **API token** with the `shockers.use` permission. They are stored encrypted and never shown again. An account that you already connected is there to pick, and **Another account** adds a new one.
 3. **Shocker.** Pick it from the list, with yours and the ones shared with you. If it is not there, tap **I have a share code** (PiShock) or **I have its ID** (OpenShock). A PiShock share code must allow vibration, because stopping needs it.
 4. **Name.** The people you invite will see it.
+
+### ConCurrent Bridge
+
+A hub with OpenShock can have ConCurrent as its server. Its shockers then work over Wi-Fi without OpenShock.app. It needs a cable once, and a computer with Chrome or Edge.
+
+1. Plug the hub into the computer, pick **OpenShock** and then **ConCurrent Bridge**, and choose the port of the hub.
+2. Type your **Wi-Fi network** and its **Password**, and tap **Connect**. The hub only has 2.4 GHz. It forgets the networks that it had. The password goes to the hub over the cable and nowhere else.
+3. The hub starts again, which can take up to a minute. Then you can unplug it.
+4. Tick the devices whose shocker is on it, or give the new one a name.
+5. A new shocker is [paired](android.md#hub-on-a-usb-cable) next, now over Wi-Fi.
+
+To add another shocker later, pick **ConCurrent Bridge** again and tap the hub. That needs no cable, and works on a phone too. **Another hub** sets up one more. A D80 only works over USB.
+
+To change the network, plug the hub in, open the **Connection** of one of its devices and tap **Wi-Fi network**.
+
+A hub has one server at a time, so in OpenShock.app it shows as offline. To go back, plug it in, open the Serial Terminal of OpenShock.app and send `factoryreset`. It takes away the Wi-Fi of the hub, which opens its own set-up network again. Then remove the **Wi-Fi** in the **Connection** of its devices.
 
 ### Over USB
 
@@ -53,7 +71,7 @@ If a hub went from PiShock to OpenShock, or the other way round, plug it in over
 
 ### Remove an account
 
-An account that no device uses can be deleted in the step where you pick one, with **Remove**. If a device uses it, first remove the **Wi-Fi** in its **Connection**.
+An account that no device uses can be deleted in the step where you pick one, with **Remove**. If a device uses it, first remove the **Wi-Fi** in its **Connection**. A hub on **ConCurrent Bridge** is removed in the same way.
 
 ## Delete your account
 
