@@ -43,13 +43,14 @@ const url = (name: string, { src }: ImageMetadata) => `--${name}: url(${src})`;
 	.air,
 	.clouds {
 		inset: 0;
-		background: var(--air) right calc(5vw - 143px) top / auto var(--h) no-repeat;
+		/* It ends out of sight, also where 5vw is more than what is left over of the picture. */
+		background: var(--air) right min(0px, 5vw - 143px) top / auto var(--h) no-repeat;
 	}
 	.clouds {
 		background-image: var(--clouds);
 	}
 	.moon {
-		right: 15rem;
+		right: calc(var(--cc-side) + 15rem);
 		top: -8px;
 		width: 64px;
 		height: 64px;
@@ -62,6 +63,12 @@ const url = (name: string, { src }: ImageMetadata) => `--${name}: url(${src})`;
 				color-mix(in srgb, var(--halo) 28%, transparent) 40%,
 				transparent
 			);
+	}
+	/* With room beside the buttons it goes there, where there is always sky behind it. */
+	@media (min-width: 112rem) {
+		.moon {
+			right: calc(var(--cc-side) / 2 - 32px);
+		}
 	}
 	/* On a phone the search and menu buttons take its place. */
 	@media (max-width: 50rem) {
