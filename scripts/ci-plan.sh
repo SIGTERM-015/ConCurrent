@@ -58,5 +58,6 @@ job web "${node[@]}" apps/web packages/core scripts/slow-first.mts \
 # It runs the example of the OAuth guide.
 job e2e "${node[@]}" e2e apps/web apps/worker packages docs/developers/oauth.md scripts/build.mjs scripts/setup-local.mjs scripts/slow-first.mts \
 	':(exclude,glob)packages/**/*.test.*' ':(exclude,glob)apps/**/*.test.*' ':(exclude)apps/web/browser' ':(exclude)e2e/test'
-# With the rules of its offline panel, and the cases that its tests read together with those of the web app.
-job android "${ci[@]}" apps/android apps/web/src/api/offline.ts apps/web/src/api/hub-device.ts packages/core/test/cases
+# With the rules of its offline panel, the set-up of a hub that it carries, and the cases that its tests read together with those of the web app.
+job android "${ci[@]}" apps/android apps/web/src/api/offline.ts apps/web/src/api/hub-device.ts apps/web/src/screens/HubInApp.tsx \
+	apps/web/src/screens/Networks.tsx apps/web/src/cable/phone.ts apps/web/src/cable/pieces.ts apps/web/src/cable/wifi.ts packages/core/test/cases

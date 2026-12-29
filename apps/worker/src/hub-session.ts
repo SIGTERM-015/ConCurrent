@@ -61,7 +61,7 @@ export class HubSession extends DurableObject<Env> {
     const ws = this.hub;
     return ws !== undefined && (Date.now() - lineOf(ws).heardAt < FRESH_MS || (await this.ask(ws)).ok);
   }
-  async view(): Promise<HubView> {
+  async view(): Promise<Omit<HubView, 'pending'>> {
     const [online, firmware = null] = await Promise.all([this.online(), this.ctx.storage.get<string>('firmware')]);
     return { online, firmware };
   }

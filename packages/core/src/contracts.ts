@@ -183,12 +183,15 @@ export const ConnectionViewSchema = z.object({
 
 /** What the token of a hub begins with. It opens only the addresses that a hub calls, and nothing of the API. */
 export const HUB_PREFIX = 'ch_';
-/** PUT /api/v1/spaces/:id/hubs/:id. With the same id again the hub gets another token, and the one before ends. */
+/** PUT /api/v1/spaces/:id/hubs/:id. With the same id again the hub gets another token, and the ones before end when it comes with it. */
 export const HubInputSchema = z.strictObject({ name: text.max(128) });
 /** The answer to it, once. The hub is told the token and the name of this server over its cable. */
 export const HubCreatedSchema = ConnectionViewSchema.extend({ secret: z.string().regex(/^ch_[\w-]{32,}$/) });
-/** GET /api/v1/spaces/:id/hubs/:id. Whether it is connected now, and the version of its firmware when it last was. */
-export const HubViewSchema = z.object({ online: z.boolean(), firmware: z.string().nullable() });
+/**
+ * GET /api/v1/spaces/:id/hubs/:id. Whether it is connected now, and the version of its firmware when it last was. `pending` is one
+ * that got another token and has not come with it yet.
+ */
+export const HubViewSchema = z.object({ online: z.boolean(), firmware: z.string().nullable(), pending: z.boolean() });
 
 /** The kinds of shocker, as OpenShock names them over the cable. */
 export const ShockerModelSchema = z.enum(['caixianlin', 'petrainer', 'petrainer998dr', 'wellturnt330', 'd80']);

@@ -182,10 +182,11 @@ export const hubApp = (devices = [HUB_VIEW]) => `(() => {
  * A hub on the USB of this computer, behind the port that the browser gives. It answers as the real one does, and what it
  * prints has secrets in it. Every line that it is told goes to the storage, where another tab can read it after this one
  * is gone. `radio: false` is one that is still starting, and `granted` one that this browser may use without asking.
- * With OpenShock it joins the networks of `wifi`, by their passwords, and calls the server from there unless `reaches` is false.
+ * With OpenShock it has the networks `saved`, joins those of `wifi`, by their passwords, and calls the server from there unless
+ * `reaches` is false. With a `job` it is on the cable of a phone, and the page is the one that the Android app opens for it.
  * What it is told besides orders is only in `__settings` and `__asked` of the page, because there are secrets in it.
  */
-export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = true, granted = false, wifi = { 'Casa ñ': 'contraseña "1"' }, reaches = true } = {}) => `(() => {
+export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = true, granted = false, wifi = { 'Casa ñ': 'contraseña "1"' }, saved = [], reaches = true, job = null } = {}) => `(() => {
   if (self !== top) return;
   const LOG = 'test-hub';
   if (${granted} && !localStorage.getItem(LOG + '-granted')) localStorage.setItem(LOG + '-granted', '1');
@@ -198,8 +199,8 @@ export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = tr
   const later = window.setTimeout.bind(window);
   const isOpenShock = ${firmware === 'openshock'}, networks = ${JSON.stringify(wifi)};
   const says = { '$rftxpin': 'RmtPin|15', '$keepalive': 'KeepAlive|false', '$estop enabled': 'EStopEnabled|true', '$estop pin': 'EStopPin|13', '$hostname': 'Hostname|Mi hub' };
-  const secrets = { '$jsonconfig': 'JsonConfig|{"wifi":{"credentials":[{"ssid":"home","password":"hunter2"}]}}', '$rawconfig': 'RawConfig|hunter2', '$networks': 'home hunter2', '$authtoken': 'AuthToken|hunter2' };
-  let joined = true;
+  const secrets = { '$jsonconfig': 'JsonConfig|{"wifi":{"credentials":[{"ssid":"home","password":"hunter2"}]}}', '$rawconfig': 'RawConfig|hunter2', '$authtoken': 'AuthToken|hunter2' };
+  let joined = true, credentials = ${JSON.stringify(saved)};
   /** Whether it is done with looking for its network. */
   window.__settled = true;
   window.__reaches = ${reaches};
@@ -209,8 +210,8 @@ export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = tr
     joined = window.__settled = false;
     later(() => print('  Version:  1.6.0\\r\\n    Board:  Pishock-2023'), 150);
     later(() => {
-      const { wifi: { credentials: [{ ssid, password }] }, backend: { domain, authToken } } = window.__settings;
-      joined = Object.hasOwn(networks, ssid) && networks[ssid] === password;
+      const { domain, authToken } = window.__settings.backend;
+      joined = credentials.some(({ ssid, password }) => Object.hasOwn(networks, ssid) && networks[ssid] === password);
       window.__settled = true;
       if (joined && window.__reaches) window.__calls(domain, authToken);
     }, 300);
@@ -221,6 +222,7 @@ export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = tr
     window.__asked.push(line.split(' {')[0]);
     if (says[line]) print('$SYS$|Response|' + says[line]);
     else if (secrets[line]) print('$SYS$|Response|' + secrets[line]);
+    else if (line === '$networks') print('$SYS$|Response|Networks|' + JSON.stringify(credentials));
     else if (line === '$sysinfo') {
       print('$SYS$|Response|RTOSInfo|Free Heap|1234');
       print('$SYS$|Response|WiFiInfo|Connected|' + joined);
@@ -232,6 +234,7 @@ export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = tr
       } catch {}
       if (window.__refuses || !settings?.wifi?.credentials?.[0]?.ssid) return print('$SYS$|Error|Failed to save config'), true;
       window.__settings = settings;
+      credentials = settings.wifi.credentials;
       print('$SYS$|Success|Saved config, restarting...');
       begin();
     } else return false;
@@ -282,6 +285,27 @@ export const usbHub = ({ firmware = 'pishock', shockers = [420, 421], radio = tr
       out = port.readable = port.writable = null;
     },
   };
+  // The page that the Android app opens: the same hub, through the app.
+  if (${job !== null}) {
+    let rest = '';
+    const say = (message) => cable.onmessage?.({ data: JSON.stringify(message) });
+    const there = () => (out = plugged ? { enqueue: (bytes) => later(() => say({ data: String.fromCharCode(...bytes) })) } : null);
+    window.__posted = [];
+    const cable = (window.concurrentCable = {
+      onmessage: null,
+      postMessage(text) {
+        const message = JSON.parse(text);
+        if (message.write === undefined) window.__posted.push(message);
+        if (message.hello) return there(), later(() => say({ job: ${JSON.stringify(job)}, plugged }));
+        if (!message.write || !plugged) return;
+        const all = (rest + new TextDecoder().decode(fits(Uint8Array.from(message.write, (letter) => letter.charCodeAt(0))))).split('\\n');
+        rest = all.pop();
+        for (const line of all) take(line);
+      },
+    });
+    window.__plug = (is) => ((plugged = is), there(), say({ plugged }));
+    return;
+  }
   window.__print = print;
   window.__radioOn = () => ((radio = true), print('Transmitter loop starting'));
   window.__isOpen = () => opened;

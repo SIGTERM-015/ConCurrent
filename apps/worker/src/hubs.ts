@@ -48,32 +48,39 @@ export function hubDriver(env: Env, hub: string, radio: Radio): DeviceDriver & {
 
 export const hubs = new Hono<AppEnv>();
 const onePath = '/spaces/:spaceId/hubs/:hubId';
+/** How many a hub may have been given without coming with one. The oldest go. */
+const MOST_TOKENS = 8;
 hubs.put(onePath, async (c) => {
   const space = await spaceFor(c, true);
   const id = z.uuid().safeParse(c.req.param('hubId')).data;
   if (!id) throw new HTTPException(400, { message: 'invalid_id' });
   const { name } = await body(c, HubInputSchema);
-  // The hub that is there goes away with its token. What it plays ends first, and one that does not answer gets its new token all the same.
-  const linked = await c.env.DB.prepare('SELECT deviceId FROM device_connections WHERE connectionId=? AND spaceId=?').bind(id, space.id).all<{ deviceId: string }>();
-  await Promise.all(linked.results.map(({ deviceId }) => sessionOf(c.env, deviceId).release(deviceId, 'account').catch(() => false)));
   const secret = newSecret(HUB_PREFIX);
+  const hash = await hashSecret(secret);
   const saved = await c.env.DB.prepare(
     `INSERT INTO connections(id,spaceId,kind,label,createdAt,ciphertext,tokenHash) VALUES (?1,?2,'openshock',?3,?4,'',?5)
-    ON CONFLICT(id) DO UPDATE SET label=?3,tokenHash=?5 WHERE spaceId=?2 AND tokenHash IS NOT NULL
-    RETURNING createdAt,(SELECT json_group_array(deviceId ORDER BY deviceId) FROM device_connections WHERE connectionId=?1) AS devices`,
+    ON CONFLICT(id) DO UPDATE SET label=?3 WHERE spaceId=?2 AND tokenHash IS NOT NULL
+    RETURNING createdAt,tokenHash=?5 AS made,(SELECT json_group_array(deviceId ORDER BY deviceId) FROM device_connections WHERE connectionId=?1) AS devices`,
   )
-    .bind(id, space.id, name, new Date().toISOString(), await hashSecret(secret))
-    .first<{ createdAt: string; devices: string }>();
+    .bind(id, space.id, name, new Date().toISOString(), hash)
+    .first<{ createdAt: string; made: number; devices: string }>();
   // It is something else, or of somebody else.
   if (!saved) throw new HTTPException(404, { message: 'not_found' });
-  await endHubs(c.env, [id]);
+  if (!saved.made)
+    await c.env.DB.batch([
+      c.env.DB.prepare('INSERT INTO hub_new_tokens(connectionId,hash) VALUES (?,?)').bind(id, hash),
+      c.env.DB.prepare('DELETE FROM hub_new_tokens WHERE connectionId=?1 AND id NOT IN (SELECT id FROM hub_new_tokens WHERE connectionId=?1 ORDER BY id DESC LIMIT ?2)').bind(id, MOST_TOKENS),
+    ]);
   return c.json({ id, kind: 'openshock', label: name, server: null, hub: true, createdAt: saved.createdAt, deviceIds: JSON.parse(saved.devices), secret } satisfies HubCreated);
 });
 hubs.get(onePath, async (c) => {
   const space = await spaceFor(c, true);
   const id = c.req.param('hubId');
-  if (!(await c.env.DB.prepare('SELECT 1 FROM connections WHERE id=? AND spaceId=? AND tokenHash IS NOT NULL').bind(id, space.id).first())) throw new HTTPException(404, { message: 'not_found' });
-  return c.json((await hubOf(c.env, id).view()) satisfies HubView);
+  const row = await c.env.DB.prepare('SELECT EXISTS(SELECT 1 FROM hub_new_tokens WHERE connectionId=?1) AS pending FROM connections WHERE id=?1 AND spaceId=?2 AND tokenHash IS NOT NULL')
+    .bind(id, space.id)
+    .first<{ pending: number }>();
+  if (!row) throw new HTTPException(404, { message: 'not_found' });
+  return c.json({ ...(await hubOf(c.env, id).view()), pending: row.pending === 1 } satisfies HubView);
 });
 
 // For the hubs, at the addresses that their firmware has written in it
@@ -91,14 +98,31 @@ async function callerOf(c: Context<AppEnv>, header: string) {
   // It may be the one that it had for OpenShock, which nobody else has to see.
   if (!token.startsWith(HUB_PREFIX) || token.length > 128) throw new HTTPException(401, { message: 'unauthorized' });
   const hash = await hashSecret(token);
-  const row = await c.env.DB.prepare('SELECT id,label FROM connections WHERE tokenHash=?')
+  const row = await c.env.DB.prepare(
+    `SELECT id,label,NULL AS newer FROM connections WHERE tokenHash=?1
+    UNION ALL SELECT c.id,c.label,t.id FROM hub_new_tokens t JOIN connections c ON c.id=t.connectionId WHERE t.hash=?1`,
+  )
     .bind(hash)
-    .first<{ id: string; label: string }>()
+    .first<{ id: string; label: string; newer: number | null }>()
+    .then(async (row) => {
+      if (row?.newer) await renew(c.env, row.id, row.newer, hash);
+      return row;
+    })
     .catch(() => {
       throw new HTTPException(429, { message: 'state_unavailable' });
     });
   if (!row) throw new HTTPException(401, { message: 'unauthorized' });
-  return { ...row, hash };
+  return { id: row.id, label: row.label, hash };
+}
+/** The hub came with a newer token, so the ones before end, and what plays on its old socket ends first. */
+async function renew(env: Env, hub: string, newer: number, hash: string) {
+  const linked = await env.DB.prepare('SELECT deviceId FROM device_connections WHERE connectionId=?').bind(hub).all<{ deviceId: string }>();
+  await Promise.all(linked.results.map(({ deviceId }) => sessionOf(env, deviceId).release(deviceId, 'account').catch(() => false)));
+  await env.DB.batch([
+    env.DB.prepare('UPDATE connections SET tokenHash=?3 WHERE id=?1 AND EXISTS(SELECT 1 FROM hub_new_tokens WHERE id=?2)').bind(hub, newer, hash),
+    env.DB.prepare('DELETE FROM hub_new_tokens WHERE connectionId=? AND id<=?').bind(hub, newer),
+  ]);
+  await endHubs(env, [hub]);
 }
 const SOCKET = '/2/ws/hub';
 /** Asked by the command of the hub that changes its server. It does not say that it is OpenShock, because it has no accounts. */

@@ -12,6 +12,7 @@ import { noteApp, tellLooks } from './control/notice';
 import { Legal, legalPage } from './screens/Legal';
 import { Authorize } from './screens/Authorize';
 import { Cable, cableRequest } from './screens/Cable';
+import { HubInApp } from './screens/HubInApp';
 import { SignIn } from './screens/SignIn';
 import { widgetRequest, Widget } from './screens/Widget';
 import { Entry, Failed } from './ui/entry';
@@ -97,8 +98,10 @@ document.documentElement.lang = language;
 startTheme();
 startSky();
 applyGrain();
-// The page that the app carries for when there is no network. It asks nobody for anything.
-if (window.concurrentHub) render(<App api={new OfflineClient(window.concurrentHub)} auth={offlineAuth} />, root);
+// The pages that the app carries: the one that sets up the hub on its cable, and the panel for when there is no network. They ask
+// nobody for anything.
+if (window.concurrentCable) render(<HubInApp cable={window.concurrentCable} />, root);
+else if (window.concurrentHub) render(<App api={new OfflineClient(window.concurrentHub)} auth={offlineAuth} />, root);
 else {
   noteApp();
   const tell = () => void tellLooks().catch(console.error);

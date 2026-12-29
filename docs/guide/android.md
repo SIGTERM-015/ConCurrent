@@ -60,7 +60,9 @@ If you own a PiShock hub, with its own firmware or with OpenShock, you can plug 
 
 A PiShock shocker may be hard to reach with some versions of OpenShock. If it does not react, move the hub off what it lies on and try again. [What is known about it](../developers/drivers.md#pishocks-shocker-may-not-hear-it).
 
-To add another shocker later, tap the notification, or **Set up** on it with OpenShock.
+To add another shocker later, tap the notification, or **Set up** on it with OpenShock. **Devices**, **Add**, the firmware of the hub and **USB** opens the same.
+
+A hub with OpenShock can also get its Wi-Fi here, and then work without the phone: see [ConCurrent Bridge](bridge.md).
 
 The people you share the device with keep using ConCurrent as before. Your phone receives what they send from the server and passes it to the hub, inside the same limits.
 

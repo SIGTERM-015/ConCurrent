@@ -189,7 +189,7 @@ test('PATHS watches everything that ships and ignores tests and docs', () => {
 	}
 });
 
-test('APP_PATHS counts what makes another Android app: its code and the rules of the offline panel', () => {
+test('APP_PATHS counts what makes another Android app: its code, the rules of the offline panel and the set-up of a hub', () => {
 	// A path that moved away would count nothing, and say nothing.
 	for (const path of APP_PATHS.filter((one) => !one.startsWith(':'))) assert.ok(existsSync(new URL(`../../${path}`, import.meta.url)), path);
 	withGitRepo(({ dir, commitFile }) => {
@@ -197,8 +197,9 @@ test('APP_PATHS counts what makes another Android app: its code and the rules of
 		assert.equal(count('apps/android/app/src/main/a.kt'), 1);
 		assert.equal(count('apps/web/src/api/offline.ts'), 2);
 		assert.equal(count('apps/web/src/api/hub-device.ts'), 3);
-		assert.equal(count('apps/web/src/App.tsx'), 3);
-		assert.equal(count('apps/web/src/api/offline.test.ts'), 3);
-		assert.equal(count('apps/android/app/src/test/java/a.kt'), 3);
+		assert.equal(count('apps/web/src/screens/Networks.tsx'), 4);
+		assert.equal(count('apps/web/src/App.tsx'), 4);
+		assert.equal(count('apps/web/src/api/offline.test.ts'), 4);
+		assert.equal(count('apps/android/app/src/test/java/a.kt'), 4);
 	});
 });

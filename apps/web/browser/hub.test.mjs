@@ -1,7 +1,7 @@
 // A hub with OpenShock that gets this server as its own: its Wi-Fi network over USB, and its devices. The hub is the stand-in behind
 // the port, and it calls the server by itself.
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, choose, fits, linked, open, optionsOf, shot, stamp, told, until, usbHub, w } from './harness.mjs';
+import { DESKTOP, PHONE, choose, fits, focused, linked, open, optionsOf, shot, stamp, told, until, usbHub, w } from './harness.mjs';
 
 const BRIDGE = 'ConCurrent Bridge';
 const SSID = 'Casa ñ', PASSWORD = 'contraseña "1"';
@@ -66,8 +66,8 @@ for (const [size, options] of [['desktop', DESKTOP], ['desktop-dark', { ...DESKT
       wifi: { hostname: 'Mi hub', credentials: [{ id: 1, ssid: SSID, password: PASSWORD }] },
       backend: { domain: new URL(w.origin).host, authToken: secret },
     });
-    // The ones that print a password are never asked.
-    expect([...new Set(await page.evaluate(() => window.__asked))].sort()).toEqual(['$estop enabled', '$estop pin', '$hostname', '$jsonconfig', '$keepalive', '$rftxpin']);
+    // Of the ones that print a password, only its networks are asked, because they have to be given back.
+    expect([...new Set(await page.evaluate(() => window.__asked))].sort()).toEqual(['$estop enabled', '$estop pin', '$hostname', '$jsonconfig', '$keepalive', '$networks', '$rftxpin']);
     expect(w.devices).toEqual([]);
     await page.getByLabel('Nombre').fill('Tobillo');
     await fits(page);
@@ -160,7 +160,7 @@ it('says that the password is wrong, keeps what was typed, and goes on with the 
   await button(page, 'Conectar').click();
   await page.getByLabel('Nombre').waitFor({ timeout: 10_000 });
   expect(hubs().map(({ id }) => id)).toEqual([first.id]);
-  expect(w.hits('PUT', /hubs/)).toHaveLength(2);
+  expect(w.hits('PUT', /hubs/)).toHaveLength(1);
 });
 
 it('tells a hub that has Wi-Fi and does not reach the server, and one that has its settings stays in the list', async () => {
@@ -178,8 +178,9 @@ it('tells a hub that has Wi-Fi and does not reach the server, and one that has i
   await page.getByText('Sin conexión · Sin aparatos').waitFor();
   expect(hubs()).toHaveLength(1);
   await button(page, 'Quitar Next').click();
-  // Without any, the first one comes at once.
-  await network(page).waitFor();
+  // Without any, the first one comes at once, with the network that it has by now.
+  await page.locator('.row', { hasText: SSID }).waitFor();
+  expect(await network(page).count()).toBe(0);
   expect(hubs()).toEqual([]);
 });
 
@@ -189,7 +190,7 @@ it('a hub that did not take its settings is told so, and goes away with whoever 
   await network(page).waitFor();
   await page.evaluate(() => (window.__refuses = true));
   await type(page);
-  await alert(page, 'El hub no ha guardado la red.');
+  await alert(page, 'El hub no ha guardado las redes.');
   expect(hubs()).toHaveLength(1);
   await through(page, 'OpenShock');
   await until(() => hubs().length === 0);
@@ -361,7 +362,7 @@ for (const [size, options] of [['desktop', DESKTOP], ['phone-dark', { ...PHONE, 
     await page.locator('.row', { hasText: 'Wi-Fi' }).getByText('ConCurrent Bridge · Salón', { exact: true }).waitFor();
     await fits(page);
     await shot(page, `hub-its-connection-${size}`);
-    await through(page, 'Red Wi-Fi');
+    await through(page, 'Redes Wi-Fi');
     await heading(page, BRIDGE);
     await type(page);
     await heading(page, 'Conexión');
@@ -389,28 +390,171 @@ it('asks for the port when the hub was never here, and says what the cable does'
   await network(page).waitFor();
 });
 
-it('is on an Android phone only for who has a hub, and not in the demo', async () => {
-  const android = { ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/160.0.0.0 Mobile Safari/537.36' };
-  const { space } = w.seed({ kind: 'openshock', linked: false });
-  const page = await computer(android);
-  await link(page, 'OpenShock.app').waitFor();
-  await until(() => w.hits('GET', /connections$/).length > 0);
-  await page.waitForTimeout(200);
-  expect(await link(page, BRIDGE).count()).toBe(0);
-  w.hubOf(space);
-  // It comes on top of the others, so none of them is there before it is known.
-  let let_go;
-  const held = new Promise((resolve) => (let_go = resolve));
-  await page.route('**/connections', async (route) => (await held, route.fallback()));
-  await page.reload();
-  await page.getByText('Cargando…').waitFor();
-  expect(await page.locator('.under .rows a').count()).toBe(0);
-  let_go();
-  await link(page, BRIDGE).waitFor();
-  await expect.poll(() => page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'OpenShock.app', 'Otro servidor']);
+for (const [size, options] of [['phone', PHONE], ['desktop-dark', { ...DESKTOP, colorScheme: 'dark' }], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }]])
+  it(`shows the networks that the hub has, takes one away and adds others (${size})`, async () => {
+    const { space, device } = w.seed({ kind: 'openshock', linked: false });
+    w.hubOf(space, { [device.id]: { shocker: 12345, model: 'caixianlin' } });
+    const home = { id: 1, ssid: 'home', password: 'hunter2', authMode: 3, bssid: 'a1b2c3d4e5f6' }, old = { id: 2, ssid: 'Piso viejo de la calle Mayor', password: 'hunter2' };
+    const page = await computer(options, { path: `/#/devices/${device.id}/connection/network`, hub: { saved: [home, old] } });
+    await page.getByText('home', { exact: true }).waitFor();
+    expect(await page.evaluate(() => document.documentElement.outerHTML)).not.toContain('hunter2');
+    expect(await network(page).count()).toBe(0);
+    await fits(page);
+    await shot(page, `hub-networks-${size}`);
+    await button(page, 'Quitar Piso viejo de la calle Mayor').click();
+    await button(page, 'Añadir otra red').click();
+    await network(page).fill('Móvil');
+    await password(page).fill('12345678');
+    await button(page, 'Añadir otra red').click();
+    await page.getByText('Móvil', { exact: true }).waitFor();
+    await focused(network(page));
+    await fits(page);
+    await shot(page, `hub-networks-adding-${size}`);
+    await type(page);
+    await heading(page, 'Conexión');
+    // What the hub knew of the first one stays, and the new ones get the numbers that are free.
+    expect((await settings(page)).wifi.credentials).toEqual([home, { id: 2, ssid: 'Móvil', password: '12345678' }, { id: 3, ssid: SSID, password: PASSWORD }]);
+  });
+
+const ANDROID = { ...PHONE, userAgent: 'Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 Chrome/160.0.0.0 Mobile Safari/537.36' };
+const WORD = 'a-word-of-the-app';
+const inApp = (path, more = '') => ({ path: `/?android=0&version=0.2.0&revision=30&word=${WORD}${more}${path}` });
+/** What the app gets from the link that opens it. */
+const intentIn = async (page) => {
+  const href = await link(page, 'Conectar').getAttribute('href');
+  const [, opens, all] = /^intent:\/\/(\w+)#Intent;(.*);end$/.exec(href);
+  return { opens, ...Object.fromEntries(all.split(';').map((one) => one.split('=')).map(([name, value]) => [name.replace(/^S\./, ''), decodeURIComponent(value)])) };
+};
+
+it('on a phone the app gives the hub its networks, and the steps go on where they were', async () => {
+  const { device } = w.seed({ kind: 'openshock', linked: false });
+  w.devices.push({ ...device, id: 'cuff', name: 'Banda' });
+  // The app has this one on its cable.
+  w.keyOf(device.id, { shocker: 9, model: 'petrainer' });
+  const page = await open(ANDROID, inApp('#/devices/add/openshock'));
+  await expect.poll(() => page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'USB', 'OpenShock.app', 'Otro servidor']);
+  expect(page.url()).not.toContain(WORD);
   await through(page, BRIDGE);
-  await link(page, /^Next/).waitFor();
-  expect(await link(page, 'Otro hub').count()).toBe(0);
+  await link(page, 'Conectar').waitFor();
+  await fits(page);
+  await shot(page, 'hub-plug-phone');
+  const [hub] = hubs();
+  const { secret } = w.hubs.get(hub.id);
+  const { server, to, ...job } = await intentIn(page);
+  expect({ server, to, ...job }).toEqual({ opens: 'wifi', scheme: 'concurrent', package: 'app.concurrent.android', word: WORD, server: w.origin, hub: hub.id, secret, to: `/devices/add/openshock/hub/${hub.id}`, language: 'es', theme: 'auto', vision: 'normal' });
+
+  const app = await open(ANDROID, { init: usbHub({ firmware: 'openshock', job: { domain: new URL(server).host, secret } }) });
+  await network(app).waitFor();
+  await heading(app, BRIDGE);
+  await fits(app);
+  await shot(app, 'hub-in-app-phone');
+  await type(app);
+  await expect.poll(() => app.evaluate(() => window.__posted), { timeout: 10_000 }).toEqual([{ hello: true }, { saved: true }, { leave: true }]);
+  expect((await settings(app)).backend).toEqual({ domain: new URL(server).host, authToken: secret });
+  const all = (await app.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]))) + JSON.stringify(w.requests);
+  for (const one of [secret, 'contrase', SSID]) expect(all).not.toContain(one);
+
+  await page.goto(w.origin + inApp(`#${to}`, `&hub=${hub.id}&here=${device.id}`).path);
+  await heading(page, 'Hub');
+  await expect.poll(() => page.getByRole('checkbox').evaluateAll((all) => all.map((one) => [one.closest('label').innerText, one.checked]))).toEqual([['Collar', true], ['Nuevo', false]]);
+  expect(new URL(page.url()).search).toBe('');
+  await button(page, 'Conectar').click();
+  await heading(page, 'Collar');
+  expect(hubs()).toMatchObject([{ id: hub.id, deviceIds: [device.id] }]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith('concurrent-unfinished')))).toEqual([]);
+});
+
+it('on a phone a hub that the app was not asked to set up is taken back, and one that it did set up is waited for', async () => {
+  const page = await open(ANDROID, inApp('#/devices/add/openshock/hub'));
+  await link(page, 'Conectar').waitFor();
+  const { secret } = await intentIn(page);
+  await through(page, 'OpenShock');
+  await until(() => hubs().length === 0);
+  await through(page, BRIDGE);
+  await link(page, 'Conectar').waitFor();
+  const [hub] = hubs();
+  const next = await intentIn(page);
+  expect(next.secret).not.toBe(secret);
+  await page.goto(w.origin + inApp(`#/devices/add/openshock/hub/${hub.id}`, `&hub=${hub.id}`).path);
+  await page.getByText('Conectando…').waitFor();
+  await fits(page);
+  await shot(page, 'hub-arriving-phone');
+  w.hubCalls(next.secret);
+  await page.getByLabel('Nombre').waitFor({ timeout: 10_000 });
+  expect(hubs().map(({ id }) => id)).toEqual([hub.id]);
+});
+
+it('on a phone the networks of the hub of a device are changed too, which has its server meanwhile', async () => {
+  const { space, device } = w.seed({ kind: 'openshock', linked: false });
+  const hub = w.hubOf(space, { [device.id]: { shocker: 12345, model: 'caixianlin' } });
+  const page = await open(ANDROID, inApp(`#/devices/${device.id}/connection`));
+  await through(page, 'Redes Wi-Fi');
+  await link(page, 'Conectar').waitFor();
+  const { secret, to } = await intentIn(page);
+  expect(to).toBe(`/devices/${device.id}/connection/network`);
+  expect(w.hubs.get(hub.id)).toMatchObject({ online: true, next: [secret] });
+  await page.goto(w.origin + inApp(`#/devices/${device.id}/connection/network`, `&hub=${hub.id}`).path);
+  await page.getByText('Conectando…').waitFor();
+  w.hubCalls(secret);
+  await heading(page, 'Conexión');
+});
+
+it('on a phone a hub that did not get to the server can be given other networks', async () => {
+  const { space } = w.seed({ kind: 'openshock', linked: false });
+  const hub = w.hubOf(space, {}, { online: false });
+  const page = await open(ANDROID, inApp(`#/devices/add/openshock/hub/${hub.id}`, `&hub=${hub.id}`));
+  await page.getByText('Conectando…').waitFor();
+  await page.clock.install();
+  await until(() => w.hits('GET', /hubs/).length > 1);
+  await page.clock.fastForward(62_000);
+  await alert(page, 'El hub no ha llegado al servidor.');
+  await fits(page);
+  await shot(page, 'hub-not-arrived-phone');
+  await button(page, 'Redes Wi-Fi').click();
+  await link(page, 'Conectar').waitFor();
+  expect(await intentIn(page)).toMatchObject({ opens: 'wifi', hub: hub.id, to: `/devices/add/openshock/hub/${hub.id}` });
+  expect(hubs()).toHaveLength(1);
+});
+
+it('the page in the app says what is wrong with the hub on the cable', async () => {
+  const job = { domain: 'shock.example', secret: 'ch_' + 'x'.repeat(43) };
+  const app = await open(ANDROID, { init: usbHub({ firmware: 'openshock', job, wifi: {} }) });
+  await network(app).waitFor();
+  await network(app).fill(SSID);
+  await app.evaluate(() => window.__plug(false));
+  await app.getByText('Sin cable').waitFor();
+  await fits(app);
+  await shot(app, 'hub-in-app-out-phone');
+  await app.evaluate(() => window.__plug(true));
+  await expect.poll(() => network(app).inputValue()).toBe(SSID);
+  await app.clock.install();
+  await type(app);
+  await until(() => app.evaluate(() => !!window.__settings && window.__settled));
+  await app.clock.fastForward(62_000);
+  await alert(app, 'El hub no entra en la red. Comprueba el nombre y la contraseña.');
+  expect(await password(app).inputValue()).toBe(PASSWORD);
+  await link(app, 'Volver').click();
+  await expect.poll(() => app.evaluate(() => window.__posted.at(-1))).toEqual({ leave: true });
+  const other = await open(ANDROID, { init: usbHub({ job }) });
+  await alert(other, 'Este hub tiene el firmware de PiShock.');
+});
+
+it('is there on every device, and says what it takes where there is no cable', async () => {
+  const agents = { android: ANDROID, iphone: { ...PHONE, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' } };
+  for (const [name, options] of Object.entries(agents)) {
+    // Safari has none.
+    const page = await open(options, { path: '/#/devices/add/openshock', init: 'delete Navigator.prototype.serial' });
+    await expect.poll(() => page.locator('.under .rows a').allInnerTexts()).toEqual([BRIDGE, 'OpenShock.app', 'Otro servidor']);
+    await through(page, BRIDGE);
+    await page.getByText('Hace falta la app de Android, o Chrome o Edge en un ordenador.').waitFor();
+    await link(page, 'App de Android').waitFor();
+    await fits(page);
+    await shot(page, `hub-elsewhere-${name}`);
+  }
+  // An app from before it could do this.
+  const old = await open(ANDROID, { path: '/?android=0&version=0.1.0&revision=21#/devices/add/openshock/hub' });
+  await old.getByText('Hace falta la última versión de la app.').waitFor();
+  expect(hubs()).toEqual([]);
   const demo = await computer(DESKTOP, { path: '/?demo#/devices/add/openshock' });
   await link(demo, 'OpenShock.app').waitFor();
   expect(await link(demo, BRIDGE).count()).toBe(0);

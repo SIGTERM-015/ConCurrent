@@ -94,11 +94,11 @@ export function usePlugged() {
   return { hub, busy, plug };
 }
 
-/** Until it is there. `error` is what went wrong before the hub went away, and `class` the one of the screen that comes next. */
-export function NoHub({ back, title, class: look, busy, plug, error = null }: { back: Back; title: string; class?: string; error?: string | null } & Pick<ReturnType<typeof usePlugged>, 'busy' | 'plug'>) {
+/** Until it is there. `error` is what went wrong before the hub went away. */
+export function NoHub({ busy, plug, error = null }: { error?: string | null } & Pick<ReturnType<typeof usePlugged>, 'busy' | 'plug'>) {
   const { at, keys, problem } = useComputer();
   return (
-    <Under {...(look && { class: look })} back={back} title={title}>
+    <>
       {(at !== 'out' || keys.length > 0) && (
         <p class="sub pad" role="status">
           {AT[at]}
@@ -112,7 +112,7 @@ export function NoHub({ back, title, class: look, busy, plug, error = null }: { 
           </button>
         </div>
       )}
-    </Under>
+    </>
   );
 }
 
@@ -154,7 +154,12 @@ export function ConnectHub({ api, back, only, onDone }: Props) {
       </Under>
     );
 
-  if (!hub) return <NoHub back={back} title="USB" busy={busy} plug={plug} />;
+  if (!hub)
+    return (
+      <Under back={back} title="USB">
+        <NoHub busy={busy} plug={plug} />
+      </Under>
+    );
   return (
     <Pairing
       key={hub.firmware}

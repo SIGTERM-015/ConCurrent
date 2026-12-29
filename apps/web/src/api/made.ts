@@ -92,6 +92,8 @@ export class Begun {
   }
   /** The hubs that never got their settings. One that was connected did, although nobody heard it. */
   private async takeBackHubs() {
+    // The Android app may have done it for this page meanwhile: `forgetHub`.
+    this.saved.hubs = storedAt(this.at).read()?.hubs ?? this.hubs;
     for (const one of this.hubs) {
       const view = await this.api.hubView(one.space, one.id).catch((e) => void whyGone(e));
       if (view && !view.online && view.firmware === null) await this.api.deleteConnection(one.space, one.id).catch(whyGone);
@@ -102,6 +104,8 @@ export class Begun {
   async takeBack(chosen: readonly string[] = []) {
     let gone = await this.takeBackKeys();
     await this.takeBackHubs();
+    // With nothing left, nothing is kept.
+    this.write({});
     if (!this.devices.length) return gone;
     const there = await this.api.devices();
     for (const one of this.devices) {
@@ -160,6 +164,14 @@ export async function cleanUp(api: ApiClient, userId: string): Promise<boolean> 
   leaving = Promise.resolve(false);
   const changed = await mine;
   return (await takeLeft(api, userId)) || changed;
+}
+
+/** The Android app gave this hub its settings, in the place of the page that made it. */
+export function forgetHub(id: string) {
+  for (const at of allSaved()) {
+    const saved = storedAt(at).read();
+    if (saved?.hubs.some((one) => one.id === id)) storedAt(at).write({ ...saved, hubs: saved.hubs.filter((one) => one.id !== id) });
+  }
 }
 
 type Making = { name: string; kind: DriverKind; before: readonly string[]; id?: string };

@@ -6,7 +6,7 @@ import type { ApiClient, Device } from '../api/client';
 import { canPlug, computer } from '../cable/computer';
 import { has } from '../cable/match';
 import { band, canUseBand } from '../control/heart';
-import { inApp } from '../control/notice';
+import { inApp, setUpUsb } from '../control/notice';
 import { installed } from '../control/update';
 import { BRIDGE, OPENSHOCK_APP, providerName, wayLabel } from '../ui/format';
 import { t } from '../ui/language';
@@ -16,7 +16,8 @@ import { Row } from '../ui/row';
 import { type Back, hrefTo, Under } from '../ui/screen';
 import { CodeForm } from './Welcome';
 import { ConnectHub } from './ConnectHub';
-import { HubWifi, useHasHub } from './HubWifi';
+import { HubWifi } from './HubWifi';
+import { CONNECT, PLUG_IN } from './Networks';
 import { Setup, type Done } from './Setup';
 
 const ADD = t('Añadir', 'Add');
@@ -27,12 +28,12 @@ const onPhone = (kind: DriverKind) => inApp() && (installed()?.revision ?? Infin
 const canUsb = (api: ApiClient, kind: DriverKind) => api.kind === 'http' && (canPlug() || onPhone(kind));
 
 type Way = { at: string; label: string };
-/** The ways that a hub with this firmware can have from here. A device only gets those that it lacks. `hub` is that some hub can have this server as its own. */
-export function waysFor(api: ApiClient, kind: DriverKind, device?: Device, hub = canPlug()): Way[] {
+/** The ways that a hub with this firmware can have. A device only gets those that it lacks. */
+export function waysFor(api: ApiClient, kind: DriverKind, device?: Device): Way[] {
   const usb = canUsb(api, kind) && !(device && computer.keys.some((key) => key.device === device.id));
   const account = !device || !has(device, 'wifi');
   return [
-    ...(account && hub && kind === 'openshock' && api.kind === 'http' ? [{ at: 'hub', label: BRIDGE }] : []),
+    ...(account && kind === 'openshock' && api.kind === 'http' ? [{ at: 'hub', label: BRIDGE }] : []),
     ...(usb ? [{ at: 'usb', label: wayLabel.usb }] : []),
     ...(!account ? [] : kind === 'pishock' ? [{ at: 'wifi', label: wayLabel.wifi }] : [{ at: 'wifi', label: OPENSHOCK_APP }, { at: 'server', label: t('Otro servidor', 'Another server') }]),
   ];
@@ -71,10 +72,8 @@ type AddWayProps = { api: ApiClient; userId: string; base: readonly string[]; at
 export function AddWay({ api, userId, base, at, back, title, kind, device, onDone }: AddWayProps) {
   const [asked, ...rest] = at;
   // The one that is being added is there by the time that its step ends.
-  const [all] = useState(() => waysFor(api, kind, device, true));
-  const hasHub = useHasHub(api, device, !canPlug() && all.some((one) => one.at === 'hub'));
-  const ways = all.filter((one) => one.at !== 'hub' || canPlug() || hasHub);
-  const way = all.find((one) => one.at === asked);
+  const [ways] = useState(() => waysFor(api, kind, device));
+  const way = ways.find((one) => one.at === asked);
   // It has all of them already, so there is nothing to add.
   useEffect(() => void (ways.length || location.replace(back.to)), []);
   const above = ways.length === 1 ? back : { to: hrefTo(...base), label: title };
@@ -85,28 +84,35 @@ export function AddWay({ api, userId, base, at, back, title, kind, device, onDon
   if (!ways.length) return null;
   return (
     <Under back={back} title={title}>
-      {hasHub === null ? (
-        // It would come on top of the others, under a finger that is on its way.
-        <Loading />
-      ) : (
-        <div class="rows">
-          {ways.map((one) => (
-            <Row key={one.at} to={hrefTo(...base, one.at)} title={one.label} />
-          ))}
-        </div>
-      )}
+      <div class="rows">
+        {ways.map((one) => (
+          <Row key={one.at} to={hrefTo(...base, one.at)} title={one.label} />
+        ))}
+      </div>
     </Under>
   );
 }
 
-/** The Android app has the hub, and a page cannot open its set-up: plugging the hub in does, or the notification of a hub that is there. */
+/** The Android app has the hub. One that cannot open its set-up from here opens it when the hub is plugged in, or from its notification. */
 function PlugIntoPhone({ back }: { back: Back }) {
+  const open = setUpUsb();
   return (
     <Under back={back} title={wayLabel.usb}>
-      <ol class="steps">
-        <li>{t('Conecta el hub a este móvil', 'Plug the hub into this phone')}</li>
-        <li>{t('Abre su notificación', 'Open its notification')}</li>
-      </ol>
+      {open ? (
+        <>
+          <p class="sub pad">{PLUG_IN}</p>
+          <div class="actions">
+            <a class="action" href={open}>
+              {CONNECT}
+            </a>
+          </div>
+        </>
+      ) : (
+        <ol class="steps">
+          <li>{PLUG_IN}</li>
+          <li>{t('Abre su notificación', 'Open its notification')}</li>
+        </ol>
+      )}
     </Under>
   );
 }

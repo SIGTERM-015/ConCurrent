@@ -71,10 +71,11 @@ This driver has only been tested against a stand-in of its API. The one of PiSho
 
 A hub with OpenShock can have ConCurrent instead of OpenShock.app as its server. Source: the [firmware](https://github.com/OpenShock/Firmware) 1.6.0 (`6c4e48d`) and its [messages](https://github.com/OpenShock/flatbuffers-schemas). The routes are in the [API](api.md#hub-with-this-server-as-its-own), and how the orders get there in [Architecture](architecture.md#device-sessions-and-pulses).
 
-- It is told over its cable, in one command: `$jsonconfig` with the network, the name of the server (`backend.domain`) and the token (`backend.authToken`). It saves them and starts again. What is left out goes back to its default, so the pin of the radio (`$rftxpin`), the stop button (`$estop enabled`, `$estop pin`), the name (`$hostname`) and `$keepalive` are asked first and sent back. The networks that it had go away: they can only be read with their passwords.
+- It is told over its cable, in one command: `$jsonconfig` with its networks, the name of the server (`backend.domain`) and the token (`backend.authToken`). It saves them and starts again. What is left out goes back to its default, so the pin of the radio (`$rftxpin`), the stop button (`$estop enabled`, `$estop pin`), the name (`$hostname`) and `$keepalive` are asked first and sent back. The networks go in whole too, so they are read first with `$networks`, which prints them with their passwords, and are sent back as the hub said them, with how each one is protected (`authMode`) and its antenna (`bssid`). The page shows their names and nothing else.
 - The cable is the only way to change its server. The page that the hub opens on its own network shows the address and does not let anybody change it (`frontend/src/lib/components/sections/BackendSection.svelte`).
 - Its own command `domain` also changes the server, but only while the hub is on a network, and it keeps the token that it had for the one before.
-- The hub reads its cable every few milliseconds into 256 bytes, so a long line goes in pieces.
+- The hub reads its cable every few milliseconds into 256 bytes, so a long line goes in pieces. A line of more than 4096 is thrown away.
+- It joins the strongest of its networks that it finds, and when that fails the next one. When it finds none it looks again every 2 minutes. It opens its own network only without a stored network or without a token, not when it is out of reach (`src/captiveportal/Manager.cpp`). In 1.6.0 that network has no password, and whoever is on it can send to the shockers, so ConCurrent does not turn on `alwaysEnabled`.
 - It has one server. In OpenShock.app it is offline from then on, and nothing there reaches it. `$factoryreset` takes all of it back, the network too, and then the hub opens its own set-up network again.
 - It asks for its server at most every 20 seconds, and waits for 5 minutes after a token that is refused.
 - An order has the model, the number, the type, the level and up to 65535 ms. A new one takes the place of the one before for the same shocker, also of one that came over the cable. `Stop` is a real command. The trigger `EmergencyStop` is not used: 1.6.0 ignores it on a hub without a stop button.
@@ -119,7 +120,7 @@ Neither of them says that the shocker heard an order. `Command sent` only means 
 - A command that begins with `$` is not echoed. Its answers begin with `$SYS$|`.
 - `$rftransmit` always takes its five fields, for a stop too (`"intensity":0,"durationMs":300`). An order replaces the one before for the same shocker and model.
 - Its radio does not wait for the network. An order in the first moments is only refused.
-- Never send it `jsonconfig`, `rawconfig`, `networks` or a bare `authtoken`. They print secrets.
+- Never send it a bare `jsonconfig`, `rawconfig` or `authtoken`. They print secrets. `networks` prints the Wi-Fi passwords, and only the set-up of [ConCurrent Bridge](#openshock-with-this-server-as-its-own) asks it.
 
 #### Pairing
 

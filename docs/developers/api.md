@@ -97,8 +97,8 @@ The space owner manages connections under `/spaces/{spaceId}/connections`:
 
 A hub with OpenShock can have ConCurrent as its server instead of OpenShock.app. In the app this is [ConCurrent Bridge](../guide/bridge.md). Its devices then have the way `wifi` without any account, and `hub: true` on it in `ways`. The space owner manages it:
 
-- `PUT /spaces/{spaceId}/hubs/{hubId}` with `{ name }` makes it and answers with `HubCreated`: the connection, and its `secret` (`ch_...`), which is shown once and kept as a hash. The id is a UUID of your own, so the request can be repeated. For a hub that is there it makes another secret, and the one before ends at once with its socket. `404 not_found` when the id is of something else.
-- `GET /spaces/{spaceId}/hubs/{hubId}` returns `{ online, firmware }` (`HubView`). `firmware` is the version that it said when it last connected, and `null` until it connects with the secret that it has now.
+- `PUT /spaces/{spaceId}/hubs/{hubId}` with `{ name }` makes it and answers with `HubCreated`: the connection, and its `secret` (`ch_...`), which is shown once and kept as a hash. The id is a UUID of your own, so the request can be repeated. For a hub that is there it makes another secret. The one before goes on working until the hub comes with the new one, and then it ends with its socket, so nothing is lost when the hub is never told. Of those that a hub never came with, the last 8 count. `404 not_found` when the id is of something else.
+- `GET /spaces/{spaceId}/hubs/{hubId}` returns `{ online, firmware, pending }` (`HubView`). `firmware` is the version that it said when it last connected, and `null` until it connects for the first time. `pending` is `true` while there is a secret that it has not come with yet.
 - `DELETE /spaces/{spaceId}/connections/{connectionId}` removes it, as an account.
 - `PUT /devices/{deviceId}/link` with `{ connectionId: hubId, remoteId: "radio:caixianlin:12345" }` puts a shocker of the hub on a device. The hub does not know which shockers it has, so nothing checks the number. A device with cable keys keeps those with the same number.
 
