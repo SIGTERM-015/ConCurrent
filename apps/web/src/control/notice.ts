@@ -65,6 +65,11 @@ export const offlineLink = () => (panel.read() ? appIntent('offline', inNightlyA
 const notices = storedJson('concurrent-notices', z.record(z.string(), z.object({ key: z.string(), push: z.string() }).nullable()), {});
 type Notice = ReturnType<typeof notices.read>[string];
 const save = (id: string, notice: Notice) => notices.write({ ...notices.read(), [id]: notice });
+/** As if nobody had been asked, so it is offered again. */
+function forget(id: string) {
+  const { [id]: _, ...others } = notices.read();
+  notices.write(others);
+}
 
 /**
  * What the browser lets this page do. It changes by itself: once Chrome hands the notifications to the Android app, the
@@ -88,8 +93,16 @@ export async function subscribe(api: ApiClient, page: ServiceWorkerRegistration)
   });
 }
 
+/** One at a time: the key of each takes the place of the one before, here and in the server. */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(act: () => Promise<T>): Promise<T> {
+  const mine = turn.then(act, act);
+  turn = mine;
+  return mine;
+}
 /** False when the phone does not let the app show notifications. */
-export async function startNotice(api: ApiClient, device: Device): Promise<boolean> {
+export const startNotice = (api: ApiClient, device: Device) => inTurn(() => start(api, device));
+async function start(api: ApiClient, device: Device): Promise<boolean> {
   if ((await Notification.requestPermission()) !== 'granted') {
     save(device.id, null);
     return false;
@@ -98,33 +111,40 @@ export async function startNotice(api: ApiClient, device: Device): Promise<boole
   const push = (await subscribe(api, page)).endpoint;
   const before = notices.read()[device.id];
   const { id, secret } = await api.createKey(device.id, { name: t('Notificación de Android', 'Android notification'), notice: { push } });
-  // First, so that what the app draws with the key is already in it.
-  await tellLooks();
-  await hand(page, `worn-key~${device.id}~${secret}`);
+  try {
+    // First, so that what the app draws with the key is already in it.
+    await tellLooks();
+    await hand(page, `worn-key~${device.id}~${secret}`);
+  } catch (error) {
+    // The app does not have it. The one before is only good if it was for another address.
+    await api.revokeKey(device.id, id).catch(() => {});
+    if (before?.push === push) forget(device.id);
+    throw error;
+  }
   save(device.id, { key: id, push });
-  if (before) await api.revokeKey(device.id, before.key).catch(() => {});
+  // One with another address, which the server does not take for the same phone.
+  if (before && before.push !== push) await api.revokeKey(device.id, before.key).catch(() => {});
   return true;
 }
 
 /** They do not want it. */
 export const refuseNotice = (device: Device) => save(device.id, null);
 
-/** Somebody took this key back. If it was the one of this phone, that is a no, and it does not ask for another. */
-export const noticeGone = (device: Pick<Device, 'id'>, key: string) => notices.read()[device.id]?.key === key && save(device.id, null);
-
 /** Its key goes, and with it the notification. */
-export async function endNotice(api: ApiClient, device: Device) {
+export const endNotice = (api: ApiClient, device: Device) => inTurn(() => end(api, device));
+async function end(api: ApiClient, device: Device) {
   const notice = notices.read()[device.id];
   if (notice) await api.revokeKey(device.id, notice.key).catch((error) => { if (error?.status !== 404) throw error; });
   save(device.id, null);
 }
 
 /** For who already took it. Browsers change the address of a subscription now and then, and an app installed again has no key. */
-export async function renewNotice(api: ApiClient, device: Device) {
+export const renewNotice = (api: ApiClient, device: Device) => inTurn(() => renew(api, device));
+async function renew(api: ApiClient, device: Device) {
   const notice = notices.read()[device.id];
   if (!notice || !inApp() || permission() !== 'granted') return;
-  // An app installed again leaves its old key behind. One that is not there was taken back, here or on another phone.
-  if (!(await api.keys(device.id)).some((key) => key.id === notice.key)) return void noticeGone(device, notice.key);
+  // An app installed again leaves its old key behind. One that is not there ended, as when the phone was off for a month.
+  if (!(await api.keys(device.id)).some((key) => key.id === notice.key)) return forget(device.id);
   const now = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-  if (now?.endpoint !== notice.push) await startNotice(api, device);
+  if (now?.endpoint !== notice.push) await start(api, device);
 }

@@ -21,6 +21,7 @@ import { body } from './http';
 import { wake } from './push';
 
 export const KEY_PREFIX = 'ck_';
+const DAY_MS = 86_400_000;
 
 type Row = {
   id: string;
@@ -29,11 +30,14 @@ type Row = {
   userId: string;
   name: string;
   shot: string | null;
+  widget: number;
   notice: number;
   push: string | null;
   cable: number | null;
   secretHash: string;
   createdAt: number;
+  /** To the day, and only of what a phone uses by itself: widgets and notifications. */
+  usedAt: number | null;
 };
 
 function canCreateShot(grant: Grant, owner: boolean, shot: DeviceKeyShot): string | null {
@@ -86,10 +90,12 @@ export async function verifyDeviceKey(
   if (!token.startsWith(KEY_PREFIX) || token.length < KEY_PREFIX.length + 32 || token.length > 128) return null;
   const secretHash = await hashSecret(token);
   const row = await db
-    .prepare('SELECT id, spaceId, deviceId, userId, shot, notice, cable FROM device_keys WHERE secretHash=?')
+    .prepare('SELECT id, deviceId, userId, shot, widget, notice, cable, usedAt FROM device_keys WHERE secretHash=?')
     .bind(secretHash)
-    .first<Pick<Row, 'id' | 'spaceId' | 'deviceId' | 'userId' | 'shot' | 'notice' | 'cable'>>();
+    .first<Pick<Row, 'id' | 'deviceId' | 'userId' | 'shot' | 'widget' | 'notice' | 'cable' | 'usedAt'>>();
   if (!row) return null;
+  const now = Date.now();
+  if ((row.widget || row.notice) && (row.usedAt ?? 0) < now - DAY_MS) await db.prepare('UPDATE device_keys SET usedAt=? WHERE id=?').bind(now, row.id).run();
   return {
     kind: 'device_key',
     id: row.id,
@@ -102,13 +108,14 @@ export async function verifyDeviceKey(
   };
 }
 
-function view(row: Pick<Row, 'id' | 'deviceId' | 'userId' | 'name' | 'shot' | 'notice' | 'cable' | 'createdAt'>): DeviceKeyView {
+function view(row: Pick<Row, 'id' | 'deviceId' | 'userId' | 'name' | 'shot' | 'widget' | 'notice' | 'cable' | 'createdAt'>): DeviceKeyView {
   return {
     id: row.id,
     deviceId: row.deviceId,
     userId: row.userId,
     name: row.name,
     shot: parseShot(row.shot),
+    widget: row.widget === 1,
     notice: row.notice === 1,
     cable: row.cable !== null,
     createdAt: new Date(row.createdAt).toISOString(),
@@ -132,12 +139,12 @@ deviceKeys.get(listPath, async (c) => {
   const { actor, deviceId, permission } = await memberDeviceAccess(c);
   const query = permission.owner
     ? c.env.DB.prepare(
-        'SELECT id, spaceId, deviceId, userId, name, shot, notice, cable, createdAt FROM device_keys WHERE deviceId=? ORDER BY createdAt, id',
+        'SELECT id, spaceId, deviceId, userId, name, shot, widget, notice, cable, createdAt FROM device_keys WHERE deviceId=? ORDER BY createdAt, id',
       ).bind(deviceId)
     : c.env.DB.prepare(
-        'SELECT id, spaceId, deviceId, userId, name, shot, notice, cable, createdAt FROM device_keys WHERE deviceId=? AND userId=? ORDER BY createdAt, id',
+        'SELECT id, spaceId, deviceId, userId, name, shot, widget, notice, cable, createdAt FROM device_keys WHERE deviceId=? AND userId=? ORDER BY createdAt, id',
       ).bind(deviceId, actor.id);
-  const rows = await query.all<Omit<Row, 'secretHash' | 'push'>>();
+  const rows = await query.all<Omit<Row, 'secretHash' | 'push' | 'usedAt'>>();
   return c.json(rows.results.map(view));
 });
 
@@ -160,6 +167,7 @@ deviceKeys.post(listPath, async (c) => {
     userId: actor.id,
     name: input.name,
     shot: shot ? JSON.stringify(shot) : null,
+    widget: input.widget ? 1 : 0,
     notice: input.notice ? 1 : 0,
     push: input.notice?.push ?? null,
     cable: input.cable?.shocker ?? null,
@@ -167,16 +175,26 @@ deviceKeys.post(listPath, async (c) => {
     createdAt: Date.now(),
   };
   const save = (where = 'true', ...values: unknown[]) =>
-    c.env.DB.prepare(`INSERT INTO device_keys(id, spaceId, deviceId, userId, name, shot, notice, push, cable, model, secretHash, createdAt) SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE ${where}`)
-      .bind(row.id, row.spaceId, row.deviceId, row.userId, row.name, row.shot, row.notice, row.push, row.cable, row.model, secretHash, row.createdAt, ...values);
+    c.env.DB.prepare(`INSERT INTO device_keys(id, spaceId, deviceId, userId, name, shot, widget, notice, push, cable, model, secretHash, createdAt) SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${where}`)
+      .bind(row.id, row.spaceId, row.deviceId, row.userId, row.name, row.shot, row.widget, row.notice, row.push, row.cable, row.model, secretHash, row.createdAt, ...values);
   if (input.cable) {
     await saveCableKey(c.env, deviceId, input.cable, { id: row.id, save });
     // The device has another way to its hub.
     await refreshAll(c.env, [deviceId]);
+  } else if (row.push) {
+    // A browser has one address, so this takes the place of the one that its phone had, also when nobody there remembers it.
+    await c.env.DB.batch([c.env.DB.prepare('DELETE FROM device_keys WHERE deviceId=? AND push=?').bind(deviceId, row.push), save()]);
   } else await save().run();
   c.header('Cache-Control', 'no-store');
   return c.json({ ...view(row), secret } satisfies DeviceKeyCreated, 201);
 });
+
+/** A phone uses the key of a widget or a notification every quarter of an hour, and the first time as soon as it has it. */
+const NEVER_USED_MS = DAY_MS;
+const LEFT_MS = 30 * DAY_MS;
+/** The keys that a phone never got, and those that it left behind: the app was removed, its data deleted or the phone is no more. */
+export const sweepKeys = (db: D1Database, now: number) =>
+  db.prepare('DELETE FROM device_keys WHERE (widget=1 OR notice=1) AND CASE WHEN usedAt IS NULL THEN createdAt<?1 ELSE usedAt<?2 END').bind(now - NEVER_USED_MS, now - LEFT_MS).run();
 
 /** A widget that goes takes its key with it, and so does a phone that turns its cable off. It has the secret, and not the id. */
 deviceKeys.delete(listPath + '/self', async (c) => {

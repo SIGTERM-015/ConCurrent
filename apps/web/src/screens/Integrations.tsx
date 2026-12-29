@@ -1,4 +1,4 @@
-// What uses the devices and is not a person: API keys, programs authorised with OAuth, webhooks, buttons and widgets. A section of Access that folds.
+// What uses the devices and is not a person: API keys, programs authorised with OAuth, webhooks and buttons. A section of Access that folds.
 import { docsOf, type DeviceKeyView, type Grant, type IntegrationView } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -37,7 +37,8 @@ export function usePrograms(api: ApiClient, devices: readonly Device[]) {
     const programs = new Map<string, Program>();
     for (const { id: deviceId, integrations } of all)
       for (const { grant, ...one } of integrations) programs.set(one.id, { ...one, on: [...(programs.get(one.id)?.on ?? []), { deviceId, grant }] });
-    return { programs: [...programs.values()], buttons: all.flatMap(({ keys }) => keys.filter((key) => !key.cable)) };
+    // The widgets, the notification and the USB of a phone are of that phone, which has where to turn each one off.
+    return { programs: [...programs.values()], buttons: all.flatMap(({ keys }) => keys.filter((key) => !key.widget && !key.notice && !key.cable)) };
   });
   useEffect(() => void reading.load(), [api, devices]);
   return reading;
@@ -133,7 +134,7 @@ export function Integrations({ api, devices: all, owner, asked, onChanged }: Pro
                 ))}
               </div>
             </Group>
-            <Group title={t('Botones y widgets', 'Buttons and widgets')} some={read.buttons.length}>
+            <Group title={t('Botones', 'Buttons')} some={read.buttons.length}>
               <Buttons api={api} devices={devices} keys={read.buttons} people={owner?.people ?? []} onChanged={load} />
             </Group>
           </div>

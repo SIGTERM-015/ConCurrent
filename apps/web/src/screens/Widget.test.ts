@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { returnIntent, widgetRequest } from './Widget';
 
-const key = { id: 'k', deviceId: 'd', userId: 'ada', name: 'Widget', notice: false, cable: false, createdAt: '2026-01-01T00:00:00.000Z', secret: 'ck_secret' };
+const key = { id: 'k', deviceId: 'd', userId: 'ada', name: 'Widget', widget: true, notice: false, cable: false, createdAt: '2026-01-01T00:00:00.000Z', secret: 'ck_secret' };
 const request = { widget: '7', state: 'nonce-of-the-widget', nightly: false };
 
 describe('the Android widget page', () => {

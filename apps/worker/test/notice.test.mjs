@@ -44,7 +44,7 @@ it('gives such a key to the owner only, for an address of a browser only', async
   for (const bad of ['http://fcm.googleapis.com/x', 'https://example.com/x', 'https://fcm.googleapis.com.example.com/x', 'https://evilfcm.googleapis.com/x', 'nonsense'])
     expect((await call(f.device + '/keys', owner, 'POST', { name: 'Phone', notice: { push: bad } })).status, bad).toBe(400);
   const shot = { mode: 'vibrate', intensity: 20, durationMs: 1000 };
-  expect((await call(f.device + '/keys', owner, 'POST', { name: 'Phone', shot, notice })).status).toBe(400);
+  for (const other of [{ shot }, { widget: true }]) expect((await call(f.device + '/keys', owner, 'POST', { name: 'Phone', ...other, notice })).status).toBe(400);
   // A widget's key does not get these rights.
   const widget = await json(f.device + '/keys', owner, 'POST', { name: 'Widget', shot }, 201);
   expect((await call(f.device, widget.secret, 'PATCH', { worn: false })).status).toBe(403);
@@ -128,4 +128,44 @@ it('changes the device even if the push service is down', async () => {
   await phone('a');
   provider.pushStatus = 503;
   expect(await json(f.device, owner, 'PATCH', { worn: false })).toMatchObject({ worn: false });
+});
+
+it('has one key for each phone on a device, also when nobody there remembers the one before', async () => {
+  const [first, other] = [await phone('a'), await phone('b')];
+  const second = await phone('a');
+  expect((await json(f.device + '/keys')).map(({ id }) => id).sort()).toEqual([other.id, second.id].sort());
+  expect((await call(f.device, first.secret)).status).toBe(401);
+  await json(f.device, second.secret);
+  // The same phone has another device too.
+  const more = (await json(f.space + '/devices', owner, 'POST', { name: 'Other', kind: 'pishock' }, 201)).id;
+  await json(`/devices/${more}/keys`, owner, 'POST', { name: 'Phone', notice: { push: push('a') } }, 201);
+  await json(f.device, second.secret);
+});
+
+it('forgets every day what a phone never got or left behind, and nothing that somebody has in use', async () => {
+  const DAY = 86_400_000;
+  const shot = { mode: 'vibrate', intensity: 20, durationMs: 1000 };
+  const make = (name, more) => json(f.device + '/keys', owner, 'POST', { name, ...more }, 201);
+  const all = {
+    lost: await make('lost', { shot, widget: true }),
+    justMade: await make('justMade', { shot, widget: true }),
+    used: await make('used', { shot, widget: true }),
+    leftWidget: await make('leftWidget', { shot, widget: true }),
+    leftNotice: await phone('left'),
+    // Whoever has the address of a button may use it once a year.
+    button: await make('button', { shot }),
+    cable: await make('cable', { cable: { shocker: 7 } }),
+  };
+  expect([all.used.widget, all.button.widget]).toEqual([true, false]);
+  await Promise.all([all.used, all.leftWidget, all.leftNotice].map(({ secret }) => json(f.device + '/state', secret)));
+  const set = (what, ago, ...keys) => w.db.batch(keys.map(({ id }) => w.db.prepare(`UPDATE device_keys SET ${what}=? WHERE id=?`).bind(Date.now() - ago * DAY, id)));
+  await set('createdAt', 400, all.lost, all.used, all.leftWidget, all.leftNotice, all.button, all.cable);
+  await set('usedAt', 31, all.leftWidget, all.leftNotice);
+  await set('usedAt', 29, all.used);
+  // It is used again, so its month begins again.
+  await json(f.device + '/state', all.used.secret);
+  expect(Date.now() - (await w.db.prepare('SELECT usedAt FROM device_keys WHERE id=?').bind(all.used.id).first('usedAt'))).toBeLessThan(DAY);
+  await (await w.mf.getWorker()).scheduled({ cron: '17 4 * * *' });
+  const left = (await json(f.device + '/keys')).map(({ id }) => id).sort();
+  expect(left).toEqual([all.justMade, all.used, all.button, all.cable].map(({ id }) => id).sort());
 });

@@ -70,28 +70,20 @@ it('turns it on from the light, and makes another key when the app was installed
   expect(w.keys[0].id).not.toBe(first.id);
 });
 
-it('is off here too once its key is removed from the device, on this phone or on another', async () => {
+it('is offered again when its key ended, and makes none by itself', async () => {
   w.seed();
   const page = await openApp();
-  const turnOn = async (keysMade) => {
-    await light(page);
-    await row(page, /^Notificación en este móvil/).click();
-    await until(() => keys().length === keysMade && w.keys.length === 1);
-  };
   await linked(page);
-  await turnOn(1);
-  await page.evaluate(() => (location.hash = '#/access/integrations'));
-  await row(page, 'Quitar Notificación de Android').click();
-  await until(() => w.keys.length === 0);
-  await row(page, 'Control').click();
-  await turnOn(2);
+  await light(page);
+  await row(page, /^Notificación en este móvil/).click();
+  await until(() => w.keys.length === 1);
   w.keys = [];
   await page.goto(w.origin + '/?android=1');
   await linked(page);
-  await page.waitForTimeout(200);
-  await light(page);
-  await row(page, /^Notificación en este móvil/).waitFor();
-  expect(keys().length).toBe(2);
+  await page.getByText('Ten una notificación mientras lo llevas puesto.').waitFor();
+  expect(keys().length).toBe(1);
+  await page.getByRole('button', { name: 'Activar' }).click();
+  await until(() => w.keys.length === 1);
 });
 
 it('offers it to who already wears the device, and again when the app lacks the permission', async () => {
@@ -167,4 +159,33 @@ it('says so when the phone does not allow it, and offers nothing in a browser', 
   await light(browser);
   await row(browser, /^Me lo quito/).waitFor();
   expect(await row(browser, /otificación/).count()).toBe(0);
+});
+
+it('leaves one key however many times it is turned on, also when the app or the network fail half way', async () => {
+  const { device } = w.seed();
+  const page = await openApp();
+  await linked(page);
+  // The app does not take it: Chrome refuses to show what the page hands over.
+  await page.evaluate(async () => {
+    const at = await navigator.serviceWorker.ready;
+    window.__show = at.showNotification;
+    at.showNotification = async () => { throw new TypeError('No notification permission'); };
+  });
+  for (let i = 1; i <= 3; i++) {
+    await light(page);
+    await row(page, /^Notificación en este móvil/).click();
+    await until(() => keys().length === i);
+    await page.waitForTimeout(150);
+  }
+  expect(w.keys.length).toBeLessThanOrEqual(1);
+  await page.evaluate(async () => ((await navigator.serviceWorker.ready).showNotification = window.__show));
+  // The browser forgot what it had, as when somebody clears its data.
+  await page.evaluate(() => localStorage.removeItem('concurrent-notices'));
+  await page.reload();
+  await linked(page);
+  await light(page);
+  await row(page, /^Notificación en este móvil/).click();
+  await until(() => keys().length === 4);
+  await page.waitForTimeout(150);
+  expect(w.keys.map((key) => key.deviceId)).toEqual([device.id]);
 });

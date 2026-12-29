@@ -51,7 +51,7 @@ function people() {
   const cuff = { ...device, id: 'cuff', name: 'Cuff' };
   w.devices.push(cuff);
   w.connections[0].deviceIds.push(cuff.id);
-  w.keys.push({ id: 'usb', deviceId: device.id, userId: 'ada', name: 'Pixel 9', shot: null, notice: false, cable: true, createdAt: '2026-01-01T00:00:00.000Z' });
+  w.keys.push({ id: 'usb', deviceId: device.id, userId: 'ada', name: 'Pixel 9', shot: null, widget: false, notice: false, cable: true, createdAt: '2026-01-01T00:00:00.000Z' });
   device.usb = true;
   const add = (id, name, general, own = {}) => w.members.push({ spaceId: space.id, userId: id, name, general, follows: [device.id, cuff.id].filter((one) => !own[one]), grants: { [device.id]: general, [cuff.id]: general, ...own } });
   add('vera', 'Vera', grant, { [cuff.id]: { ...grant, sound: false, maxIntensity: 15 } });

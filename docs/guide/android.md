@@ -38,7 +38,7 @@ On the home screen:
 - Tap the status line (`Idle`, `Running · 20%`, `Busy`, `Offline`) to refresh it. Tap anywhere else on the widget to open ConCurrent.
 - The widget follows your phone's light or dark theme and the **Language** and **Colours** chosen in **Your account**.
 
-A widget can do what you may do at that moment and no more. To take one back, remove it from the home screen or open **Integrations** in **Access**.
+A widget can do what you may do at that moment and no more. To take one back, remove it from the home screen. If you uninstall the app, or leave the phone off for a month, its widgets stop working by themselves.
 
 ## Notification while wearing a device
 
@@ -97,4 +97,4 @@ There is no native iOS app. A button made with Apple's **Shortcuts** app works f
 4. Tap **Show More** and change the method from GET to **POST**. GET returns `405`, so link previews never trigger it.
 5. In the shortcut details, tap **Add to Home Screen**.
 
-Anyone with that address can trigger that one button within your current permission. To revoke a button, open **Integrations** in **Access** and tap **Remove** next to it under **Buttons and widgets**. Android widgets and the notification of a phone are in the same list, and a widget you take off the home screen leaves it by itself. The owner of a device sees everybody's.
+Anyone with that address can trigger that one button within your current permission. To revoke a button, open **Integrations** in **Access** and tap **Remove** next to it under **Buttons**. The owner of a device sees everybody's.
