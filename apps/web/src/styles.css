@@ -128,8 +128,9 @@ h1, h2, h3 { font-weight: normal; font-family: var(--serif); }
 .stop-failed :focus-visible { outline-color: currentColor; }
 .top-end { display: flex; align-items: center; gap: 4px; }
 .account { position: relative; width: 44px; height: 44px; color: var(--muted); }
+.account[aria-current='page'] { color: var(--ink); }
 .account .dot { position: absolute; top: 8px; right: 9px; }
-:is(.account, dialog) .dot { flex: none; border: 0; background: var(--live); }
+:is(.account, .row) .dot { flex: none; border: 0; background: var(--live); }
 :root:has(.strip) { --strip-h: 58px; }
 :root:has(.stop-failed) { --notice-h: 82px; }
 .strip { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 5vw; background: var(--peach); color: var(--ink); font-size: 14px; }
@@ -404,6 +405,8 @@ input.switch { appearance: none; margin: 0; cursor: pointer; }
 .plain { border: 1px solid var(--hair); flex: none; }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 20px; }
 .spaced { margin-top: 16px; }
+/* Away from what is done every day. */
+.actions.far { margin-top: 64px; }
 .grow { flex: 1; min-width: 0; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .error { color: var(--bad); }
@@ -471,7 +474,7 @@ dialog .x { min-width: 44px; margin-right: -14px; font-size: 26px; }
 dialog p { margin: 12px 0; color: var(--muted); }
 dialog p.error { color: var(--bad); }
 .says { font: italic 21px/1.3 var(--serif); }
-dialog .whose { margin: 4px 0 0; overflow-wrap: anywhere; }
+.whose { color: var(--muted); overflow-wrap: anywhere; }
 dialog .rows { margin: 22px 0 -14px; }
 dialog .rows .row { min-height: 56px; padding: 6px 0; text-decoration: none; }
 dialog .rows .row:last-child { border-bottom: 0; }
@@ -479,10 +482,10 @@ dialog .rows strong { font-size: 21px; }
 dialog .rows .row:has(small) { padding: 11px 0; }
 .day .rows { margin: 0; padding: 0; list-style: none; }
 .day time { color: var(--muted); font-size: 13px; flex: none; }
-.looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; }
+.looks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 12px; max-width: 480px; }
 .looks button { display: grid; gap: 9px; font-size: 13px; color: var(--muted); }
 .looks [aria-pressed='true'] { color: var(--ink); font-weight: 650; }
-.languages { padding: 8px 0; gap: 18px; }
+.languages { display: flex; gap: 18px; }
 .languages button { position: relative; min-height: 44px; font-size: 14px; color: var(--muted); }
 .languages [aria-pressed='true'] { color: var(--ink); font-weight: 650; }
 .languages [aria-pressed='true']::after { content: ''; position: absolute; inset: auto 0 6px; height: 3px; border-radius: 3px; background: currentColor; }
@@ -531,7 +534,7 @@ input[type='range'] { height: 44px; max-width: 45%; accent-color: var(--ink); }
 .signin .intro { margin-bottom: 22px; }
 .signin .sub { margin-top: 22px; }
 .signin .sub + .sub { margin-top: 10px; }
-dialog .legal-links { margin-top: 18px; }
+.under .legal-links { margin-top: 26px; }
 .legal { max-width: 640px; padding-top: 40px; padding-bottom: 60px; }
 .legal h1 { margin: 24px 0 6px; }
 .legal h2 { font-size: 25px; letter-spacing: -0.035em; margin: 30px 0 8px; }

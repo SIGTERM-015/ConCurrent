@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ApiClient, Device } from '../api/client';
 import { explain } from '../api/errors';
 import { useKept } from '../api/kept';
-import { dayText, kindLabel, lengthText, modeLabel, NO_NAME, pageLabel, percent, shortTime } from '../ui/format';
+import { dayText, kindLabel, lengthText, modeLabel, NO_NAME, percent, shortTime } from '../ui/format';
 import { t } from '../ui/language';
 import { AGAIN, Failure, Loading } from '../ui/notice';
-import { Under } from '../ui/screen';
+import { CONTROL, Under } from '../ui/screen';
 
 export const HISTORY = t('Historial', 'History');
 
@@ -52,7 +52,7 @@ export function Uses({ api, device }: { api: ApiClient; device: Device }) {
   };
   useEffect(() => void (further.current || load()), [device]);
   return (
-    <Under back={{ to: '#/', label: pageLabel.Control }} title={HISTORY} class="uses">
+    <Under back={CONTROL} title={HISTORY} class="uses">
       {read &&
         byDay(read.uses).map(({ day, uses }) => (
           <section class="day" key={day}>

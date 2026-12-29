@@ -136,8 +136,11 @@ it('tells the app the colours chosen in the page, without loading it again', asy
   expect(new URL(page.url()).search).toBe('');
   expect(await tags(page)).toEqual([]);
   await page.getByRole('button', { name: 'Tu cuenta' }).click();
+  await page.getByRole('link', { name: /^Accesibilidad/ }).click();
   await page.getByRole('button', { name: /^Daltonismo/ }).click();
   await until(async () => (await tags(page)).length === 1);
+  await page.getByRole('link', { name: 'Tu cuenta' }).click();
+  await page.getByRole('link', { name: /^Aspecto/ }).click();
   await page.getByRole('button', { name: 'Oscuro' }).click();
   await page.waitForTimeout(200);
   expect(await tags(page)).toEqual(['app-colours~cvd']);

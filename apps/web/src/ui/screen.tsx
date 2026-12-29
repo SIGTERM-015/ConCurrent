@@ -7,7 +7,9 @@ import { Icon } from './icons';
 /** The address of a screen. Its first part is the page. */
 export const hrefTo = (...at: string[]) => `#/${at.map(encodeURIComponent).join('/')}`;
 
-export const PAGES = ['Control', 'Access', 'Devices'] as const;
+export const TABS = ['Control', 'Access', 'Devices'] as const;
+/** The account opens from the header, on any of the others. */
+const PAGES = [...TABS, 'Account'] as const;
 export type Page = (typeof PAGES)[number];
 
 /** Somebody may have typed it. */
@@ -53,6 +55,7 @@ export function Heading({ id, title, class: cls, children = title }: { id: strin
 /** A screen, by its address and its name. */
 export type Back = { to: string; label: string };
 
+export const CONTROL: Back = { to: '#/', label: pageLabel.Control };
 export const ACCESS: Back = { to: hrefTo('access'), label: pageLabel.Access };
 export const DEVICES: Back = { to: hrefTo('devices'), label: pageLabel.Devices };
 

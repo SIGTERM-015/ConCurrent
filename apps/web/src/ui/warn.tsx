@@ -18,7 +18,7 @@ const WARN = t('Vibrar antes', 'Vibrate before');
 export const REQUIRED = t('Obligatorio', 'Required');
 const NO = t('No', 'Off');
 export const OPTIONAL = t('Opcional', 'Optional');
-const IN_ACCOUNT = t('Como en tu cuenta', 'As in your account');
+const ON_ALL = t('Como en tus aparatos', 'As on your devices');
 
 /** What the owner already wants from everyone, and where they said so. */
 export type Rule = { every: number; from: string };
@@ -26,7 +26,7 @@ export type Rule = { every: number; from: string };
 export function ruleOf(devices: readonly Pick<Device, 'name' | 'warn' | 'ownWarn'>[]): Rule | null {
   const rules = devices.flatMap(({ warn }) => (warn === null ? [] : [warn]));
   if (!rules.length || rules.length < devices.length) return null;
-  const from = devices.every((d) => !d.ownWarn) ? IN_ACCOUNT : devices.length === 1 ? t(`Como en ${devices[0]!.name}`, `As on ${devices[0]!.name}`) : t('Como en tus aparatos', 'As on your devices');
+  const from = devices.length === 1 && devices[0]!.ownWarn ? t(`Como en ${devices[0]!.name}`, `As on ${devices[0]!.name}`) : ON_ALL;
   return { every: Math.max(...rules), from };
 }
 
@@ -222,12 +222,12 @@ const ruleText = (warn: number | null) => (warn === null ? OPTIONAL : oftenText(
 export const fromText = (from: string, warn: number | null) => `${from}: ${ruleText(warn).toLowerCase()}`;
 /** The one of the owner for everyone else: on all of their devices or, with `general`, on one that may have its own or follow that. */
 export function EveryoneWarn({ value, general, onChange }: { value: number | null; general?: { value: number | null; on: boolean; use: () => void }; onChange: (value: number | null) => void }) {
-  const follow = general && { on: general.on, text: fromText(IN_ACCOUNT, general.value), use: general.use };
+  const follow = general && { on: general.on, text: fromText(ON_ALL, general.value), use: general.use };
   return (
     <WarnRow
       class="row"
       title={FOR_ALL}
-      note={follow?.on && IN_ACCOUNT}
+      note={follow?.on && ON_ALL}
       value={value}
       says={ruleText(value)}
       none={OPTIONAL}

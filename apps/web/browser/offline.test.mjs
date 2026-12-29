@@ -145,11 +145,12 @@ it('leaves only the look and the language in the account, and speaks English', a
   await page.getByRole('button', { name: 'Ajustes' }).click();
   await page.waitForTimeout(150);
   await shot(page, 'offline-settings-phone');
-  expect(await page.locator('dialog h2, dialog strong').allInnerTexts()).toEqual(['Ajustes', 'Idioma']);
+  expect(await page.locator('main :is(h1, h2, strong)').allInnerTexts()).toEqual(['Ajustes', 'Tema', 'Colores', 'Idioma']);
   await page.getByRole('button', { name: 'Oscuro' }).click();
   await page.getByRole('button', { name: /^Daltonismo/ }).click();
   await page.getByRole('button', { name: 'English' }).click();
   await page.locator('.strip', { hasText: 'Offline mode' }).waitFor();
+  await page.getByRole('link', { name: 'Control' }).click();
   await page.locator('.link', { hasText: 'Worn' }).waitFor();
   expect(await page.evaluate(() => ({ ...document.documentElement.dataset }))).toMatchObject({ theme: 'dark', vision: 'cvd' });
   await shot(page, 'offline-en-dark');

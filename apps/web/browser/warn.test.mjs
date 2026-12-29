@@ -10,31 +10,31 @@ const said = (page) => row(page).locator('.text, .picked').allInnerTexts();
 const row = (page) => page.locator('.choice', { hasText: NAME });
 const list = (page) => page.getByRole('button', { name: new RegExp(`^${NAME}`) });
 const GENERAL = 'Vibrar antes de Electro';
-/** The row for everyone, in the account or in a device, and its list. */
+/** The row for everyone, in Devices or in one of them, and its list. */
 const everyone = (page) => ({ row: page.locator('.choice', { hasText: GENERAL }), list: page.getByRole('button', { name: new RegExp(`^${GENERAL}`) }) });
 /** What it says, at the end of the row, and under its name where it comes from. */
 const note = (page, text, from = []) => expect.poll(() => Promise.all([everyone(page).row.locator('.picked').innerText(), everyone(page).row.locator('small').allInnerTexts()]), { timeout: 5000 }).toEqual([text, [from].flat()]);
-const account = async (page) => {
-  await page.getByRole('button', { name: 'Tu cuenta' }).click();
-  await page.getByRole('dialog').waitFor();
+const devices = async (page) => {
+  await page.getByRole('button', { name: 'Aparatos', exact: true }).click();
+  await page.getByRole('heading', { name: 'Aparatos', level: 1 }).waitFor();
 };
 
 for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]])
-  it(`the account asks for it on every device, and one can have its own, also none, or go back (${size})`, async () => {
+  it(`Devices asks for it on all of them, and one can have its own, also none, or go back (${size})`, async () => {
     const { space, device } = w.seed();
     w.devices.push({ ...device, id: 'band', name: 'Banda' });
     const page = await open(options);
     await linked(page);
-    await account(page);
+    await devices(page);
     await note(page, 'Opcional');
+    await fits(page);
     await choose(everyone(page).list, 'Cada 10 min');
     await note(page, 'Cada 10 min');
     expect(w.hits('PATCH', /\/me$/).map((r) => r.body)).toEqual([{ warn: 600 }]);
-    await shot(page, `warning-account-${size}`);
-    await page.getByRole('button', { name: 'Cerrar', exact: true }).click();
+    await shot(page, `warning-devices-${size}`);
 
     await page.goto(`${w.origin}/#/devices/${device.id}`);
-    await note(page, 'Cada 10 min', 'Como en tu cuenta');
+    await note(page, 'Cada 10 min', 'Como en tus aparatos');
     await fits(page);
     await shot(page, `warning-device-follows-${size}`);
     await choose(everyone(page).list, 'Opcional');
@@ -44,13 +44,13 @@ for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP]])
     await choose(everyone(page).list, 'Cada descarga');
     await note(page, 'Cada descarga');
     await shot(page, `warning-device-own-${size}`);
-    // What it has of its own stays when the account changes, and it is still there after a reload.
+    // What it has of its own stays when the general one changes, and it is still there after a reload.
     w.general = null;
     w.devices[1].warn = null;
     await page.reload();
     await note(page, 'Cada descarga');
-    await choose(everyone(page).list, 'Como en tu cuenta: opcional');
-    await note(page, 'Opcional', 'Como en tu cuenta');
+    await choose(everyone(page).list, 'Como en tus aparatos: opcional');
+    await note(page, 'Opcional', 'Como en tus aparatos');
     expect(w.hits('PATCH', /\/devices\//).map((r) => r.body)).toEqual([{ warn: null }, { warn: 0 }, { ownWarn: false }]);
     expect(w.spaces).toEqual([space]);
   });
@@ -67,10 +67,10 @@ it('the permissions of a person say where it is asked for, and can only make it 
   await page.locator('summary', { hasText: 'Más ajustes' }).getByText('Vibra antes').waitFor();
   await page.getByText('Más ajustes').tap();
   const sheet = page.locator('main');
-  await row(sheet).getByText('Como en tu cuenta', { exact: true }).waitFor();
+  await row(sheet).getByText('Como en tus aparatos', { exact: true }).waitFor();
   expect(await row(sheet).locator('.picked').innerText()).toBe('Cada 10 min');
-  await shot(page, 'warning-person-account-phone');
-  expect(await optionsOf(list(sheet))).toEqual(['Como en tu cuenta: cada 10 min', 'Cada descarga', 'La primera cada']);
+  await shot(page, 'warning-person-devices-phone');
+  expect(await optionsOf(list(sheet))).toEqual(['Como en tus aparatos: cada 10 min', 'Cada descarga', 'La primera cada']);
   await choose(list(sheet), 'Cada descarga');
   await row(sheet).getByText('Obligatorio', { exact: true }).waitFor();
   await shot(page, 'warning-person-phone');
@@ -98,28 +98,27 @@ it('is not in Access any more, and an old address goes there', async () => {
   expect(await page.getByText(GENERAL).count()).toBe(0);
 });
 
-it('the account of whoever has no device does not have it', async () => {
+it('whoever has no device of their own does not have it', async () => {
   const { space, device } = w.seed();
   vera(space, device);
   const page = await open(PHONE, { user: 'vera' });
   await linked(page);
-  await account(page);
-  await page.getByText('Idioma', { exact: true }).waitFor();
+  await page.goto(`${w.origin}/#/devices`);
+  await page.getByRole('link', { name: 'Añadir', exact: true }).waitFor();
   expect(await page.getByText(GENERAL).count()).toBe(0);
 });
 
-it('the demo has it in the account and in its device', async () => {
+it('the demo has it in Devices and in its device', async () => {
   const page = await open(PHONE, { user: null, path: '/?demo' });
-  await page.getByRole('button', { name: 'Tu cuenta' }).tap();
+  await devices(page);
   await choose(everyone(page).list, 'Cada descarga');
   await note(page, 'Cada descarga');
-  await page.getByRole('button', { name: 'Cerrar', exact: true }).tap();
   await page.goto(`${w.origin}/?demo#/devices/collar-yours`);
-  await note(page, 'Cada descarga', 'Como en tu cuenta');
+  await note(page, 'Cada descarga', 'Como en tus aparatos');
   await choose(everyone(page).list, 'Opcional');
   await note(page, 'Opcional');
-  await choose(everyone(page).list, 'Como en tu cuenta: cada descarga');
-  await note(page, 'Cada descarga', 'Como en tu cuenta');
+  await choose(everyone(page).list, 'Como en tus aparatos: cada descarga');
+  await note(page, 'Cada descarga', 'Como en tus aparatos');
 });
 
 for (const [size, options] of [['phone', PHONE], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }], ['desktop', DESKTOP]])

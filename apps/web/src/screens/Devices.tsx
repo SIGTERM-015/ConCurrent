@@ -8,6 +8,7 @@ import { Failure } from '../ui/notice';
 import { Row } from '../ui/row';
 import { type Back, DEVICES, Heading, hrefTo, Under } from '../ui/screen';
 import { useShell } from '../ui/shell';
+import { EveryoneWarn } from '../ui/warn';
 import { useBand } from './Add';
 
 /** The ways of a device, and which of them is known not to be there. */
@@ -28,8 +29,15 @@ export const waysNote = (device: Device) => (device.ways.length && there(device)
 
 const BAND = t('Pulsera', 'Band');
 
-/** `devices` are the ones this person owns. */
-export function Devices({ devices }: { devices: readonly Device[] }) {
+type Props = {
+  /** The ones this person owns. */
+  devices: readonly Device[];
+  /** The vibration before the shocks of everyone else on all of them. */
+  general: number | null;
+  onWarn: (warn: number | null) => void;
+};
+
+export function Devices({ devices, general, onWarn }: Props) {
   const { known, state } = useBand();
   const bands = canUseBand() ? known : [];
   return (
@@ -49,6 +57,11 @@ export function Devices({ devices }: { devices: readonly Device[] }) {
           {t('Añadir', 'Add')}
         </a>
       </div>
+      {devices.length > 0 && (
+        <div class="rows apart">
+          <EveryoneWarn value={general} onChange={onWarn} />
+        </div>
+      )}
     </section>
   );
 }

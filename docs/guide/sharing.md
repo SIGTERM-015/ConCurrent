@@ -44,9 +44,9 @@ Tap **Save** to apply changes. Reducing a permission stops any output that perso
 
 A short vibration can go one second before a shock, so that it does not come as a surprise. If the other person lets go in that second, there is no shock.
 
-- **Required for everyone.** Open **Your account**, tap **Vibrate before Shock** and pick **Every shock**, or **The first in any** and a time from 1 minute to 24 hours, which is counted for each person. It is for all your devices, also those you add later. It applies to people, links, keys, webhooks and integrations, and never to you.
-- **On one device.** Tap it in **Devices**, then **Vibrate before Shock**. It can have its own, also **Optional** while your account asks for it. **As in your account** makes it follow your account again.
-- **Required for one person or link.** Open their permissions and set **Vibrate before** under **More settings**, which is there once they may use **Shock**. It can be more often than your account or the device asks for, not less. The row says which of the two asks.
+- **Required for everyone.** In **Devices**, tap **Vibrate before Shock** and pick **Every shock**, or **The first in any** and a time from 1 minute to 24 hours, which is counted for each person. It is for all your devices, also those you add later. It applies to people, links, keys, webhooks and integrations, and never to you.
+- **On one device.** Tap it in **Devices**, then **Vibrate before Shock**. It can have its own, also **Optional** while the rest ask for it. **As on your devices** makes it follow the general one again.
+- **Required for one person or link.** Open their permissions and set **Vibrate before** under **More settings**, which is there once they may use **Shock**. It can be more often than all your devices or that one ask for, not less. The row says which of the two asks.
 - **Up to each person.** With **Optional**, each person decides on **Control** whether to use it.
 
 ## Pause one person or everyone

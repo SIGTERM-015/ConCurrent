@@ -36,7 +36,7 @@ On the home screen:
 - Tap the main button (such as `Shock 30% · 1 s`) to send once. One tap is one request, with no retries and no offline queue.
 - During a shot of 3 seconds or more, the main button turns into **Stop**.
 - Tap the status line (`Idle`, `Running · 20%`, `Busy`, `Offline`) to refresh it. Tap anywhere else on the widget to open ConCurrent.
-- The widget follows your phone's light or dark theme and the **Language** and **Colours** chosen in **Your account**.
+- The widget follows your phone's light or dark theme and the **Language** and **Colours** chosen in **Your account**, where **Colours** is in **Accessibility**.
 
 A widget can do what you may do at that moment and no more. To take one back, remove it from the home screen. If you uninstall the app, or leave the phone off for a month, its widgets stop working by themselves.
 
