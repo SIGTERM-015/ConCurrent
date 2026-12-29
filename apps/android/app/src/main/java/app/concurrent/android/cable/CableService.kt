@@ -34,7 +34,7 @@ import com.hoho.android.usbserial.driver.UsbSerialProber
 import com.hoho.android.usbserial.util.SerialInputOutputManager
 import java.io.IOException
 
-/** Has the hub on the USB cable, and goes on with the screen off. The offline panel binds to it, also without a hub. */
+/** Has the hub on the USB cable, and goes on with the screen off. The pages in this app bind to it, also without a hub. */
 class CableService : Service() {
     private val thread = HandlerThread("cable").apply { start() }
     private val handler = Handler(thread.looper)
@@ -54,6 +54,8 @@ class CableService : Service() {
     private var idle = false
     private var started = 0
     private var drawn: List<Any?>? = null
+    /** Who has the port now, instead of the relay. */
+    private var pipe: Pipe? = null
 
     private val plugs = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -68,7 +70,14 @@ class CableService : Service() {
     }
     private val end = AlarmManager.OnAlarmListener { end() }
 
-    /** For the offline panel. */
+    /** The page that sets up a hub. It has the port to itself, with every byte that comes and goes. */
+    interface Pipe {
+        /** The port opened or closed. */
+        fun plugged(now: Boolean)
+        fun said(data: ByteArray)
+    }
+
+    /** For the offline panel, and for the page that sets up a hub. */
     inner class Local : Binder() {
         fun show(panel: Relay.Panel, visible: Boolean, front: Boolean) {
             handler.post { relay.show(panel, visible, front) }
@@ -76,6 +85,18 @@ class CableService : Service() {
 
         fun heard(from: Relay.Panel, message: String) {
             handler.post { relay.heard(from, message) }
+        }
+
+        fun take(pipe: Pipe) {
+            handler.post { lend(pipe) }
+        }
+
+        fun write(from: Pipe, data: ByteArray) {
+            handler.post { if (pipe === from) write(data) }
+        }
+
+        fun giveBack(from: Pipe) {
+            handler.post { if (pipe === from) lend(null) }
         }
     }
 
@@ -142,6 +163,20 @@ class CableService : Service() {
 
     // The cable
 
+    /**
+     * Gives the port to the page that sets up a hub, or back to the relay with null. For the relay the hub is gone meanwhile, so
+     * the sockets close and the server goes by Wi-Fi. Afterwards it is asked again who it is.
+     */
+    private fun lend(to: Pipe?) {
+        relay.hub.quit()
+        pipe = to
+        lent = to != null
+        relay.hub.lost()
+        to?.plugged(port != null)
+        changed()
+        plugged()
+    }
+
     private fun plugged() {
         lookUntil = clock() + LOOK_MS
         look.run()
@@ -152,9 +187,9 @@ class CableService : Service() {
         override fun run() {
             handler.removeCallbacks(this)
             if (relay.hub.ready) return
-            if (!isHub && clock() >= lookUntil) return if (hadHub) close() else end()
+            if (pipe == null && !isHub && clock() >= lookUntil) return if (hadHub) close() else end()
             open()
-            if (port != null) relay.hub.ask()
+            if (pipe == null && port != null) relay.hub.ask()
             handler.postDelayed(this, ASK_MS)
         }
     }
@@ -183,20 +218,23 @@ class CableService : Service() {
         port = found
         reader = SerialInputOutputManager(found, object : SerialInputOutputManager.Listener {
             override fun onNewData(data: ByteArray) {
-                handler.post { if (port === found) relay.hub.heard(data) }
+                handler.post { if (port === found) pipe.let { if (it != null) it.said(data) else relay.hub.heard(data) } }
             }
 
             override fun onRunError(e: Exception) {
                 handler.post { failed(found) }
             }
         }).also { it.start() }
+        pipe?.plugged(true)
         changed()
     }
 
-    private fun write(line: String) {
+    private fun write(line: String) = write((line + "\n").toByteArray())
+
+    private fun write(data: ByteArray) {
         val to = port ?: return
         try {
-            to.write((line + "\n").toByteArray(), 500)
+            to.write(data, 500)
         } catch (_: IOException) {
             // Not from here, that is in the middle of an order.
             handler.post { failed(to) }
@@ -214,6 +252,7 @@ class CableService : Service() {
         handler.removeCallbacks(look)
         runCatching { was.close() }
         relay.hub.lost()
+        pipe?.plugged(false)
         changed()
     }
 
@@ -231,7 +270,7 @@ class CableService : Service() {
         val turnedOff = !on && relay.keys.size < keys
         keys = relay.keys.size
         if (on && port != null) awake.acquire() else if (awake.isHeld) awake.release()
-        val nothingToDo = !(on && isHub)
+        val nothingToDo = pipe == null && !(on && isHub)
         if (nothingToDo != idle) {
             idle = nothingToDo
             // It does not wake the phone, and comes when something else does.
@@ -239,7 +278,7 @@ class CableService : Service() {
             if (idle) alarms.set(AlarmManager.ELAPSED_REALTIME, clock() + IDLE_MS, "cable", end, handler) else alarms.cancel(end)
         }
         if (started == 0) return
-        if (turnedOff) return end()
+        if (turnedOff && pipe == null) return end()
         if (says() != drawn) getSystemService(NotificationManager::class.java).notify(ID, notification())
     }
 
@@ -251,7 +290,7 @@ class CableService : Service() {
         return listOf(
             names.ifEmpty { if (hub != null) "${hub.firmware} ${hub.name}" else words.getString(R.string.app_name) },
             when {
-                !on -> if (hub != null) words.getString(R.string.state_unconfigured) else "USB"
+                !on || pipe != null -> if (hub != null) words.getString(R.string.state_unconfigured) else "USB"
                 !isHub -> words.getString(R.string.cable_out)
                 hub != null && !relay.hub.ready -> words.getString(R.string.cable_starting)
                 relay.connected -> words.getString(R.string.cable_connected)
@@ -296,7 +335,8 @@ class CableService : Service() {
         private const val CHANNEL = "cable"
         private const val STOP = "stop"
         private const val OFF = "off"
-        private const val ALLOWED = "app.concurrent.android.USB_ALLOWED"
+        /** Somebody answered whether this app may use the hub. */
+        const val ALLOWED = "app.concurrent.android.USB_ALLOWED"
         private const val ASK_MS = 2_000L
         private const val LOOK_MS = 30_000L
         private const val IDLE_MS = 10 * 60_000L
@@ -309,9 +349,17 @@ class CableService : Service() {
         var hub: HubInfo? = null
             private set
 
+        /** A page has the port. */
+        @Volatile
+        var lent = false
+            private set
+
         /** What may be a hub, and first one that this app may use. */
         private fun hubIn(usb: UsbManager) =
             usb.deviceList.values.filter { it.vendorId == CHIP_MAKER && it.productId in CHIPS }.maxByOrNull(usb::hasPermission)
+
+        /** Whether this app may use what is on the cable, or null when there is nothing that may be a hub. */
+        fun mayUse(context: Context): Boolean? = context.getSystemService(UsbManager::class.java).let { usb -> hubIn(usb)?.let(usb::hasPermission) }
 
         /**
          * If there may be a hub on the cable. With [ask], Android asks whether this app may use it, when it has not yet or
