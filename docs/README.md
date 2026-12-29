@@ -6,7 +6,7 @@ You hold a fingerprint and slide to change the intensity, and you decide who els
 
 To try it without an account or a device, open the [demo](https://concurrent.sigterm.vodka/?demo).
 
-PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. OpenShock over the network is experimental and has only been tested against a stand-in of its API.
+PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. A hub with OpenShock can also have your ConCurrent server as its own over Wi-Fi, without openshock.app. That way and openshock.app are experimental and have only been tested against stand-ins.
 
 ## Guide
 

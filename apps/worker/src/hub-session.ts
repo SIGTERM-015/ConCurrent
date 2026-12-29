@@ -100,9 +100,13 @@ export class HubSession extends DurableObject<Env> {
     this.ctx.waitUntil(this.opened(pair[1], hub, token));
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
-  /** Its token may have ended while it was being checked, and then nobody closes this socket but itself. */
+  /**
+   * Its token may have ended while it was being checked, and then nobody closes this socket but itself. Also when nobody can
+   * say it now: the hub is back in 20 seconds.
+   */
   private async opened(ws: WebSocket, hub: string, token: string) {
-    if ((await tokenOf(this.env.DB, hub)) === token) await this.tell(hub);
+    const known = await tokenOf(this.env.DB, hub).catch(() => null);
+    if (known === token) await this.tell(hub);
     else this.over(ws, 1008, 'Access ended');
   }
 
