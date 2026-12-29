@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { indexOf } from '../site.mjs';
+import { withDiagrams } from '../src/lib/diagrams.mjs';
 import { linksToPages, toPage } from '../src/lib/pages.mjs';
 
 const README = `# ConCurrent
@@ -60,4 +61,14 @@ test('a page takes its title from the file and its description from the index, w
 	assert.match(toPage(README, 'README.md', index).body, /^More about it\./);
 	assert.throws(() => toPage('# New\n\nText\n', 'guide/new.md', index), /does not have "New"/);
 	assert.throws(() => toPage('# Controls\n\nText\n', 'guide/control.md', index), /does not have "Controls"/);
+});
+
+test('a diagram is a picture that asks nobody for anything, across and down', () => {
+	const html = withDiagrams('Before\n\n```mermaid\nflowchart LR\n  a[You] -- internet --> b[Hub]\n```\n\n```js\nlet x;\n```\n');
+	assert.match(html, /^Before\n\n<figure class="diagram"><div class="across"><svg .*<\/svg><\/div><div class="down"><svg .*<\/svg><\/div><\/figure>\n\n```js\nlet x;\n```\n$/);
+	for (const text of ['You', 'internet', 'Hub']) assert.equal(html.split(`>${text}<`).length, 3);
+	assert.doesNotMatch(html, /googleapis|@import|<style|<script/);
+	const names = [...html.matchAll(/ id="([^"]+)"/g)].map(([, id]) => id);
+	assert.equal(new Set(names).size, names.length);
+	for (const [, id] of html.matchAll(/url\(#([^)]+)\)/g)) assert.ok(names.includes(id), id);
 });

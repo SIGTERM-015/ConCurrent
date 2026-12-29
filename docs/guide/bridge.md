@@ -4,7 +4,12 @@ ConCurrent Bridge connects a hub with OpenShock straight to your ConCurrent serv
 
 There is nothing to install. The bridge is a part of the server, ours or [your own](deploy.md). You use a cable once, to tell the hub its Wi-Fi network and its server. After that it only needs power.
 
-You → internet → ConCurrent → your Wi-Fi → hub → shocker
+```mermaid
+flowchart LR
+  you[You] -- internet --> server[ConCurrent]
+  server -- your Wi-Fi --> hub[Hub]
+  hub -- radio --> shocker[Shocker]
+```
 
 Everything else is as with any other device: the people you invite, their limits, the history and Stop.
 
