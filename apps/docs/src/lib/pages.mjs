@@ -1,7 +1,8 @@
 // A file of /docs as a page of the site. The files are read where they are, and nothing is copied: what GitHub shows and what
-// the site shows is the same text. Only the links change, because there they lead to files and here to pages.
+// the site shows is the same text. Only the links change: there they lead to files and to the stable server, and here to pages
+// and to the server of this version.
 import { posix } from 'node:path';
-import { BASE, idOf, REF, REPO } from '../../site.mjs';
+import { BASE, idOf, REF, REPO, SERVER, SERVERS } from '../../site.mjs';
 
 /** `file` is its path in /docs. */
 export function linksToPages(markdown, file) {
@@ -11,7 +12,10 @@ export function linksToPages(markdown, file) {
 		.map((line) => {
 			if (/^\s*```/.test(line)) fenced = !fenced;
 			if (fenced) return line;
+			// A line with both servers tells one from the other.
+			const both = line.includes(SERVERS.nightly);
 			return line.replace(/(!?)\[((?:[^\]\\]|\\.)*)\]\(([^)\s]+)\)/g, (match, image, text, target) => {
+				if (!image && !both && URL.parse(target)?.origin === SERVERS.stable) return match.replaceAll(new URL(SERVERS.stable).host, new URL(SERVER).host);
 				if (image || /^[a-z]+:|^#/.test(target)) return match;
 				const [path, hash] = target.split('#');
 				const at = posix.normalize(posix.join('docs', posix.dirname(file), path));
