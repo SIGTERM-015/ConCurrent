@@ -284,7 +284,8 @@ it('a pulse that got no answer has a stop right behind it, also when USB goes on
   reads = false;
   await until(() => pixel.pulses().length, 5000);
   await until(() => hub.orders.at(-1).mode === 'stop', 1000);
-  expect(s.last()).toMatchObject({ way: 'usb', mode: 'vibrate' });
+  // The phone has it a moment before the server hears so.
+  await until(() => s.last().way === 'usb' && s.last().mode === 'vibrate');
   s.lift();
   s.close();
 }, 20_000);

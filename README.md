@@ -103,7 +103,7 @@ flowchart LR
 
 Every command passes the same permission check, whatever sent it, and one Durable Object per device decides what goes out. Provider credentials are encrypted and never returned. More in [Architecture](docs/developers/architecture.md).
 
-PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. A hub with OpenShock can also have your ConCurrent server as its own over Wi-Fi, without openshock.app. That way and openshock.app are experimental and have only been tested against stand-ins, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
+PiShock is used with real hardware, and so is a hub with OpenShock on a USB cable. With **ConCurrent Bridge**, a hub with OpenShock has your ConCurrent server as its own over Wi-Fi, without OpenShock.app. The bridge and OpenShock.app are experimental and have only been tested against stand-ins, so reports from OpenShock owners are welcome in [Issues](https://github.com/SIGTERM-015/ConCurrent/issues).
 
 ## Run your own
 

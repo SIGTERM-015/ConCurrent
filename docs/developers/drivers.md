@@ -69,13 +69,13 @@ This driver has only been tested against a stand-in of its API. The one of PiSho
 
 ## OpenShock with this server as its own
 
-A hub with OpenShock can have ConCurrent instead of openshock.app as its server. Source: the [firmware](https://github.com/OpenShock/Firmware) 1.6.0 (`6c4e48d`) and its [messages](https://github.com/OpenShock/flatbuffers-schemas). The routes are in the [API](api.md#hub-with-this-server-as-its-own), and how the orders get there in [Architecture](architecture.md#device-sessions-and-pulses).
+A hub with OpenShock can have ConCurrent instead of OpenShock.app as its server. Source: the [firmware](https://github.com/OpenShock/Firmware) 1.6.0 (`6c4e48d`) and its [messages](https://github.com/OpenShock/flatbuffers-schemas). The routes are in the [API](api.md#hub-with-this-server-as-its-own), and how the orders get there in [Architecture](architecture.md#device-sessions-and-pulses).
 
 - It is told over its cable, in one command: `$jsonconfig` with the network, the name of the server (`backend.domain`) and the token (`backend.authToken`). It saves them and starts again. What is left out goes back to its default, so the pin of the radio (`$rftxpin`), the stop button (`$estop enabled`, `$estop pin`), the name (`$hostname`) and `$keepalive` are asked first and sent back. The networks that it had go away: they can only be read with their passwords.
 - The cable is the only way to change its server. The page that the hub opens on its own network shows the address and does not let anybody change it (`frontend/src/lib/components/sections/BackendSection.svelte`).
 - Its own command `domain` also changes the server, but only while the hub is on a network, and it keeps the token that it had for the one before.
 - The hub reads its cable every few milliseconds into 256 bytes, so a long line goes in pieces.
-- It has one server. In openshock.app it is offline from then on, and nothing there reaches it. `$factoryreset` takes all of it back, the network too, and then the hub opens its own set-up network again.
+- It has one server. In OpenShock.app it is offline from then on, and nothing there reaches it. `$factoryreset` takes all of it back, the network too, and then the hub opens its own set-up network again.
 - It asks for its server at most every 20 seconds, and waits for 5 minutes after a token that is refused.
 - An order has the model, the number, the type, the level and up to 65535 ms. A new one takes the place of the one before for the same shocker, also of one that came over the cable. `Stop` is a real command. The trigger `EmergencyStop` is not used: 1.6.0 ignores it on a hub without a stop button.
 - The model `d80` is not in these messages, only in those of the cable.
