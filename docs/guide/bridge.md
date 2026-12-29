@@ -37,7 +37,7 @@ A shocker of the kind D80 only works over USB.
 ## Set it up
 
 1. Plug the hub into the computer. In **Devices**, tap **Add**, then **OpenShock** and **ConCurrent Bridge**, and choose the port of the hub.
-2. Type your **Wi-Fi network** and its **Password**, and tap **Connect**. The hub forgets the networks that it had.
+2. Type your **Wi-Fi network** and its **Password**, and tap **Connect**. The hub forgets the networks that it had, and whatever is on stops.
 3. The hub starts again, which can take up to a minute. Then you can unplug it and give it power anywhere.
 4. Tick the devices whose shocker is on it, or give the new one a name.
 5. A new shocker is [paired](android.md#hub-on-a-usb-cable) next, now over Wi-Fi.
@@ -46,7 +46,7 @@ To add another shocker later, pick **ConCurrent Bridge** again and tap the hub. 
 
 ## Change the Wi-Fi
 
-Plug the hub into the computer, open the **Connection** of one of its devices and tap **Wi-Fi network**.
+Plug the hub into the computer, open the **Connection** of one of its devices and tap **Wi-Fi network**. Do the same after a factory reset or a new firmware: **Another hub** would add a second one, and its devices would stay on the first.
 
 ## When the connection is lost
 
@@ -61,8 +61,8 @@ The hub comes back by itself, and looks for the server every 20 seconds. Nothing
 
 ## Go back to OpenShock.app
 
-1. Plug the hub into the computer, open the Serial Terminal of OpenShock.app and send `factoryreset`. The hub forgets its Wi-Fi and its server, and opens its own set-up network again.
-2. In ConCurrent, open the **Connection** of each of its devices and **Remove** the **Wi-Fi**.
+1. In ConCurrent, open the **Connection** of each of its devices and **Remove** the **Wi-Fi**. The hub does not notice this by itself and keeps looking for the server.
+2. Plug it into the computer, open the [Serial Terminal](https://openshock.app/terminal) of OpenShock.app and send `factoryreset`. The hub forgets all its settings, also its Wi-Fi and its server, and opens its own set-up network again.
 
 ## How far it is tested
 
