@@ -1,6 +1,6 @@
 import { OWNER_GRANT } from '@concurrent/core';
 import { describe, expect, it } from 'vitest';
-import { DESKTOP, PHONE, w, open, shot, linked, until, centre, holding, sending, stamp, choose, optionsOf, fits } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, centre, holding, sending, stamp, choose, optionsOf, fits, twice } from './harness.mjs';
 
 const path = '/?cable=nonce-of-the-cable&hub=Next&shockers=420,421&phone=Pixel%209';
 const on = (page) => page.getByRole('button', { name: /^(Activar USB|Añadir)$/ });
@@ -44,6 +44,14 @@ for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['320', {
     );
     expect(w.hits('POST', /\/keys$/).map(({ body: { id: _, ...asked } }) => asked)).toEqual([{ name: 'Pixel 9', cable: { shocker: 420 } }, { name: 'Pixel 9', cable: { shocker: 421 } }]);
   });
+
+it('two quick taps make one device and one key for each shocker', async () => {
+  const page = await open(PHONE, { path });
+  await twice(on(page));
+  const { keys } = await handed(page);
+  expect(keys.map(({ shocker }) => shocker)).toEqual([420, 421]);
+  expect([w.devices.length, w.hits('POST', /\/keys$/).length]).toEqual([2, 2]);
+});
 
 it('gives each device to one shocker only, and leaves out the ones without any', async () => {
   const { device } = seed();

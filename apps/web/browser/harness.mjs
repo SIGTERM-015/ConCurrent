@@ -111,6 +111,8 @@ export async function optionsOf(button) {
   await button.page().keyboard.press('Escape');
   return all;
 }
+/** Two taps that come before the page can draw anything in between. */
+export const twice = (button) => button.evaluate((el) => (el.click(), el.click()));
 /** Unfolds the modes and takes one. */
 export async function pick(page, mode) {
   await page.getByRole('button', { name: /^(Modo|Mode): / }).click();

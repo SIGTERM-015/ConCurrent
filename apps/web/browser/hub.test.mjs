@@ -1,7 +1,7 @@
 // A hub with OpenShock that gets this server as its own: its Wi-Fi network over USB, and its devices. The hub is the stand-in behind
 // the port, and it calls the server by itself.
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, choose, fits, focused, linked, open, optionsOf, shot, stamp, told, until, usbHub, w } from './harness.mjs';
+import { DESKTOP, PHONE, choose, fits, focused, linked, open, optionsOf, shot, stamp, told, twice, until, usbHub, w } from './harness.mjs';
 
 const BRIDGE = 'ConCurrent Bridge';
 const SSID = 'Casa ñ', PASSWORD = 'contraseña "1"';
@@ -608,4 +608,24 @@ it('is in English too', async () => {
   await shot(page, 'hub-en');
   await button(page, 'Connect').click();
   await page.getByLabel('Name').waitFor();
+});
+
+it('two quick taps make one hub and one device on it, and take one hub away', async () => {
+  const page = await computer();
+  await through(page, BRIDGE);
+  await network(page).fill(SSID);
+  await password(page).fill(PASSWORD);
+  await twice(button(page, 'Conectar'));
+  await page.getByLabel('Nombre').waitFor();
+  expect(w.hits('PUT', /hubs/)).toHaveLength(1);
+  await twice(button(page, 'Añadir'));
+  await page.getByRole('heading', { name: 'Emparejar Collar', level: 1 }).waitFor();
+  expect([hubs().length, w.devices.length, w.hits('PUT', /link$/).length]).toEqual([1, 1, 1]);
+
+  const { id } = w.hubOf(w.spaces[0], {}, { label: 'Viejo' });
+  await page.goto(w.origin + '/#/devices/add/openshock/hub');
+  await twice(button(page, 'Quitar Viejo'));
+  await until(() => !w.connections.some((c) => c.id === id));
+  await page.waitForTimeout(200);
+  expect(w.hits('DELETE', /connections/)).toHaveLength(1);
 });

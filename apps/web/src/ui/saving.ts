@@ -1,25 +1,27 @@
 import { useRef, useState } from 'preact/hooks';
 import { explain } from '../api/errors';
 
-/** Runs a save once at a time and keeps what went wrong. */
+/**
+ * Runs a save once at a time and keeps what went wrong. A save that answers true leads to another screen, and the button stays busy
+ * until that one is there.
+ */
 export function useSaving() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   /** A second tap may come before the button is drawn as busy. */
-  const running = useRef(false);
-  const run = async (save: () => Promise<void>) => {
-    if (running.current) return;
-    running.current = true;
+  const running = useRef<Promise<void> | null>(null);
+  const go = async (save: () => Promise<boolean | void>) => {
     setBusy(true);
     setError('');
     try {
-      await save();
+      if (await save()) return;
     } catch (e) {
       setError(explain(e));
-    } finally {
-      running.current = false;
-      setBusy(false);
     }
+    running.current = null;
+    setBusy(false);
   };
-  return { busy, error, setError, run };
+  /** Answers once it is over. While one is running, that is the one. */
+  const run = (save: () => Promise<boolean | void>) => (running.current ??= go(save));
+  return { busy, error, setError, run, running };
 }

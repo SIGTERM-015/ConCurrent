@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { PHONE, DESKTOP, w, open, shot, linked, until, holding, last } from './harness.mjs';
+import { PHONE, DESKTOP, w, open, shot, linked, until, holding, last, twice } from './harness.mjs';
 
 
 const link = (page, name) => page.getByRole('link', { name, exact: true });
@@ -457,4 +457,34 @@ it('does not delete an account that another device uses when its provider fails'
   await page.getByRole('button', { name: 'Corregir los datos' }).tap();
   await page.getByRole('button', { name: /^Otra cuenta/ }).waitFor();
   expect(w.connections).toMatchObject([{ spaceId: space.id, label: 'Casa' }]);
+});
+
+it('two quick taps make one account and one device, and take one account away', async () => {
+  const page = await open(PHONE, { path: '/#/devices/add/pishock/wifi' });
+  await page.getByLabel('Usuario').fill('ada');
+  await page.getByLabel('Clave de API').fill('key');
+  await twice(button(page, 'Conectar'));
+  await page.getByRole('button', { name: /^Collar azul/ }).click();
+  await expect.poll(() => page.getByRole('textbox', { name: 'Nombre' }).inputValue()).toBe('Collar azul');
+  await twice(button(page, 'Añadir'));
+  await linked(page);
+  expect([w.connections.length, w.devices.length, w.hits('PUT', /link$/).length]).toEqual([1, 1, 1]);
+
+  w.connections.push({ ...w.connections[0], id: 'c2', label: 'Otra', deviceIds: [] });
+  await page.goto(w.origin + '/#/devices/add/pishock/wifi');
+  await twice(page.getByRole('button', { name: 'Quitar la cuenta Otra' }));
+  await page.getByText('Hecho').first().waitFor();
+  await page.waitForTimeout(200);
+  expect(w.hits('DELETE', /connections/)).toHaveLength(1);
+});
+
+it('two quick taps give a device that is there one account', async () => {
+  const { device } = w.seed({ linked: false });
+  w.connections.push({ id: 'c1', spaceId: device.spaceId, kind: 'pishock', label: 'Casa', createdAt: new Date().toISOString(), deviceIds: [] });
+  const page = await open(DESKTOP, { path: `/#/devices/${device.id}/connection/add/wifi` });
+  await page.getByRole('button', { name: /^Casa/ }).click();
+  await page.getByRole('radio', { name: /^Collar azul/ }).check();
+  await twice(button(page, 'Conectar'));
+  await heading(page, 'Conexión');
+  expect(w.hits('PUT', /link$/)).toHaveLength(1);
 });

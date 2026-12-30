@@ -1,6 +1,6 @@
 // A computer as the relay of the hub on its USB. The hub is a stand-in behind the port that the browser gives.
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, centre, fingers, holds, linked, open, shot, told, until, usbHub, w, stamp, choose, optionsOf, lent, fits } from './harness.mjs';
+import { DESKTOP, PHONE, centre, fingers, holds, linked, open, shot, told, until, usbHub, w, stamp, choose, optionsOf, lent, fits, twice } from './harness.mjs';
 
 const vibrate = (id, level, ms = 1000) => `{"cmd":"operate","value":{"id":${id},"op":"vibrate","duration":${ms},"intensity":${level}}}`;
 const end = (id) => `{"cmd":"operate","value":{"id":${id},"op":"end","duration":0}}`;
@@ -222,6 +222,22 @@ for (const [size, options] of [['desktop', DESKTOP], ['dark', { viewport: { widt
     await linked(page);
     expect(page.url()).not.toContain('pair');
   });
+
+it('two quick taps make one device, one key and one pairing, and its end is the one of a single tap', async () => {
+  const page = await computer(DESKTOP, { hub: { firmware: 'openshock' }, path: '/#/devices/add/openshock' });
+  await through(page, 'USB');
+  await twice(button(page, 'Añadir'));
+  await pairs(page);
+  expect([w.devices.length, made().length]).toEqual([1, 1]);
+  await twice(button(page, 'Emparejar'));
+  await asks(page);
+  expect([w.hits('PUT', /radio$/).length, w.hits('POST', /commands$/).length]).toEqual([1, 2]);
+  // This one is as fast as a hand can be.
+  await button(page, 'Sí').dblclick();
+  await linked(page);
+  await page.waitForTimeout(300);
+  expect(new URL(page.url()).hash).toBe('#/');
+});
 
 it('one that did not vibrate is tried again as it was and then as another kind, which stays only if it did', async () => {
   const page = await computer(DESKTOP, { hub: { firmware: 'openshock' }, path: '/#/devices/add/openshock' });
