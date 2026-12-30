@@ -41,7 +41,7 @@ While its owner says they wear a device, their phone can show a notification tha
 
 1. The app opens the page with `?android=<number of notifications it has>&language=<the one it draws in>&colours=<those it draws with>`. The page asks for the permission, subscribes the browser to Web Push and creates a per-device key with `notice` ([Worker API](api.md)). It hands the key over in the tag of a web notification, which Chrome gives to the app (`WornDelegationService`) instead of showing it. The app encrypts it like the keys of the widgets.
 2. When the device changes or somebody uses it, the Worker sends an empty push. Chrome wakes the app, which reads the device and draws its own notification. Neither the app nor Chrome has to be open.
-3. A push can be lost, so the app also reads the device every 15 minutes, at the end of a pause, when it opens and when the phone starts.
+3. A push can be lost, so the app also reads the device every 15 minutes, at the end of each pause, when it opens and when the phone starts.
 
 - The buttons are broadcasts and also work on a locked phone. A tap that does not get through says so.
 - From Android 14 the notification can be swiped away. That does not take the device off, and it comes back when the device is paused, resumed or put on again, not with every use. On Android 16 and later it asks to be a Live Update.
