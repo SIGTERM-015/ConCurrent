@@ -21,7 +21,7 @@ See [Deploy](../guide/deploy.md) for deployment steps and `pnpm setup:local` for
 
 REST paths below use the prefix `/api/v1` unless noted otherwise. Authenticate with `Authorization: Bearer <token>` containing one of:
 
-- A **Clerk session JWT** for a signed-in member.
+- A **Clerk session JWT** for a signed-in member. It is only good at the address of the page that got it: its `azp` has to be the origin of the request, unless Clerk left it out ([why](architecture.md#identity-and-access)).
 - An **API key**: `cc_sk_<code>`, for one or more devices of a space, with its own grant. It can be paused or revoked. To create one in the app, open **Integrations** in **Access** and tap **Create key**.
 - A **guest token**: `cg_<code>`, or `cg_<code>_<visitor>` with a visitor id of up to 64 letters, digits, `_` or `-` (to tell apart people who share a public link).
 - A **per-device key** (`ck_...`), allowlisted to the endpoints for its single device (see [Output, state, keys and stop](#output-state-keys-and-stop)).

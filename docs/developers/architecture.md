@@ -4,7 +4,7 @@ ConCurrent runs on one Cloudflare Worker. Hono serves the REST API, WebSocket up
 
 ## Identity and access
 
-The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBLISHABLE_KEY`, and looks up guest tokens by their invitation code. D1 stores spaces, devices, memberships, per-device grants, invitations, encrypted provider connections, webhooks, and audit events. Owners manage a space. Members and guests see only devices they have permission to view.
+The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBLISHABLE_KEY`, and looks up guest tokens by their invitation code. A session is only taken at the address of the page that got it, which Clerk writes in its `azp`, because other apps can share the instance of Clerk. So a server can have several addresses without a list of them. Clerk leaves `azp` out when the browser sends no `Origin`, as in [a top-level navigation](https://github.com/clerk/javascript/issues/8231), and its [guide](https://clerk.com/docs/guides/sessions/manual-jwt-verification) says to skip the check then, so such a token is taken. The page asks with `fetch`, which does send it. D1 stores spaces, devices, memberships, per-device grants, invitations, encrypted provider connections, webhooks, and audit events. Owners manage a space. Members and guests see only devices they have permission to view.
 
 | Field | Meaning |
 | --- | --- |

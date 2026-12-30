@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { grant, setup } from './faults.mjs';
+import { grant, setup, token } from './faults.mjs';
 import { endless, HOME, never, theirs, TOKEN } from './server.mjs';
 import { uuid } from './worker.mjs';
 
@@ -67,7 +67,7 @@ it('does not call itself', async () => {
   const f = await w.fixture();
   const response = await w.mf.dispatchFetch(at + '/api/v1' + f.space + '/connections', {
     method: 'POST',
-    headers: { Authorization: 'Bearer ' + w.owner, 'Content-Type': 'application/json' },
+    headers: { Authorization: 'Bearer ' + token('owner', { azp: at }), 'Content-Type': 'application/json' },
     body: JSON.stringify({ label: 'Mine', account: { kind: 'openshock', apiToken: TOKEN, server: at + ':8443' } }),
   });
   expect([response.status, await response.json()]).toEqual([400, { error: 'invalid_server' }]);

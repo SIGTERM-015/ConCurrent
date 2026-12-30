@@ -139,6 +139,8 @@ rm -f /path/to/secrets.env
 
 The domain must be a zone of the same Cloudflare account. DNS and the certificate are created on deploy. When building from source, set `CONCURRENT_DOMAINS` (comma separated) for `pnpm build`. With a release tarball, add `"domains": ["concurrent.example.com"]` to `worker.config.json` before deploying. The `workers.dev` address keeps working.
 
+A proxy of your own in front of the Worker has to keep the name of the host. Otherwise nobody can sign in, because a session only counts at the address of its page.
+
 ## 7. Verify the deployment
 
 Check the health and runtime config endpoints on your deployed URL:

@@ -16,11 +16,12 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = { ...keys.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'RS256', use: 'sig' };
 export const json64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+/** As the page of `origin` gets it from Clerk. */
 export function token(sub, claims = {}) {
   const input =
     json64({ alg: 'RS256', kid: 'local' }) +
     '.' +
-    json64({ iss: issuer, sub, exp: Math.floor(Date.now() / 1000) + 600, ...claims });
+    json64({ iss: issuer, sub, azp: origin, exp: Math.floor(Date.now() / 1000) + 600, ...claims });
   return input + '.' + sign('sha256', Buffer.from(input), keys.privateKey).toString('base64url');
 }
 

@@ -80,7 +80,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
           ? await verifyGuest(c.env.DB, token)
           : token.startsWith(TOKEN_PREFIX)
             ? await verifyIntegration(c.env.DB, token)
-            : await verify(token, c.env)
+            : await verify(token, c.env, new URL(c.req.url).origin)
       : null;
     if (!actor) return c.json({ error: 'unauthorized' }, 401);
     if (actor.kind === 'device_key' && !allowedForDeviceKey(c.req.method, c.req.path, actor))
@@ -108,7 +108,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
   );
   const upgrade = async (c: Context<AppEnv>) => {
     if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.json({ error: 'websocket_required' }, 426);
-    const headers = new Headers({ Upgrade: 'websocket', 'x-session-client': JSON.stringify(client(c)) });
+    const headers = new Headers({ Upgrade: 'websocket', 'x-session-client': JSON.stringify({ ...client(c), page: new URL(c.req.url).origin }) });
     const offered = c.req.header('Sec-WebSocket-Protocol')?.split(',').map((p) => p.trim()) ?? [];
     // Never answer with the subprotocol that holds the token.
     if (offered.includes(SOCKET_PROTOCOL)) headers.set('Sec-WebSocket-Protocol', SOCKET_PROTOCOL);

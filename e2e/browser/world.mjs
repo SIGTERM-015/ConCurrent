@@ -80,7 +80,7 @@ export async function startWorld({ version } = {}) {
 			locale: 'es-ES',
 			serviceWorkers: 'block',
 		});
-		await context.exposeFunction('__token', (sub) => clerk.mintToken({ sub, ttlSeconds }));
+		await context.exposeFunction('__token', (sub, azp) => clerk.mintToken({ sub, azp, ttlSeconds }));
 		await context.addInitScript((id) => {
 			if (id && !localStorage.getItem('clerk-user')) localStorage.setItem('clerk-user', id);
 		}, user);
@@ -124,7 +124,7 @@ function standInClerk(signsInAs) {
 	window.Clerk = {
 		user: id ? { id } : null,
 		isSignedIn: !!id,
-		session: id ? { getToken: () => window.__token(id) } : null,
+		session: id ? { getToken: () => window.__token(id, location.origin) } : null,
 		async load(options) {
 			if (!options?.ui?.ClerkUI) throw new Error('Clerk was not loaded with Ui components');
 		},

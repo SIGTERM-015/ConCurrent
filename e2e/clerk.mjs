@@ -12,9 +12,10 @@ export function createClerkStandIn({ issuer, now = () => Date.now() }) {
 	const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 	return {
 		jwk: { ...publicKey.export({ format: 'jwk' }), kid, use: 'sig', alg: 'RS256' },
-		mintToken({ sub, ttlSeconds }) {
+		/** `azp` is the origin of the page that asks. */
+		mintToken({ sub, azp, ttlSeconds }) {
 			const iat = Math.floor(now() / 1000);
-			const input = `${base64Url({ typ: 'JWT', alg: 'RS256', kid })}.${base64Url({ iss: issuer, sub, iat, nbf: iat, exp: iat + ttlSeconds })}`;
+			const input = `${base64Url({ typ: 'JWT', alg: 'RS256', kid })}.${base64Url({ iss: issuer, sub, azp, iat, nbf: iat, exp: iat + ttlSeconds })}`;
 			return `${input}.${sign('sha256', Buffer.from(input), privateKey).toString('base64url')}`;
 		},
 	};

@@ -38,6 +38,21 @@ it('rejects invalid signatures, issuer, algorithm, nbf and expiry and caches JWK
   expect(w.provider.jwksReads).toBe(1);
 });
 
+it('takes a session of the page of this server only, at each of its addresses', async () => {
+  const at = async (server, jwt) => (await mf.dispatchFetch(server + '/api/v1/spaces', { headers: { Authorization: 'Bearer ' + jwt } })).status;
+  const [domain, dev] = ['https://concurrent.example.com', 'http://localhost:5173'];
+  // The tests get theirs from https://worker.test.
+  expect(await at('https://worker.test', owner)).toBe(200);
+  for (const server of [domain, dev]) {
+    expect(await at(server, token('owner', { azp: server })), server).toBe(200);
+    expect(await at(server, owner), server).toBe(401);
+  }
+  for (const azp of ['https://other-app.example', 'https://worker.test.evil.example', 'https://worker.test:8443', 'http://worker.test', 'https://worker.test/', 'null'])
+    expect((await call('/spaces', token('owner', { azp }))).status, azp).toBe(401);
+  // Clerk leaves it out when the browser did not say where the page was.
+  expect((await call('/spaces', token('owner', { azp: undefined }))).status).toBe(200);
+});
+
 it('limits members to their space, audits rejected commands and allows an emergency stop during cooldown', async () => {
   const f = await fixture();
   await json(f.space + '/members', owner, 'POST', { userId: 'member' }, 201);
