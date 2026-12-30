@@ -21,7 +21,7 @@ export function Offer({ invitation }: { invitation: InvitationPreview }) {
   );
 }
 
-/** A link for one person, opened by somebody who is signed in. Another app or page may have opened it, so only a tap accepts it. */
+/** A link for one person, opened by somebody who is signed in. Opening it is not a yes, so only a tap accepts it. */
 export function Accept({ invitation, onAccept }: { invitation: InvitationPreview; onAccept: () => Promise<void> }) {
   const { busy, error, run } = useSaving();
   return (

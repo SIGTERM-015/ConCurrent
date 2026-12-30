@@ -142,5 +142,5 @@ The page does what the phone does, through Web Serial, which Chrome and Edge hav
 - One tab has the port, with a Web Lock, and the others wait for it to close.
 - It goes on in a tab that nobody looks at. There the browser makes timers late, so nothing that a hub waits for depends on one, and every order looks at the clock. The tests do it with a stand-in of the port. It was not tried yet with a real hub.
 - Closing the page stops the device first. If that does not arrive, the pulse ends by itself within a second.
-- Which key is of which device and shocker is kept in that browser, apart for each account, and the [secrets](architecture.md#device-sessions-and-pulses) are not.
+- Which key is of which device and shocker is kept in that browser, apart for each account, and the [secrets](architecture.md#connections) are not.
 - It needs the server. The panel without internet is only in the [Android app](android.md#offline-panel).
