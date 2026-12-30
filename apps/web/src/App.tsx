@@ -63,8 +63,9 @@ function attach(session: ControlSession, onState: (state: ControlState) => void,
   const warm = setInterval(() => (document.hidden && !session.device.worn) || session.warm(), WARM_MS);
   // The network has nothing to do with a hub on a cable.
   const lose = () => window.concurrentHub || session.lose();
-  // Every way of leaving, hiding or turning the screen lifts the finger.
-  const leaving = ['blur', 'pagehide', 'hashchange', 'resize', 'orientationchange'] as const;
+  // Every way of leaving, hiding or turning the screen lifts the finger. Another size of the window does not: the bar of the
+  // browser, a keyboard or a split screen change it under a finger that stays.
+  const leaving = ['blur', 'pagehide', 'hashchange', 'orientationchange'] as const;
   for (const event of leaving) addEventListener(event, release);
   document.addEventListener('visibilitychange', visibility);
   addEventListener('pageshow', wake);
