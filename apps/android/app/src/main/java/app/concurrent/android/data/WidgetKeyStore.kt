@@ -90,6 +90,9 @@ data class WidgetKeyEntry(
 interface KeyCipher {
     fun encrypt(plaintext: ByteArray): ByteArray
     fun decrypt(ciphertext: ByteArray): ByteArray
+
+    /** Takes another key when the one there is does not work any more. Throws when no other would work either. */
+    fun renew() {}
 }
 
 /**
@@ -99,9 +102,12 @@ interface KeyCipher {
 class AndroidKeystoreCipher(
     private val alias: String = KEY_ALIAS,
 ) : KeyCipher {
-    private fun getOrCreateKey(): SecretKey {
-        val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }
-        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
+    /** Every store has the same key, and two at once must not each make one. */
+    private fun getOrCreateKey(): SecretKey = synchronized(KEY_LOCK) { key() ?: create(alias) }
+
+    private fun key() = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }.getKey(alias, null) as? SecretKey
+
+    private fun create(alias: String): SecretKey {
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER)
         val spec = KeyGenParameterSpec.Builder(
             alias,
@@ -115,9 +121,18 @@ class AndroidKeystoreCipher(
         return generator.generateKey()
     }
 
-    override fun encrypt(plaintext: ByteArray): ByteArray {
+    override fun renew(): Unit = synchronized(KEY_LOCK) {
+        // When another key does not work either, it is the keystore, and the one there is may be good again later.
+        encrypt(ByteArray(0), create("$alias.other"))
+        runCatching { KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }.deleteEntry("$alias.other") }
+        if (runCatching { encrypt(ByteArray(0)) }.isFailure) create(alias)
+    }
+
+    override fun encrypt(plaintext: ByteArray): ByteArray = encrypt(plaintext, getOrCreateKey())
+
+    private fun encrypt(plaintext: ByteArray, key: SecretKey): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         val iv = cipher.iv
         val body = cipher.doFinal(plaintext)
         return ByteArray(1 + iv.size + body.size).apply {
@@ -134,15 +149,23 @@ class AndroidKeystoreCipher(
         val iv = ciphertext.copyOfRange(1, 1 + ivLen)
         val body = ciphertext.copyOfRange(1 + ivLen, ciphertext.size)
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        // A new key could not read it, and would take the place of one that may only be missing for a moment.
+        cipher.init(Cipher.DECRYPT_MODE, checkNotNull(key()) { "No key" }, GCMParameterSpec(128, iv))
         return cipher.doFinal(body)
     }
 
     companion object {
+        private val KEY_LOCK = Any()
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val KEY_ALIAS = "concurrent_widget_keys_v1"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
     }
+}
+
+/** What the installed apps have in the file of the widgets is text. */
+private class AsText(private val cipher: KeyCipher) : KeyCipher by cipher {
+    override fun encrypt(plaintext: ByteArray): ByteArray = Base64.encode(cipher.encrypt(plaintext), Base64.NO_WRAP)
+    override fun decrypt(ciphertext: ByteArray) = cipher.decrypt(Base64.decode(ciphertext, Base64.NO_WRAP))
 }
 
 /**
@@ -152,10 +175,10 @@ class AndroidKeystoreCipher(
  */
 class WidgetKeyStore(
     context: Context,
-    private val cipher: KeyCipher = AndroidKeystoreCipher(),
+    cipher: KeyCipher = AndroidKeystoreCipher(),
 ) {
     private val appContext = context.applicationContext
-    private val keysFile = File(appContext.noBackupFilesDir, "widget_keys.enc")
+    private val file = SealedFile(File(appContext.noBackupFilesDir, "widget_keys.enc"), AsText(cipher))
     private val pendingPrefs = appContext.getSharedPreferences("concurrent_widget_pending", Context.MODE_PRIVATE)
 
     fun beginPendingConfig(appWidgetId: Int, nowMillis: Long = System.currentTimeMillis()): String = synchronized(LOCK) {
@@ -207,7 +230,7 @@ class WidgetKeyStore(
         secret: String,
         shot: WidgetShot?,
     ): WidgetKeyEntry = synchronized(LOCK) {
-        val saved = readLocked()
+        val saved = file.readOrBegin(Saved(), ::savedIn)
         val entry = WidgetKeyEntry(
             appWidgetId = appWidgetId,
             serverOrigin = serverOrigin,
@@ -221,55 +244,50 @@ class WidgetKeyStore(
         entry
     }
 
-    fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = synchronized(LOCK) { readLocked().widgets[appWidgetId] }
+    fun getForWidget(appWidgetId: Int): WidgetKeyEntry? = synchronized(LOCK) { readLocked()?.widgets?.get(appWidgetId) }
 
     /** Changes what the button sends. Two quick taps both count. */
     fun changeShot(appWidgetId: Int, change: (WidgetShot) -> WidgetShot): WidgetKeyEntry? = synchronized(LOCK) {
-        val saved = readLocked()
+        val saved = readLocked() ?: return null
         val entry = saved.widgets[appWidgetId] ?: return null
         val changed = entry.copy(shot = entry.shot?.let(change))
         if (changed != entry) writeLocked(saved.copy(widgets = saved.widgets + (appWidgetId to changed)))
         changed
     }
 
-    fun listEntries(): List<WidgetKeyEntry> = synchronized(LOCK) { readLocked().widgets.values.toList() }
+    fun listEntries(): List<WidgetKeyEntry> = synchronized(LOCK) { readLocked()?.widgets?.values.orEmpty().toList() }
 
     /** The keys of widgets that were removed or set up again. The server still takes them, until [forget]. */
-    fun gone(): List<WidgetKeyEntry> = synchronized(LOCK) { readLocked().gone }
+    fun gone(): List<WidgetKeyEntry> = synchronized(LOCK) { readLocked()?.gone.orEmpty() }
 
     /** The server no longer takes this one. */
     fun forget(key: WidgetKeyEntry): Unit = synchronized(LOCK) {
-        val saved = readLocked()
+        val saved = readLocked() ?: return
         writeLocked(saved.copy(gone = saved.gone.filter { it.secret != key.secret }))
     }
 
     fun removeWidget(appWidgetId: Int): Unit = synchronized(LOCK) {
         clearPendingConfig(appWidgetId)
-        val saved = readLocked()
+        val saved = readLocked() ?: return
         val entry = saved.widgets[appWidgetId] ?: return
         writeLocked(Saved(saved.widgets - appWidgetId, saved.gone + entry))
     }
 
     fun clearAll(): Unit = synchronized(LOCK) {
-        keysFile.delete()
+        file.delete()
         pendingPrefs.edit().clear().apply()
     }
 
     private data class Saved(val widgets: Map<Int, WidgetKeyEntry> = emptyMap(), val gone: List<WidgetKeyEntry> = emptyList())
 
-    private fun readLocked(): Saved {
-        if (!keysFile.exists()) return Saved()
-        return try {
-            val encoded = keysFile.readText(StandardCharsets.UTF_8).trim()
-            if (encoded.isEmpty()) return Saved()
-            val plain = cipher.decrypt(Base64.decode(encoded, Base64.NO_WRAP))
-            val root = JSONObject(String(plain, StandardCharsets.UTF_8))
-            val widgets = root.keys().asSequence().mapNotNull(String::toIntOrNull).associateWith { entryOf(it, root.getJSONObject(it.toString())) }
-            val gone = root.optJSONArray(GONE)
-            Saved(widgets, List(gone?.length() ?: 0) { i -> gone!!.getJSONObject(i).let { entryOf(it.getInt("widget"), it) } })
-        } catch (_: Exception) {
-            Saved()
-        }
+    /** Null when it cannot be read. */
+    private fun readLocked(): Saved? = file.read(Saved(), ::savedIn)
+
+    private fun savedIn(text: String): Saved {
+        val root = JSONObject(text)
+        val widgets = root.keys().asSequence().mapNotNull(String::toIntOrNull).associateWith { entryOf(it, root.getJSONObject(it.toString())) }
+        val gone = root.optJSONArray(GONE)
+        return Saved(widgets, List(gone?.length() ?: 0) { i -> gone!!.getJSONObject(i).let { entryOf(it.getInt("widget"), it) } })
     }
 
     private fun entryOf(appWidgetId: Int, json: JSONObject) = WidgetKeyEntry(
@@ -292,14 +310,7 @@ class WidgetKeyStore(
         val root = JSONObject()
         for ((widgetId, entry) in saved.widgets) root.put(widgetId.toString(), jsonOf(entry))
         root.put(GONE, JSONArray(saved.gone.map { jsonOf(it).put("widget", it.appWidgetId) }))
-        val encrypted = cipher.encrypt(root.toString().toByteArray(StandardCharsets.UTF_8))
-        val encoded = Base64.encodeToString(encrypted, Base64.NO_WRAP)
-        val tmp = File(keysFile.parentFile, "widget_keys.enc.tmp")
-        tmp.writeText(encoded, StandardCharsets.UTF_8)
-        if (!tmp.renameTo(keysFile)) {
-            keysFile.writeText(encoded, StandardCharsets.UTF_8)
-            tmp.delete()
-        }
+        file.write(root.toString())
     }
 
     companion object {

@@ -73,6 +73,26 @@ class CableKeyTest {
     }
 
     @Test
+    fun `a keystore that fails for a moment costs no keys, and one that lost its key takes a new set-up`() {
+        val fickle = FickleCipher()
+        val store = CableKeyStore(context, fickle)
+        store.save(listOf(CableKey("dev-1", 420, secretA, site)))
+        fickle.blinks = 1
+        store.save(listOf(CableKey("dev-2", 421, secretB, site)))
+        assertEquals(listOf("dev-1", "dev-2"), store.all().map { it.device })
+        fickle.blinks = 1
+        store.refuse(listOf(CableKey("dev-3", 422, "ck_" + "c".repeat(43), site)))
+        assertEquals(listOf("dev-1", "dev-2"), store.all().map { it.device })
+        assertEquals(listOf("dev-3"), store.turnedOff().map { it.device })
+        for (lose in listOf<() -> Unit>({ fickle.loseKey() }, { fickle.broken = true })) {
+            lose()
+            assertEquals(emptyList<CableKey>(), store.all())
+            store.save(listOf(CableKey("dev-1", 420, secretB, site)))
+            assertEquals(listOf(secretB), store.all().map { it.secret })
+        }
+    }
+
+    @Test
     fun `the model of a shocker is kept, and what the released app stored has none`() {
         val file = File(context.noBackupFilesDir, "cable_keys.enc")
         file.writeBytes(XorCipher.encrypt("""{"keys":[{"device":"dev-1","shocker":420,"secret":"$secretA","server":"$site","unsent":"worn"}],"off":[]}""".toByteArray()))

@@ -1,10 +1,9 @@
 package app.concurrent.android.worn
 
 import android.content.Context
-import android.util.AtomicFile
-import androidx.core.util.writeBytes
 import app.concurrent.android.BuildConfig
 import app.concurrent.android.data.KeyCipher
+import app.concurrent.android.data.SealedFile
 import app.concurrent.android.data.WidgetKeyStore
 import org.json.JSONObject
 import java.io.File
@@ -13,23 +12,28 @@ import java.io.File
 data class WornKey(val deviceId: String, val secret: String, val server: String = "https://${BuildConfig.CONCURRENT_HOST}")
 
 /** The keys of the notifications, by device, encrypted like those of the widgets. */
-class WornKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyStore.cipher()) {
-    private val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, "worn_keys.enc"))
+class WornKeyStore(context: Context, cipher: KeyCipher = WidgetKeyStore.cipher()) {
+    private val file = SealedFile(File(context.applicationContext.noBackupFilesDir, "worn_keys.enc"), cipher)
     private val prefs = context.applicationContext.getSharedPreferences("concurrent_worn", Context.MODE_PRIVATE)
 
     fun all(): List<WornKey> = synchronized(LOCK) {
-        val root = read()
+        val root = read() ?: return emptyList()
         root.keys().asSequence().map { id -> root.getJSONObject(id).let { WornKey(id, it.getString("secret"), it.getString("server")) } }.toList()
     }
 
     fun get(deviceId: String): WornKey? = all().find { it.deviceId == deviceId }
 
-    fun save(key: WornKey) = change { put(key.deviceId, JSONObject().put("secret", key.secret).put("server", key.server)) }
+    fun save(key: WornKey): Unit = synchronized(LOCK) {
+        val root = file.readOrBegin(JSONObject(), ::JSONObject)
+        file.write(root.put(key.deviceId, JSONObject().put("secret", key.secret).put("server", key.server)).toString())
+    }
 
     /** Only if it is still that key: another may have come while the server refused this one. */
     fun remove(key: WornKey): Boolean = synchronized(LOCK) {
+        val root = read() ?: return false
         if (get(key.deviceId) != key) return false
-        change { remove(key.deviceId) }
+        root.remove(key.deviceId)
+        file.write(root.toString())
         dismiss(key.deviceId, null)
         true
     }
@@ -39,11 +43,8 @@ class WornKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeySt
 
     fun dismiss(deviceId: String, what: String?) = prefs.edit().putString(deviceId, what).apply()
 
-    private fun read(): JSONObject = runCatching { JSONObject(String(cipher.decrypt(file.readFully()))) }.getOrDefault(JSONObject())
-
-    private fun change(what: JSONObject.() -> Unit): Unit = synchronized(LOCK) {
-        file.writeBytes(cipher.encrypt(read().apply(what).toString().toByteArray()))
-    }
+    /** Null when it cannot be read. */
+    private fun read(): JSONObject? = file.read(JSONObject(), ::JSONObject)
 
     private companion object {
         val LOCK = Any()

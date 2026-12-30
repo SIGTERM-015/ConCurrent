@@ -1,9 +1,8 @@
 package app.concurrent.android.cable
 
 import android.content.Context
-import android.util.AtomicFile
-import androidx.core.util.writeBytes
 import app.concurrent.android.data.KeyCipher
+import app.concurrent.android.data.SealedFile
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.deviceRequest
 import org.json.JSONArray
@@ -87,18 +86,18 @@ data class CableKey(
  * The keys of the devices whose hub is on the cable of this phone, encrypted like those of the widgets. Cable mode is on
  * for a device while its key is here. The keys of the devices that it was turned off for stay until the server knows.
  */
-class CableKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyStore.cipher()) {
-    private val file = AtomicFile(File(context.applicationContext.noBackupFilesDir, "cable_keys.enc"))
+class CableKeyStore(context: Context, cipher: KeyCipher = WidgetKeyStore.cipher()) {
+    private val file = SealedFile(File(context.applicationContext.noBackupFilesDir, "cable_keys.enc"), cipher)
     private val prefs = context.applicationContext.getSharedPreferences("concurrent_cable", Context.MODE_PRIVATE)
 
     private data class Saved(val keys: List<CableKey> = emptyList(), val off: List<CableKey> = emptyList())
 
-    fun all(): List<CableKey> = synchronized(LOCK) { read().keys }
+    fun all(): List<CableKey> = synchronized(LOCK) { read()?.keys.orEmpty() }
 
-    fun turnedOff(): List<CableKey> = synchronized(LOCK) { read().off }
+    fun turnedOff(): List<CableKey> = synchronized(LOCK) { read()?.off.orEmpty() }
 
     /** The answer of a set-up. The keys that its devices had here are given back: the server lets a device have several. */
-    fun save(keys: List<CableKey>) = change { saved ->
+    fun save(keys: List<CableKey>) = change({ file.readOrBegin(Saved(), ::savedIn) }) { saved ->
         val (again, others) = saved.keys.partition { old -> keys.any { it.device == old.device } }
         // The shocker is another device now.
         val (moved, rest) = others.partition { old -> keys.any { it.address == old.address } }
@@ -108,7 +107,7 @@ class CableKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyS
     }
 
     /** Keys that the page made and this phone will not use. The server is told, or their devices could not be used at all. */
-    fun refuse(keys: List<CableKey>) = change { saved ->
+    fun refuse(keys: List<CableKey>) = change({ file.readOrBegin(Saved(), ::savedIn) }) { saved ->
         val known = (saved.keys + saved.off).map { it.secret }
         saved.copy(off = saved.off + keys.filter { it.secret !in known })
     }
@@ -149,10 +148,10 @@ class CableKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyS
         if (theme in THEMES) prefs.edit().putString("theme", theme).apply()
     }
 
-    private fun read(): Saved = runCatching {
-        val root = JSONObject(String(cipher.decrypt(file.readFully())))
-        Saved(keysIn(root.getJSONArray("keys")), keysIn(root.getJSONArray("off")))
-    }.getOrDefault(Saved())
+    /** Null when it cannot be read. */
+    private fun read(): Saved? = file.read(Saved(), ::savedIn)
+
+    private fun savedIn(text: String) = JSONObject(text).let { Saved(keysIn(it.getJSONArray("keys")), keysIn(it.getJSONArray("off"))) }
 
     private fun keysIn(list: JSONArray) = List(list.length()) { i ->
         val o = list.getJSONObject(i)
@@ -171,11 +170,11 @@ class CableKeyStore(context: Context, private val cipher: KeyCipher = WidgetKeyS
         },
     )
 
-    private fun change(what: (Saved) -> Saved): Unit = synchronized(LOCK) {
-        val before = read()
+    private fun change(from: () -> Saved? = ::read, what: (Saved) -> Saved): Unit = synchronized(LOCK) {
+        val before = from() ?: return
         val after = what(before)
         if (after == before) return
-        file.writeBytes(cipher.encrypt(JSONObject().put("keys", jsonOf(after.keys)).put("off", jsonOf(after.off)).toString().toByteArray()))
+        file.write(JSONObject().put("keys", jsonOf(after.keys)).put("off", jsonOf(after.off)).toString())
     }
 
     private companion object {

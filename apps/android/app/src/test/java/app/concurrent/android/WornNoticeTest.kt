@@ -259,6 +259,19 @@ class WornNoticeTest {
     }
 
     @Test
+    fun aKeystoreThatFailsForAMomentCostsNoKeys() {
+        val fickle = FickleCipher()
+        val store = WornKeyStore(context, fickle)
+        val (first, second) = listOf("dev-1", "dev-2").map { WornKey(it, "ck_$it") }
+        // What the other cipher wrote is lost to this one.
+        store.save(first)
+        fickle.blinks = 1
+        store.save(second)
+        assertEquals(listOf(first, second), store.all())
+        store.all().forEach(store::remove)
+    }
+
+    @Test
     fun readsTheChoicesThatAnInstalledAppHas() {
         context.getSharedPreferences("concurrent_app", Context.MODE_PRIVATE).edit().putString("language", "es").putString("colours", "cvd").commit()
         assertEquals("es" to "cvd", AppLanguage.of(context) to AppColours.of(context))
