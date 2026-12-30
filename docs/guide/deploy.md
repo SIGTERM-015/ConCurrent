@@ -154,7 +154,7 @@ curl -s https://<your-worker-url>/config
 
 When a new stable or nightly release is published:
 
-1. Check the release notes for any new files under `apps/worker/migrations/`. If there are new migrations, apply them before or right after deploying:
+1. Check the release notes for any new files under `apps/worker/migrations/`. If there are new migrations, apply them before deploying:
 
    ```sh
    cd apps/worker
@@ -172,6 +172,8 @@ When a new stable or nightly release is published:
    On an existing Worker, `cf deploy --prebuilt` keeps previously deployed secrets (`GUEST_TOKEN_SECRET`, `CREDENTIALS_KEY`, and `CLERK_PUBLISHABLE_KEY`) unless you pass `--secrets-file` again. To update a single secret later without redeploying, use `cf workers secrets update <NAME> --worker concurrent`.
 
 3. Confirm the new version appears at `GET /healthz`.
+
+To go back to an earlier version, deploy its tarball in the same way. The database stays as it is, with the migrations of the newer one. [What going back does not undo](../developers/releases.md#go-back-to-a-release).
 
 ## An Android app of your own
 

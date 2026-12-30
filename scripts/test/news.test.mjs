@@ -32,7 +32,7 @@ test('an answer is taken only when all of it can be shown as it is', () => {
 	const answer = (change) => JSON.stringify({ news: [{ ...one, en: { ...one.en, ...change } }] });
 	assert.deepEqual(newsIn(JSON.stringify({ news: [{ ...one, from: [7, 8] }, { ...one, from: [8] }] })), { news: [one, one], told: [7, 8] });
 	assert.deepEqual(newsIn('{"news":[]}'), { news: [], told: [] });
-	for (const text of ['See https://example.com', 'Ask @someone', '[here](x)', '<b>Now</b>', 'Two\nlines', '', 'long '.repeat(50), null]) assert.throws(() => newsIn(answer({ text })), undefined, String(text));
+	for (const text of ['See https://example.com', 'See HTTP://example.com', 'See Https://example.com', 'See www.example.com', 'See WWW.Example.com', 'Ask @someone', '[here](x)', '<b>Now</b>', 'Two\nlines', '', 'long '.repeat(50), null]) assert.throws(() => newsIn(answer({ text })), undefined, String(text));
 	assert.throws(() => newsIn(JSON.stringify({ news: Array(8).fill(one) })));
 	assert.throws(() => newsIn(JSON.stringify({ news: [{ en: one.en }] })));
 	assert.throws(() => newsIn('I cannot'));
