@@ -74,6 +74,8 @@ async function send(env: Env, pushes: Push[]) {
         const signature = base64url(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, encoder.encode(unsigned)));
         const response = await fetch(endpoint, {
           method: 'POST',
+          // The address is of a push service, and where it would send this need not be.
+          redirect: 'manual',
           headers: {
             TTL: String(TTL_SECONDS),
             Urgency: 'high',

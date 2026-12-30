@@ -49,9 +49,10 @@ export async function startWorker(extraBindings = {}) {
     /** How often that was asked. */
     looks: 0,
     jwksReads: 0,
-    /** Pushes that reached a browser's service, and what it answers. */
+    /** Pushes that reached a browser's service, what it answers, and where it sends whoever asks. */
     pushes: [],
     pushStatus: 201,
+    pushTo: null,
     /** What servers of others say, such as integrations about themselves: a function of the request per address. `reads` has every address that was asked for. */
     documents: {},
     reads: [],
@@ -61,7 +62,7 @@ export async function startWorker(extraBindings = {}) {
     brokers: new Set(),
     reset() {
       for (const socket of provider.brokers) socket.close();
-      Object.assign(provider, { pushes: [], pushStatus: 201, broker: 'down', gateway: 200, shares: [], looks: 0, calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
+      Object.assign(provider, { pushes: [], pushStatus: 201, pushTo: null, broker: 'down', gateway: 200, shares: [], looks: 0, calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
     },
     modes: () => provider.calls.map((c) => c.mode),
   };
@@ -94,7 +95,7 @@ export async function startWorker(extraBindings = {}) {
     if (url.host === 'broker.pishock.com') return openBroker(url);
     if (url.host === 'fcm.googleapis.com') {
       provider.pushes.push({ path: url.pathname, authorization: request.headers.get('Authorization'), body: Buffer.from(await request.arrayBuffer()), encoding: request.headers.get('Content-Encoding') });
-      return new Response(null, { status: provider.pushStatus });
+      return new Response(null, { status: provider.pushStatus, headers: provider.pushTo ? { Location: provider.pushTo } : {} });
     }
     if (request.url === issuer + '/.well-known/jwks.json') {
       provider.jwksReads++;
