@@ -106,6 +106,18 @@ test('the Android app is built only when it is not in an earlier release of the 
 	assert.equal(stable.apkAsset, 'concurrent-0.1.0.apk');
 });
 
+test('the whole run again, after it published, only deploys', () => {
+	const tags = ['v0.1.0-nightly.20261201.3', 'v0.1.0-nightly.20261212.7'];
+	const again = plan({ ...base, io: io({ tags, commits: { 'v0.1.0-nightly.20261212.7': 'published-sha' } }) });
+	assert.deepEqual(again.releases, []);
+	assert.deepEqual(again.deploys, [{ channel: 'nightly', version: '0.1.0-nightly.20261212.7', tag: 'v0.1.0-nightly.20261212.7', sha: 'published-sha', asset: 'concurrent-0.1.0-nightly.20261212.7.tar.gz' }]);
+	// A newer one is on the server by now.
+	const late = plan({ ...base, io: io({ tags: [...tags, 'v0.1.0-nightly.20261213.8'] }) });
+	assert.deepEqual([late.releases, late.deploys], [[], undefined]);
+	const fix = { ...base, event: 'workflow_dispatch', channel: 'stable', refName: 'release-0.3' };
+	assert.throws(() => plan({ ...fix, io: io({ tags: ['v0.3.0', 'v0.3.1'], commits: { 'v0.3.1': base.sha } }) }), /v0\.3\.1 already ships this commit/);
+});
+
 test('nightlies come only from main', () => {
 	assert.throws(() => plan({ ...base, refName: 'release-0.3', io: io() }), /Nightlies come from main/);
 });

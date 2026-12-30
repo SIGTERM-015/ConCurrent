@@ -23,6 +23,13 @@ No file in the repository holds a version. The workflow stamps it into the bundl
 
 `concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), `concurrent-<version>.apk` (the signed Android APK, when the app changed and the `ANDROID_KEYSTORE_*` secrets are configured; see [Android](android.md)), plus `news.json` (see [What is new](#what-is-new)), `SHA256SUMS` and build provenance attestations. When the app is the same as in an earlier release of the channel, there is no APK and the notes link to the one that has it. The app carries the web app of its release for the offline panel, and only a change in `apps/android` or in the rules of that panel (`offline.ts` and `hub-device.ts` in `apps/web/src/api`) makes a new one, so any other change of the web app reaches the panel with the next APK.
 
+Two jobs make it, so that no package that we install can write in the repository or sign as us:
+
+- `build` installs the packages, asks for what is new and builds. It can only read, and leaves the files in an artifact of the run.
+- `publish` installs nothing. It checks that the files are the ones that `build` left, writes the notes, signs the bundle and the APK, and makes the release. It is the only job that can write, and `scripts/test/workflows.test.mjs` fails when a job that installs packages can.
+
+The release is a draft, which nobody sees and has no tag, until all of its files are in it. After a cut in the middle, **Re-run failed jobs** goes on from where it was, and a draft that was left half done is made again. One that is published is never replaced. The whole run again does not publish a second time what it published.
+
 See [Deploy](../guide/deploy.md) to verify and deploy a release, for the D1 database, the migrations and the secrets, and to update a deployment.
 
 ## What is new
@@ -36,7 +43,7 @@ The notes of a release say, in this order:
 
 The app shows the lines of the second part, in both languages, in **Your account**, **What’s new**.
 
-`scripts/news.mjs` writes them in the `release` workflow, before the build. It gives a language model, Gemini 4 Neon, the titles of the commits since the release before, the description of each pull request and the words that the app uses, and asks for seven news at most. So **the description of a pull request is what people will read about it**: say there what changes for them, and what stops working. A release with nothing for them has no such lines.
+`scripts/news.mjs` writes them in the `release` workflow, before the build. The notes around them are written in `publish`, because GitHub makes the full changelog only for who can write in the repository. It gives a language model, Gemini 4 Neon, the titles of the commits since the release before, the description of each pull request and the words that the app uses, and asks for seven news at most. So **the description of a pull request is what people will read about it**: say there what changes for them, and what stops working. A release with nothing for them has no such lines.
 
 - The model reads what anybody may write in a pull request, so its answer goes out only when it is plain text of the right length. A link, a mention or markup in it throws all of it away.
 - It never holds a release back. Without the `GEMINI_API_KEY` secret, as in a fork, or when three tries fail, the changelog stands open and alone.

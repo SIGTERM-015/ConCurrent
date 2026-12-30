@@ -1,9 +1,12 @@
-// Says what is new to people, in the notes of a release and in the app. The `release` workflow runs it before the build, with
-// the release of the plan in RELEASE. A language model writes it, in both languages, from the titles and descriptions of the
+// Says what is new to people, in the notes of a release and in the app. The `release` workflow runs it twice, with the
+// release of the plan in RELEASE. A language model writes it, in both languages, from the titles and descriptions of the
 // pull requests. Without GEMINI_API_KEY, or when it does not answer well, the release goes out with the list of changes alone.
-//   notes.md                      the notes of the release
-//   release/news.json             what is new in this release and the ones before it, for the next one to go on from
-//   apps/web/public/news.json     the same, which the build puts in the app
+//   node scripts/news.mjs           before the build
+//     release/answer.json           what the model said, for the notes
+//     release/news.json             what is new in this release and the ones before it, for the next one to go on from
+//     apps/web/public/news.json     the same, which the build puts in the app
+//   node scripts/news.mjs notes     in the job that publishes, because GitHub only makes the list of changes for who may write
+//     notes.md                      the notes of the release
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -78,7 +81,9 @@ async function ask(input, key) {
 	});
 	if (!response.ok) throw new Error(`HTTP ${response.status}`);
 	const { candidates } = await response.json();
-	return newsIn(candidates[0].content.parts.map((part) => part.text ?? '').join(''));
+	const answer = candidates[0].content.parts.map((part) => part.text ?? '').join('');
+	newsIn(answer);
+	return answer;
 }
 
 /** The changes, each with what its pull request says. `bodyOf` reads it by its number. */
@@ -103,16 +108,17 @@ const orElse = (read, other) => {
 	}
 };
 
-async function main() {
-	const { RELEASE, GEMINI_API_KEY: key, GITHUB_REPOSITORY: repo } = process.env;
-	const release = JSON.parse(RELEASE);
-	let said = { news: [], told: [] };
+const ANSWER = new URL('release/answer.json', root);
+
+async function writeNews(release) {
+	const { GEMINI_API_KEY: key, GITHUB_REPOSITORY: repo } = process.env;
+	let answer = '{"news":[]}';
 	// Whoever takes the first release had none before.
 	if (key && release.prevTag && release.changes.length > 0) {
 		const input = inputFrom(release.changes, (number) => orElse(() => gh('api', `repos/${repo}/pulls/${number}`, '--jq', '.body // ""'), ''), appWords());
 		for (let left = 3; left > 0; left--) {
 			try {
-				said = await ask(input, key);
+				answer = await ask(input, key);
 				break;
 			} catch (error) {
 				console.log(`::warning::No news from the model: ${error.message}`);
@@ -121,16 +127,22 @@ async function main() {
 		}
 	}
 	const before = release.prevTag ? orElse(() => JSON.parse(gh('release', 'download', release.prevTag, '--repo', repo, '--pattern', 'news.json', '--output', '-')), []) : [];
-	const history = JSON.stringify(historyOf({ version: release.version, on: new Date().toISOString().slice(0, 10), news: said.news }, before), null, '\t') + '\n';
+	const history = JSON.stringify(historyOf({ version: release.version, on: new Date().toISOString().slice(0, 10), news: newsIn(answer).news }, before), null, '\t') + '\n';
 	mkdirSync(new URL('release', root), { recursive: true });
+	writeFileSync(ANSWER, answer);
 	writeFileSync(new URL('release/news.json', root), history);
 	writeFileSync(new URL('apps/web/public/news.json', root), history);
+}
+
+function writeNotes(release) {
+	// It comes from a job that ran the code of others, so it is looked at again. A commit from before this file wrote it has none.
+	const said = orElse(() => newsIn(readFileSync(ANSWER, 'utf8')), { news: [], told: [] });
 	// Every pull request since the release before, with who made it and who is new. As GitHub makes it with its own button.
 	const since = release.prevTag ? ['-f', `previous_tag_name=${release.prevTag}`] : [];
-	const changelog = orElse(() => gh('api', `repos/${repo}/releases/generate-notes`, '-f', `tag_name=${release.tag}`, '-f', `target_commitish=${release.sha}`, ...since, '--jq', '.body'), '');
+	const changelog = orElse(() => gh('api', `repos/${process.env.GITHUB_REPOSITORY}/releases/generate-notes`, '-f', `tag_name=${release.tag}`, '-f', `target_commitish=${release.sha}`, ...since, '--jq', '.body'), '');
 	const notes = notesFor(release, said, changelog);
 	writeFileSync(new URL('notes.md', root), notes);
 	console.log(notes);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await (process.argv[2] === 'notes' ? writeNotes : writeNews)(JSON.parse(process.env.RELEASE));

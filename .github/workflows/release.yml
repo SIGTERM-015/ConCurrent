@@ -65,19 +65,22 @@ jobs:
           RUN: ${{ github.run_number }}
         run: node scripts/release.mjs plan
 
-  publish:
+  # Installs and runs the code of others, so it may only read. What it makes goes to `publish` as an artifact.
+  build:
     needs: plan
     if: needs.plan.outputs.releases != '' && needs.plan.outputs.releases != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
-      id-token: write
-      attestations: write
     strategy:
       matrix:
         release: ${{ fromJSON(needs.plan.outputs.releases) }}
+    outputs:
+      # Of the only release there is in a run. A hash and not the list of files, because GitHub drops an output that has the
+      # value of a secret in it, as a name may.
+      files: ${{ steps.files.outputs.files }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,36 +155,90 @@ jobs:
             -PconcurrentRevision="$APP_REVISION")
           cp apps/android/app/build/outputs/apk/release/app-release.apk "release/$APK_ASSET"
       - name: Write checksums
+        id: files
         run: |
-          (cd release && sha256sum concurrent-* > SHA256SUMS)
+          cd release
+          sha256sum concurrent-* > SHA256SUMS
+          echo "files=$(sha256sum -- * | sha256sum | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.release.version }}
+          path: release/
+          if-no-files-found: error
+          # When this job runs again.
+          overwrite: true
+          # As long as GitHub lets a run be run again.
+          retention-days: 30
+
+  # The only one that may write in the repository and sign. It runs nothing but the scripts of this commit, which need no
+  # packages, and takes the files as they were built.
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    strategy:
+      matrix:
+        release: ${{ fromJSON(needs.plan.outputs.releases) }}
+    steps:
+      # The commit of this workflow and not the one of the release, which may be from before the two of them changed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-${{ matrix.release.version }}
+          path: release
+      - name: Check that the files are the ones that were built
+        env:
+          FILES: ${{ needs.build.outputs.files }}
+        run: |
+          cd release
+          [ "$(sha256sum -- * | sha256sum | cut -d ' ' -f 1)" = "$FILES" ] || { echo "::error::The files are not the ones of the build"; exit 1; }
+      - name: Write the notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ toJSON(matrix.release) }}
+        run: node scripts/news.mjs notes
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: release/concurrent-*
       - name: Publish the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ matrix.release.tag }}
           SHA: ${{ matrix.release.sha }}
           TITLE: ${{ matrix.release.title }}
           FLAG: ${{ matrix.release.releaseFlag }}
+          ASSET: ${{ matrix.release.asset }}
           APK_ASSET: ${{ matrix.release.apkAsset }}
           APP_REVISION: ${{ matrix.release.appRevision }}
         run: |
+          files=("release/$ASSET" release/SHA256SUMS release/news.json)
           # The web app reads this label to tell who has an older Android app. See apps/web/src/control/update.ts.
-          files=()
-          for file in release/*; do
-            if [ "$file" = "release/$APK_ASSET" ]; then files+=("$file#Android app, revision $APP_REVISION"); else files+=("$file"); fi
-          done
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
-            gh release edit "$TAG" --notes-file notes.md
-          else
-            gh release create "$TAG" "${files[@]}" --target "$SHA" --title "$TITLE" --notes-file notes.md "$FLAG"
-          fi
+          if [ -n "$APK_ASSET" ] && [ -f "release/$APK_ASSET" ]; then files+=("release/$APK_ASSET#Android app, revision $APP_REVISION"); fi
+          case "$(gh release view "$TAG" --json isDraft,author --jq '"\(.isDraft) \(.author.login)"' 2> /dev/null)" in
+            "") ;;
+            # Somebody may have it already, so it is never another one.
+            "false "*) echo "::notice::$TAG is published already, and stays as it is."; exit 0 ;;
+            # A run that was cut left it half done.
+            "true github-actions[bot]") gh release delete "$TAG" --yes ;;
+            *) echo "::error::Somebody has a draft of $TAG. Delete it, and run this job again."; exit 1 ;;
+          esac
+          # It is a draft, which nobody sees and has no tag, until it has all of its files.
+          gh release create "$TAG" "${files[@]}" --target "$SHA" --title "$TITLE" --notes-file notes.md "$FLAG"
 
   deploy:
-    needs: [plan, publish]
-    if: needs.plan.outputs.deploys != '' && needs.plan.outputs.deploys != '[]'
+    needs: [plan, build, publish]
+    # There may be nothing to publish and something to deploy.
+    if: ${{ !cancelled() && (needs.publish.result == 'success' || needs.build.result == 'skipped') && needs.plan.outputs.deploys != '' && needs.plan.outputs.deploys != '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

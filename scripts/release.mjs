@@ -68,6 +68,8 @@ export function compareVersions(a, b) {
 
 const isNightly = (version) => parseVersion(version).pre[0] === 'nightly';
 const isStable = (version) => parseVersion(version).pre.length === 0;
+/** The number of the run that published a nightly, which is the last part of its version. */
+const runOf = (nightly) => Number(parseVersion(nightly).pre[2]);
 const last = (list) => list[list.length - 1] ?? null;
 
 /** Released versions, oldest first. */
@@ -128,23 +130,25 @@ function appOf({ sha, channel, io }) {
 	return { revision, from: same ? TAG_PREFIX + same : null };
 }
 
+/** A release as the `deploy` job needs it. Its channel is in its version, so it cannot go to the server of the other one. */
+function deployOf(version, sha) {
+	return { channel: isNightly(version) ? 'nightly' : 'stable', version, tag: `${TAG_PREFIX}${version}`, sha, asset: `concurrent-${version}.tar.gz` };
+}
+/** One that is out already. */
+const published = (version, io) => deployOf(version, io.commitOf(TAG_PREFIX + version));
+
 function release({ version, sha, channel, prevTag, io }) {
-	const tag = `${TAG_PREFIX}${version}`;
 	const prevSha = prevTag ? io.commitOf(prevTag) : null;
 	const app = appOf({ sha, channel, io });
 	const newest = channel === 'nightly' || versionsOf(io.tags()).filter(isStable).every((other) => compareVersions(other, version) < 0);
 	return {
-		channel,
-		version,
-		tag,
-		sha,
+		...deployOf(version, sha),
 		title: channel === 'nightly' ? `ConCurrent Nightly ${version} (${sha.slice(0, 12)})` : `ConCurrent ${version}`,
 		prevTag,
 		/** The commits since then, by their subject. */
 		changes: prevSha ? io.log(prevSha, sha, PATHS) : [],
 		/** The release that has the Android app of this one, when it did not change. */
 		appFrom: app.from,
-		asset: `concurrent-${version}.tar.gz`,
 		/** Null when the app did not change, so there is nothing to build. */
 		apkAsset: app.from ? null : `concurrent-${version}.apk`,
 		appRevision: app.revision,
@@ -155,13 +159,17 @@ function release({ version, sha, channel, prevTag, io }) {
 }
 
 function nightly({ sha, now, run, io }) {
+	const versions = versionsOf(io.tags());
+	const nightlies = versions.filter(isNightly);
+	const own = nightlies.find((version) => runOf(version) === Number(run));
+	// The whole run again, after it published. What may be left is to deploy it, unless there is a newer one by now.
+	if (own) return { releases: [], ...(own === last(nightlies) && { deploys: [published(own, io)] }), skipped: [`This run published ${TAG_PREFIX}${own} already.`] };
 	const status = io.ciStatus(sha);
 	if (status !== 'success') {
 		return { releases: [], skipped: [`ci-ok is ${status} on ${sha.slice(0, 7)}, so no nightly tonight.`] };
 	}
-	const versions = versionsOf(io.tags());
 	const stables = versions.filter(isStable);
-	const prev = last(versions.filter(isNightly)) ?? last(stables);
+	const prev = last(nightlies) ?? last(stables);
 	const prevTag = prev ? `${TAG_PREFIX}${prev}` : null;
 	if (prevTag && !io.changed(io.commitOf(prevTag), sha, PATHS)) {
 		return { releases: [], skipped: [`Nothing in the Worker changed since ${prevTag}.`] };
@@ -201,6 +209,8 @@ function fix({ refName, version, sha, io }) {
 	const stables = versionsOf(io.tags()).filter(isStable);
 	const line = last(stables.filter((v) => v.startsWith(`${major}.${minor}.`)));
 	if (!line) throw new Error(`There is no ${TAG_PREFIX}${major}.${minor}.0 to fix.`);
+	// The whole run again would publish the same as the patch after it.
+	if (io.commitOf(TAG_PREFIX + line) === sha) throw new Error(`${TAG_PREFIX}${line} already ships this commit.`);
 	const status = io.ciStatus(sha);
 	if (status !== 'success') throw new Error(`ci-ok is ${status} on ${sha.slice(0, 7)}. Wait for it to pass.`);
 	const target = `${major}.${minor}.${parseVersion(line).patch + 1}`;
@@ -210,7 +220,8 @@ function fix({ refName, version, sha, io }) {
 /**
  * Everything the workflow publishes for one run. A scheduled run and a `nightly` dispatch publish a nightly from
  * `main`. A `stable` dispatch from `main` promotes the latest nightly, commit unchanged; from a `release-X.Y` branch
- * it publishes that branch's head as the next patch of X.Y.
+ * it publishes that branch's head as the next patch of X.Y. `deploys` is there when what goes to a server is not what
+ * it publishes.
  */
 export function plan({ event, refName, sha, channel, version, actor, now, run, io }) {
 	if (event === 'schedule' || channel === 'nightly') {
@@ -270,7 +281,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const env = process.env;
 	try {
 		if (process.argv[2] !== 'plan') throw new Error('usage: release.mjs plan');
-		const { releases, skipped } = plan({
+		const { releases, deploys = releases.filter((r) => r.deploy), skipped } = plan({
 			event: env.EVENT,
 			refName: env.GITHUB_REF_NAME,
 			sha: env.GITHUB_SHA,
@@ -283,7 +294,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 		});
 		for (const line of skipped) console.log(`::notice::${line}`);
 		for (const r of releases) console.log(`${r.tag} from ${r.sha}\n  ${r.asset}`);
-		if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `releases=${JSON.stringify(releases)}\ndeploys=${JSON.stringify(releases.filter((r) => r.deploy))}\n`);
+		if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `releases=${JSON.stringify(releases)}\ndeploys=${JSON.stringify(deploys)}\n`);
 	} catch (error) {
 		console.error(`::error::${error.message}`);
 		process.exit(1);
