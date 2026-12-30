@@ -22,7 +22,8 @@ export async function phone(w, f, secret, answer = () => true, token = { Authori
     if (order.type === 'radio') return radios.push(order);
     orders.push({ ...order, came: Date.now() });
     const ok = await answer(order);
-    if (ok === null || closed) return;
+    // An order may still come right after this side closed.
+    if (ok === null || ws.readyState !== WebSocket.OPEN) return;
     ws.send(JSON.stringify({ n: order.n, ok: ok === true, ...(ok === LATE && { why: LATE }) }));
     if (ok === GONE) ws.close(1000);
   });
