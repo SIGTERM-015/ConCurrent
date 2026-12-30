@@ -27,7 +27,7 @@ import {
 import { z } from 'zod';
 import { driverOf, linkDevice, radioFor, setRadio, shockerOf, waysOf, type Ways } from './connections';
 import { endHubs, hubsIn } from './hubs';
-import { actedBy } from './history';
+import { forgetDevices, forgetPerson, HISTORY_MS } from './history';
 import { body, changed } from './http';
 import { allowedToChange } from './keys';
 import { answerOf, counting, follow, hold, holdPerson, ownerNameOf, peopleOf, readGrant, setGeneral, setOwn, untold, type Told } from './permissions';
@@ -72,16 +72,18 @@ resources.delete('/me', async (c) => {
   await stopFirst(c, own);
   const phones = (await Promise.all(own.map((id) => phonesOf(c.env, id)))).flat();
   const theirHubs = await hubsIn(db, mine, userId);
-  await db.batch(
-    [
-      `DELETE FROM audit_log WHERE spaceId IN (${mine}) OR ${actedBy('?1')}`,
+  // First, so that nobody seems to be gone whose history is still there.
+  const written = await forgetPerson(db, userId);
+  await db.batch([
+    written,
+    ...[
       'DELETE FROM spaces WHERE ownerId=?1',
       'DELETE FROM invitations WHERE acceptedBy=?1',
       'DELETE FROM members WHERE userId=?1',
       'DELETE FROM users WHERE id=?1',
       "DELETE FROM rate_limits WHERE key IN ('oauth:' || ?1, 'server:' || ?1)",
     ].map((sql) => db.prepare(sql).bind(userId)),
-  );
+  ]);
   c.executionCtx.waitUntil(wake(c.env, phones));
   await endHubs(c.env, theirHubs);
   await refreshAll(c.env, all);
@@ -132,7 +134,7 @@ resources.delete('/spaces/:spaceId', async (c) => {
   const ids = await devicesIn(c.env.DB, space.id);
   await stopFirst(c, ids);
   const theirHubs = await hubsIn(c.env.DB, '?1', space.id);
-  await c.env.DB.prepare('DELETE FROM spaces WHERE id=?').bind(space.id).run();
+  await c.env.DB.batch([await forgetDevices(c.env.DB, ids), c.env.DB.prepare('DELETE FROM spaces WHERE id=?').bind(space.id)]);
   await endHubs(c.env, theirHubs);
   await refreshAll(c.env, ids);
   return c.body(null, 204);
@@ -184,11 +186,11 @@ async function visibleDevices(c: Context<AppEnv>, space: Space) {
 resources.get('/spaces/:spaceId/devices', async (c) =>
   c.json((await visibleDevices(c, await spaceFor(c))).map(({ device: { id, name, spaceId, kind } }) => ({ id, name, spaceId, kind }))),
 );
-/** What reached a device, newest first. What was written before `who` existed has the level it began at, not the highest. */
-const USES = "SELECT id,at,who,name,app,command FROM audit_log WHERE deviceId=? AND id<? AND who IS NOT NULL AND outcome IN ('sent', 'simulated') ORDER BY id DESC LIMIT ?";
+/** What reached a device, newest first, as far back as it is kept, whenever the clean-up runs. What was written before `who` existed has the level it began at, not the highest. */
+const USES = "SELECT id,at,who,name,app,command FROM audit_log WHERE deviceId=? AND id<? AND at>=? AND who IS NOT NULL AND outcome IN ('sent', 'simulated') ORDER BY id DESC LIMIT ?";
 type UseRow = Pick<UseView, 'id' | 'who' | 'name' | 'app'> & { at: number; command: string };
 async function usesOf(db: D1Database, deviceId: string, before: number, limit: number) {
-  const rows = await db.prepare(USES).bind(deviceId, before, limit).all<UseRow>();
+  const rows = await db.prepare(USES).bind(deviceId, before, Date.now() - HISTORY_MS, limit).all<UseRow>();
   return rows.results.map(({ at, command, ...use }) => UseViewSchema.parse({ ...use, at: new Date(at).toISOString(), durationMs: null, ...JSON.parse(command) }));
 }
 type Visible = { device: DeviceRow; grant: Grant; owner: boolean } & ReturnType<typeof answerOf>;
@@ -347,7 +349,7 @@ resources.delete('/devices/:deviceId', async (c) => {
   const { device } = await oneDevice(c, 'owner');
   await stopFirst(c, [device.id]);
   const phones = await phonesOf(c.env, device.id);
-  await c.env.DB.prepare('DELETE FROM devices WHERE id=?').bind(device.id).run();
+  await c.env.DB.batch([await forgetDevices(c.env.DB, [device.id]), c.env.DB.prepare('DELETE FROM devices WHERE id=?').bind(device.id)]);
   c.executionCtx.waitUntil(wake(c.env, phones));
   await refreshAll(c.env, [device.id]);
   return c.body(null, 204);

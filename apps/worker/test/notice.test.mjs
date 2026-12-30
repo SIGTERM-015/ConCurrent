@@ -130,6 +130,25 @@ it('changes the device even if the push service is down', async () => {
   expect(await json(f.device, owner, 'PATCH', { worn: false })).toMatchObject({ worn: false });
 });
 
+it('does not go where a push service sends it, and counts that as a push that failed', async () => {
+  const a = await phone('a');
+  const elsewhere = 'https://elsewhere.example/push';
+  provider.reads.length = 0;
+  provider.pushTo = elsewhere;
+  for (const status of [301, 302, 303, 307, 308]) {
+    Object.assign(provider, { pushStatus: status, pushes: [] });
+    await json(f.device, owner, 'PATCH', { worn: status % 2 === 0 });
+    await until(() => provider.pushes.length === 1);
+  }
+  await sleep(200);
+  expect(provider.reads).toEqual([]);
+  // It keeps the address, which may work again.
+  Object.assign(provider, { pushStatus: 201, pushTo: null, pushes: [] });
+  await json(f.device, owner, 'PATCH', { worn: true });
+  await until(() => paths().includes('a'));
+  expect(await json(f.device, a.secret)).toMatchObject({ worn: true });
+});
+
 it('has one key for each phone on a device, also when nobody there remembers the one before', async () => {
   const [first, other] = [await phone('a'), await phone('b')];
   const second = await phone('a');

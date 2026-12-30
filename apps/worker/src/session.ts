@@ -41,7 +41,7 @@ import { courseOf, isSimulated, linkOf, pick, steer, type Choice, type Course } 
  * Kept on each live socket. `pressing` is whether the last thing heard was a hold. When output is cut under
  * someone's finger, `mustLift` makes them lift before they can hold again.
  */
-type Attachment = Client & { socket: string; pressing: boolean; mustLift: boolean };
+type Attachment = Client & { socket: string; pressing: boolean; mustLift: boolean; page?: string };
 
 /** One continuous output, delivered as a chain of short pulses. */
 type Output = {
@@ -803,7 +803,7 @@ export class DeviceSession extends DurableObject<Env> {
   // Live sockets
 
   async fetch(req: Request): Promise<Response> {
-    const client: Client = JSON.parse(req.headers.get('x-session-client')!);
+    const client: Client & Pick<Attachment, 'page'> = JSON.parse(req.headers.get('x-session-client')!);
     const permission = await access(this.env.DB, client.actor, client.device);
     if (!permission) return Response.json({ error: 'device_not_found' }, { status: 404 });
     if (!canView(permission)) return Response.json({ error: 'view_required' }, { status: 403 });
@@ -904,8 +904,8 @@ export class DeviceSession extends DurableObject<Env> {
 
   /** Swaps in a fresh token, for the same person only. */
   private async renew(ws: WebSocket, token: string) {
-    const actor = await (token.startsWith(TOKEN_PREFIX) ? verifyIntegration(this.env.DB, token) : this.verify(token, this.env));
-    const current = this.attachment(ws).actor;
+    const { actor: current, page } = this.attachment(ws);
+    const actor = await (token.startsWith(TOKEN_PREFIX) ? verifyIntegration(this.env.DB, token) : this.verify(token, this.env, page));
     if (!actor || actor.kind !== current.kind || actor.id !== current.id) return this.close(ws, CLOSE_EXPIRED, 'Token refused');
     this.mark(ws, { actor });
     if (this.output?.client.socket === this.attachment(ws).socket) this.output.client.actor = actor;

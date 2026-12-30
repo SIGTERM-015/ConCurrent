@@ -54,11 +54,17 @@ const ClerkClaims = z.object({
   sub: z.string().min(1).max(256),
   exp: z.int(),
   nbf: z.int().optional(),
+  /** The origin of the page that got it. Clerk leaves it out when the browser did not say it. */
+  azp: z.string().nullish(),
 });
 
 export function createVerifier(fetcher: typeof fetch = fetch) {
   const cache = new Map<string, { until: number; keys: ReturnType<typeof Keys.parse>['keys'] }>();
-  return async (token: string, env: AuthEnv, now = Date.now()): Promise<Actor | null> => {
+  /**
+   * `page` is where this server is being called, whose page is the only one that a session may be from: other apps can share the
+   * instance of Clerk. Undefined when nobody knows any more.
+   */
+  return async (token: string, env: AuthEnv, page: string | undefined, now = Date.now()): Promise<Actor | null> => {
     try {
       if (token.length > 16384) return null;
       const parts = token.split('.');
@@ -72,6 +78,7 @@ export function createVerifier(fetcher: typeof fetch = fetch) {
       const claims = ClerkClaims.parse(json(p));
       if (claims.iss !== issuer || claims.exp * 1000 <= now || (claims.nbf ?? 0) * 1000 > now)
         return null;
+      if (claims.azp && page && claims.azp !== page) return null;
       let entry = cache.get(jwks);
       if (!entry || entry.until <= now) {
         try {

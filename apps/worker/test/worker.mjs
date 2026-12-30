@@ -16,11 +16,12 @@ export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwk = { ...keys.publicKey.export({ format: 'jwk' }), kid: 'local', alg: 'RS256', use: 'sig' };
 export const json64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+/** As the page of `origin` gets it from Clerk. */
 export function token(sub, claims = {}) {
   const input =
     json64({ alg: 'RS256', kid: 'local' }) +
     '.' +
-    json64({ iss: issuer, sub, exp: Math.floor(Date.now() / 1000) + 600, ...claims });
+    json64({ iss: issuer, sub, azp: origin, exp: Math.floor(Date.now() / 1000) + 600, ...claims });
   return input + '.' + sign('sha256', Buffer.from(input), keys.privateKey).toString('base64url');
 }
 
@@ -49,9 +50,10 @@ export async function startWorker(extraBindings = {}) {
     /** How often that was asked. */
     looks: 0,
     jwksReads: 0,
-    /** Pushes that reached a browser's service, and what it answers. */
+    /** Pushes that reached a browser's service, what it answers, and where it sends whoever asks. */
     pushes: [],
     pushStatus: 201,
+    pushTo: null,
     /** What servers of others say, such as integrations about themselves: a function of the request per address. `reads` has every address that was asked for. */
     documents: {},
     reads: [],
@@ -61,7 +63,7 @@ export async function startWorker(extraBindings = {}) {
     brokers: new Set(),
     reset() {
       for (const socket of provider.brokers) socket.close();
-      Object.assign(provider, { pushes: [], pushStatus: 201, broker: 'down', gateway: 200, shares: [], looks: 0, calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
+      Object.assign(provider, { pushes: [], pushStatus: 201, pushTo: null, broker: 'down', gateway: 200, shares: [], looks: 0, calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
     },
     modes: () => provider.calls.map((c) => c.mode),
   };
@@ -94,7 +96,7 @@ export async function startWorker(extraBindings = {}) {
     if (url.host === 'broker.pishock.com') return openBroker(url);
     if (url.host === 'fcm.googleapis.com') {
       provider.pushes.push({ path: url.pathname, authorization: request.headers.get('Authorization'), body: Buffer.from(await request.arrayBuffer()), encoding: request.headers.get('Content-Encoding') });
-      return new Response(null, { status: provider.pushStatus });
+      return new Response(null, { status: provider.pushStatus, headers: provider.pushTo ? { Location: provider.pushTo } : {} });
     }
     if (request.url === issuer + '/.well-known/jwks.json') {
       provider.jwksReads++;
@@ -267,9 +269,15 @@ export async function until(check, ms = 5000) {
   throw new Error('Timed out waiting for ' + check);
 }
 
+/** The limits count by the minute, and one that is about to end would begin the count again. */
+export async function minuteWithRoom() {
+  const gone = Date.now() % 60_000;
+  if (gone > 45_000) await sleep(60_000 - gone);
+}
+
 /** Calls a webhook as its sender does. */
-export function fire({ mf }, { id, secret }, payload, { timestamp = Math.floor(Date.now() / 1000), nonce = randomUUID() } = {}) {
+export function fire({ mf }, { id, secret }, payload, { timestamp = Math.floor(Date.now() / 1000), nonce = randomUUID(), address = '192.0.2.1' } = {}) {
   const body = JSON.stringify(payload);
   const v1 = createHmac('sha256', secret).update(`${timestamp}.${nonce}.${body}`).digest('hex');
-  return mf.dispatchFetch(origin + '/hooks/' + id, { method: 'POST', body, headers: { 'X-Concurrent-Signature': `t=${timestamp},n=${nonce},v1=${v1}` } });
+  return mf.dispatchFetch(origin + '/hooks/' + id, { method: 'POST', body, headers: { 'CF-Connecting-IP': address, 'X-Concurrent-Signature': `t=${timestamp},n=${nonce},v1=${v1}` } });
 }

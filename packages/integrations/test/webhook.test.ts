@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { checkCommand, type Grant } from '@concurrent/core';
 import { renderCommand, WebhookRulesSchema } from '../src/webhook';
-import { constantTimeEqual, sign, signatureHeader, verifySignature } from '../src/signature';
+import { constantTimeEqual, isSignedWith, readSignature, sign, signatureHeader } from '../src/signature';
 
 const rules = WebhookRulesSchema.parse([
   {
@@ -70,24 +70,14 @@ describe('webhook signatures', () => {
   it('accepts a fresh signature and names each failure', async () => {
     const body = '{"event":"raid"}';
     const digest = await sign(secret, 1000, nonce, body);
-    expect(await verifySignature(secret, signatureHeader(1000, nonce, digest), body, 1200)).toEqual({
-      ok: true,
-      timestamp: 1000,
-      nonce,
-    });
-    expect(await verifySignature(secret, signatureHeader(1000, nonce, digest), body + ' ', 1200)).toEqual({
-      ok: false,
-      reason: 'bad_signature',
-    });
-    expect(await verifySignature('other', signatureHeader(1000, nonce, digest), body, 1200)).toEqual({
-      ok: false,
-      reason: 'bad_signature',
-    });
-    expect(await verifySignature(secret, signatureHeader(1000, nonce, digest), body, 1301)).toEqual({
-      ok: false,
-      reason: 'stale',
-    });
-    expect(await verifySignature(secret, 'v1=' + digest, body, 1000)).toEqual({ ok: false, reason: 'malformed' });
+    const header = signatureHeader(1000, nonce, digest);
+    expect(readSignature(header, 1200)).toEqual({ ok: true, timestamp: 1000, nonce, digest });
+    expect(await isSignedWith(secret, { timestamp: 1000, nonce, digest }, body)).toBe(true);
+    expect(await isSignedWith(secret, { timestamp: 1000, nonce, digest }, body + ' ')).toBe(false);
+    expect(await isSignedWith(secret, { timestamp: 1001, nonce, digest }, body)).toBe(false);
+    expect(await isSignedWith('other', { timestamp: 1000, nonce, digest }, body)).toBe(false);
+    expect(readSignature(header, 1301)).toEqual({ ok: false, reason: 'stale' });
+    for (const bad of [undefined, 'v1=' + digest]) expect(readSignature(bad, 1000)).toEqual({ ok: false, reason: 'malformed' });
   });
   it('compares strings of any length', () => {
     expect(constantTimeEqual('abc', 'abc')).toBe(true);

@@ -33,6 +33,10 @@ function serviceWorker(): Plugin {
   };
 }
 
+// `cf dev` takes Vite's default port, 5173. Point WORKER_URL at any other Worker. Signing in only works with one on this computer.
+const worker = process.env.WORKER_URL ?? 'http://localhost:5173';
+const isHere = ['localhost', '127.0.0.1', '[::1]'].includes(new URL(worker).hostname);
+
 /** For Vitest, whose own types come with another Vite. */
 const sequencer = slowFirst(['usb', 'hub', 'a11y', 'integrations', 'people', 'worn', 'setup']);
 const tests = { test: { setupFiles: ['src/test-setup.ts'], sequence: { sequencer }, maxWorkers } };
@@ -44,10 +48,10 @@ export default defineConfig({
   plugins: [serviceWorker()],
   ...tests,
   server: {
-    // `cf dev` takes Vite's default port, 5173. Point WORKER_URL at any other Worker.
     port: 5174,
+    // A session is only good where its page is, so a Worker on this computer has to see the address of this one.
     proxy: Object.fromEntries(
-      ['/api', '/config'].map((path) => [path, { target: process.env.WORKER_URL ?? 'http://localhost:5173', ws: true, changeOrigin: true }]),
+      ['/api', '/config'].map((path) => [path, { target: worker, ws: true, changeOrigin: !isHere }]),
     ),
   },
 });

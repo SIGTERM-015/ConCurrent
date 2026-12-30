@@ -69,7 +69,24 @@ await fetch(url, { method: 'POST', headers: { 'X-Concurrent-Signature': `t=${t},
 | 401 | `{ "error": "malformed" }` | The signature header is missing or malformed. |
 | 403 | `{ "matched": 1, "error": "mode_denied" }` | A rule matched but the grant refused the command. |
 | 409 | `{ "error": "replayed" }` | This nonce was already used in the window. |
-| 413, 429 | `payload_too_large`, `rate_limited` | Bodies over 64 KiB, or more than 60 events per minute per webhook or 120 per minute per address. |
+| 413 | `{ "error": "payload_too_large" }` | The body is over 64 KiB. |
+| 429 | `{ "error": "rate_limited" }` | Over one of the [limits](#limits). |
 | 502 | `{ "error": "stop_failed", "detail": "..." }` | A matched stop rule was not confirmed by the provider. |
+| 503 | `{ "error": "signing_unavailable" }` | The `GUEST_TOKEN_SECRET` of the server is [too short](../guide/deploy.md#4-generate-secrets-and-back-up-credentials_key), so no signature can be trusted. |
 
 The signature is compared in constant time. The Worker keeps each nonce for the 300 second window, so a captured request cannot be sent again.
+
+## Limits
+
+Each one counts by the minute:
+
+| What | Limit |
+| --- | --- |
+| Events of one webhook, but for its stops | 60 |
+| Stops of one webhook | 600 |
+| Requests from one address with a wrong signature or a nonce that was used | 120 |
+
+- A stop is an event whose first matching rule is one of `stop`. Its limit is only there for a sender that has gone wrong.
+- What is well signed never counts for its address. So whoever shares the address of an automation, or a sender with an old secret next to it, cannot hold back its stops.
+- Past the limit of an address, the Worker still has to read the webhook and check the signature of each request, because nothing else tells a stop from the rest. It writes nothing for them.
+- A header that is missing, malformed or stale is refused before the database is asked, and counts for nothing.

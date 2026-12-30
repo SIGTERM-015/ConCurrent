@@ -53,7 +53,7 @@ cf d1 migrations apply <DATABASE_UUID> --dir migrations
 
 ConCurrent needs two cryptographic secrets and your Clerk publishable key:
 
-- `GUEST_TOKEN_SECRET`: at least 32 random bytes, used to derive webhook signing secrets.
+- `GUEST_TOKEN_SECRET`: at least 32 random bytes, used to derive webhook signing secrets. With fewer than 32 characters webhooks do not work, their stops included, and the log of the Worker says so.
 - `CREDENTIALS_KEY`: standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials, device links and the Web Push signing key in D1.
 - `CLERK_PUBLISHABLE_KEY`: the `pk_test_...` or `pk_live_...` key from Clerk.
 
@@ -138,6 +138,8 @@ rm -f /path/to/secrets.env
 ### Use your own domain
 
 The domain must be a zone of the same Cloudflare account. DNS and the certificate are created on deploy. When building from source, set `CONCURRENT_DOMAINS` (comma separated) for `pnpm build`. With a release tarball, add `"domains": ["concurrent.example.com"]` to `worker.config.json` before deploying. The `workers.dev` address keeps working.
+
+A proxy of your own in front of the Worker has to keep the name of the host. Otherwise nobody can sign in, because a session only counts at the address of its page.
 
 ## 7. Verify the deployment
 

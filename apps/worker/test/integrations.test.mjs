@@ -1,7 +1,7 @@
 import { beforeAll, expect, it } from 'vitest';
 import { setup, token } from './faults.mjs';
 import { migrate } from './migrate.mjs';
-import { fire, origin } from './worker.mjs';
+import { fire, minuteWithRoom, origin } from './worker.mjs';
 
 const owner = token('owner');
 const closed = {
@@ -103,6 +103,66 @@ it('limits management to the owner and cleans up the webhook member on delete', 
   await json(f.device + '/webhooks/' + hook.id, owner, 'PATCH', { grant: closed });
   await json(f.device + '/webhooks/' + hook.id, owner, 'DELETE', undefined, 204);
   expect((await json('/spaces/' + f.spaceId + '/members')).map((m) => m.userId)).toEqual(['member', 'owner']);
+});
+
+const stops = [{ when: [{ path: '$.event', op: 'eq', value: 'panic' }], command: { mode: 'stop' } }, ...rules];
+const count = (statuses) => statuses.reduce((all, status) => ({ ...all, [status]: (all[status] ?? 0) + 1 }), {});
+
+it('a signed stop gets there whatever else its address sends, and what is not signed is held back', async () => {
+  const f = await fixture();
+  const hook = await json(f.device + '/webhooks', owner, 'POST', { name: 'Home', rules: stops }, 201);
+  await json(f.device + '/commands', owner, 'POST', { mode: 'vibrate', intensity: 10, durationMs: 60_000 });
+  await minuteWithRoom();
+  const address = '203.0.113.20';
+  const send = async (secret, payload, more) => (await signed(hook.id, secret, payload, { address, ...more })).status;
+  const bad = (times) => Promise.all(Array.from({ length: times }, () => send('whsec_wrong', { event: 'panic' })));
+  expect(count(await bad(123))).toEqual({ 401: 120, 429: 3 });
+  expect((await json(f.device + '/state')).mode).toBe('vibrate');
+
+  expect(await send(hook.secret, { event: 'panic' })).toBe(200);
+  expect(await json(f.device + '/state')).toMatchObject({ mode: null, acknowledgedLevel: 0 });
+  // Neither does it cost the other events of that address anything, nor let what is not signed in again.
+  expect(await send(hook.secret, { event: 'none' })).toBe(200);
+  expect(count(await bad(2))).toEqual({ 429: 2 });
+  expect((await signed(hook.id, 'whsec_wrong', { event: 'panic' }, { address: '203.0.113.21' })).status).toBe(401);
+}, 40_000);
+
+it('the stops of a webhook have a limit of their own, far above the one of its other events', async () => {
+  const f = await fixture();
+  const hook = await json(f.device + '/webhooks', owner, 'POST', { name: 'Home', rules: stops }, 201);
+  await minuteWithRoom();
+  const many = (times, event, address) => Promise.all(Array.from({ length: times }, async () => (await signed(hook.id, hook.secret, { event }, { address })).status));
+  expect(count(await many(62, 'none', '203.0.113.30'))).toEqual({ 200: 60, 429: 2 });
+  // More than an address may send of anything else.
+  expect(count(await many(130, 'panic', '203.0.113.30'))).toEqual({ 200: 130 });
+  await db.prepare('UPDATE rate_limits SET count=599 WHERE key=?').bind('stop:' + hook.id).run();
+  expect(count(await many(3, 'panic', '203.0.113.31'))).toEqual({ 200: 1, 429: 2 });
+}, 40_000);
+
+it('a captured event that is sent again uses up nothing of the webhook, and is held back too', async () => {
+  const f = await fixture();
+  const hook = await json(f.device + '/webhooks', owner, 'POST', { name: 'Home', rules: stops }, 201);
+  await minuteWithRoom();
+  const again = { nonce: 'captured-nonce-01', timestamp: Math.floor(Date.now() / 1000), address: '203.0.113.40' };
+  expect((await signed(hook.id, hook.secret, { event: 'panic' }, again)).status).toBe(200);
+  const all = await Promise.all(Array.from({ length: 123 }, async () => (await signed(hook.id, hook.secret, { event: 'panic' }, again)).status));
+  expect(count(all)).toEqual({ 409: 120, 429: 3 });
+  expect(await db.prepare('SELECT count FROM rate_limits WHERE key=?').bind('stop:' + hook.id).first('count')).toBe(1);
+  expect((await signed(hook.id, hook.secret, { event: 'panic' }, { address: again.address })).status).toBe(200);
+}, 40_000);
+
+it('refuses what has no signature, an old one or too much in it without asking the database', async () => {
+  const f = await fixture();
+  const hook = await json(f.device + '/webhooks', owner, 'POST', { name: 'Home', rules: stops }, 201);
+  const counted = async () => (await db.prepare('SELECT key FROM rate_limits WHERE key LIKE ?').bind('%203.0.113.50').all()).results;
+  const post = (body, headers = {}) => mf.dispatchFetch(origin + '/hooks/' + hook.id, { method: 'POST', body, headers: { 'CF-Connecting-IP': '203.0.113.50', ...headers } });
+  const bare = await post('{}');
+  expect([bare.status, await bare.json()]).toEqual([401, { error: 'malformed' }]);
+  const old = await signed(hook.id, hook.secret, { event: 'panic' }, { address: '203.0.113.50', timestamp: Math.floor(Date.now() / 1000) - 301 });
+  expect([old.status, await old.json()]).toEqual([401, { error: 'stale' }]);
+  const long = await post('x'.repeat(64 * 1024 + 1));
+  expect([long.status, await long.json()]).toEqual([413, { error: 'payload_too_large' }]);
+  expect(await counted()).toEqual([]);
 });
 
 // ---- MCP ----

@@ -51,7 +51,7 @@ Tap a device in **Devices** to see:
 - **People.** Who can use it. It opens [Access](sharing.md).
 - **Vibrate before Shock.** Whether everyone else needs a [vibration before a shock](sharing.md#vibrate-before-a-shock) here. It is as on all your devices, under the list of **Devices**, until you choose something else.
 - **Connection.** The ways to reach it. **Remove** ends one, and **Add** adds the one that is missing. With both, **Preferred** and **Switch if it fails** choose [which one is used](android.md#usb-or-wi-fi). A device that loses its last way moves to the built-in simulator, and keeps every permission.
-- **Delete.** Stops the device and removes it for you and for everyone you invited.
+- **Delete.** Stops the device and removes it, with its history, for you and for everyone you invited.
 
 ### Change the firmware of a hub
 

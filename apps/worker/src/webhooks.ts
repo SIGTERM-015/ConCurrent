@@ -1,17 +1,20 @@
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { HTTPException } from 'hono/http-exception';
 import { GrantSchema, type Grant } from '@concurrent/core';
 import {
   hex,
   hmac,
+  isSignedWith,
+  readSignature,
   renderCommand,
   SIGNATURE_HEADER,
   TOLERANCE_SECONDS,
-  verifySignature,
   WebhookRulesSchema,
 } from '@concurrent/integrations';
 import { z } from 'zod';
 import { deviceFor, refreshAll, sessionOf, type AppEnv } from './access';
+import { signingSecret } from './credentials';
 import { body, reply } from './http';
 import { underLimit } from './limits';
 import { grantOf, setOwn } from './permissions';
@@ -44,15 +47,18 @@ export const WebhookViewSchema = z.object({
   createdAt: z.string(),
 });
 const MAX_BODY = 64 * 1024;
-const PER_ADDRESS = 120;
-const PER_WEBHOOK = 60;
+/** A minute, for each address: what has no good signature, or was sent before. */
+const REFUSED = 120;
+/** A minute, for each webhook. The stops are counted apart, and only a sender gone wrong gets to their limit. */
+const EVENTS = 60;
+const STOPS = 600;
 
 type Row = { id: string; spaceId: string; deviceId: string; name: string; rules: string; salt: string; createdAt: number };
 const memberOf = (id: string) => 'webhook:' + id;
 
 // The signing secret is derived from the Worker's signing key and a per-webhook salt, so D1 never stores it.
 async function secretOf(env: AppEnv['Bindings'], row: Pick<Row, 'id' | 'salt'>) {
-  return 'whsec_' + (await hmac(env.GUEST_TOKEN_SECRET, `concurrent:webhook:${row.id}:${row.salt}`));
+  return 'whsec_' + (await hmac(signingSecret(env), `concurrent:webhook:${row.id}:${row.salt}`));
 }
 const salt = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 
@@ -104,6 +110,7 @@ webhooks.post(list, async (c) => {
     createdAt: Date.now(),
   };
   const grant = input.grant ?? closedGrant;
+  const secret = await secretOf(c.env, row);
   await db.batch([
     db
       .prepare('INSERT INTO webhooks(id,spaceId,deviceId,name,rules,salt,createdAt) VALUES (?,?,?,?,?,?,?)')
@@ -113,7 +120,7 @@ webhooks.post(list, async (c) => {
     ...setOwn(db, memberIn(row), grant),
   ]);
   c.header('Cache-Control', 'no-store');
-  return c.json({ ...view(row, grant), secret: await secretOf(c.env, row) }, 201);
+  return c.json({ ...view(row, grant), secret }, 201);
 });
 webhooks.patch(one, async (c) => {
   const row = await hook(c);
@@ -135,9 +142,10 @@ webhooks.patch(one, async (c) => {
 webhooks.post(one + '/secret', async (c) => {
   const row = await hook(c);
   const next = { ...row, salt: salt() };
+  const secret = await secretOf(c.env, next);
   await c.env.DB.prepare('UPDATE webhooks SET salt=? WHERE id=?').bind(next.salt, row.id).run();
   c.header('Cache-Control', 'no-store');
-  return c.json({ secret: await secretOf(c.env, next) });
+  return c.json({ secret });
 });
 webhooks.delete(one, async (c) => {
   const row = await hook(c);
@@ -146,36 +154,42 @@ webhooks.delete(one, async (c) => {
   return c.body(null, 204);
 });
 
-webhooks.post('/hooks/:webhookId', async (c) => {
+/** Undefined when it is not JSON. */
+function parsed(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+const short = bodyLimit({ maxSize: MAX_BODY, onError: (c) => c.json({ error: 'payload_too_large' }, 413) });
+webhooks.post('/hooks/:webhookId', short, async (c) => {
   const db = c.env.DB;
   const now = Date.now();
-  const address = c.req.header('CF-Connecting-IP') ?? 'unknown';
-  if (!(await underLimit(db, 'ip:' + address, PER_ADDRESS, now))) return c.json({ error: 'rate_limited' }, 429);
+  const seconds = Math.floor(now / 1000);
+  const signature = readSignature(c.req.header(SIGNATURE_HEADER), seconds);
+  if (!signature.ok) return c.json({ error: signature.reason }, 401);
   const raw = await c.req.text();
-  if (raw.length > MAX_BODY) return c.json({ error: 'payload_too_large' }, 413);
+  // Only what is refused counts for its address, so whoever shares it cannot use up what a signed stop needs. Past the limit each
+  // one still costs two reads and the check of its signature, which is the only way to tell them apart.
+  const refuse = async (error: string, status: 401 | 409) =>
+    (await underLimit(db, 'ip:' + (c.req.header('CF-Connecting-IP') ?? 'unknown'), REFUSED, now)) ? c.json({ error }, status) : c.json({ error: 'rate_limited' }, 429);
   const row = await db.prepare('SELECT * FROM webhooks WHERE id=?').bind(c.req.param('webhookId')).first<Row>();
   // An unknown webhook and a bad signature look the same to the sender.
-  const verified = row
-    ? await verifySignature(await secretOf(c.env, row), c.req.header(SIGNATURE_HEADER), raw, Math.floor(now / 1000))
-    : ({ ok: false, reason: 'bad_signature' } as const);
-  if (!row || !verified.ok) return c.json({ error: verified.ok ? 'bad_signature' : verified.reason }, 401);
+  if (!row || !(await isSignedWith(await secretOf(c.env, row), signature, raw))) return refuse('bad_signature', 401);
   const [, fresh] = await db.batch([
     db.prepare('DELETE FROM webhook_nonces WHERE expiresAt<?').bind(now),
     db
       .prepare('INSERT OR IGNORE INTO webhook_nonces(webhookId,nonce,expiresAt) VALUES (?,?,?)')
-      .bind(row.id, verified.nonce, (verified.timestamp + TOLERANCE_SECONDS) * 1000 + 1000),
+      .bind(row.id, signature.nonce, (signature.timestamp + TOLERANCE_SECONDS) * 1000 + 1000),
   ]);
-  if (!fresh!.meta.changes) return c.json({ error: 'replayed' }, 409);
-  let payload: unknown;
-  try {
-    payload = JSON.parse(raw);
-  } catch {
-    return c.json({ error: 'invalid_json' }, 400);
-  }
-  const match = renderCommand(WebhookRulesSchema.parse(JSON.parse(row.rules)), payload);
-  const { mode } = match?.command ?? {};
-  if (mode !== 'stop' && !(await underLimit(db, 'hook:' + row.id, PER_WEBHOOK, now)))
-    return c.json({ error: 'rate_limited' }, 429);
+  // Before the limits of the webhook, or somebody with one captured stop could use them up.
+  if (!fresh!.meta.changes) return refuse('replayed', 409);
+  const payload = parsed(raw);
+  const match = payload === undefined ? null : renderCommand(WebhookRulesSchema.parse(JSON.parse(row.rules)), payload);
+  const [key, limit] = match?.command.mode === 'stop' ? ['stop:', STOPS] : ['hook:', EVENTS];
+  if (!(await underLimit(db, key + row.id, limit, now))) return c.json({ error: 'rate_limited' }, 429);
+  if (payload === undefined) return c.json({ error: 'invalid_json' }, 400);
   if (!match) return c.json({ matched: null });
   const actor = { kind: 'member', id: memberOf(row.id), expires: now + 60_000 } as const;
   const client = { device: row.deviceId, actor, socket: null };

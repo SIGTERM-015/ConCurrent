@@ -130,6 +130,17 @@ it('is read in pages', async () => {
   for (const before of ['x', '0', '1.5']) expect(await json(f.device + '/history?before=' + before, owner, 'GET', undefined, 400)).toEqual({ error: 'invalid_before' });
 });
 
+it('ends 30 days ago, also when the daily clean-up is late', async () => {
+  const f = await w.fixture();
+  const insert = w.db.prepare("INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome,who) VALUES (?,'s',?,'member:owner',?,'sent','owner')");
+  const row = (days, intensity) => insert.bind(Date.now() - days * 86_400_000, f.id, JSON.stringify({ mode: 'vibrate', intensity, durationMs: 100 }));
+  await row(31, 31).run();
+  expect(await uses(f)).toEqual([]);
+  expect(await json(f.device)).toMatchObject({ lastUse: null });
+  await row(29, 29).run();
+  expect(await uses(f)).toMatchObject([{ intensity: 29 }]);
+});
+
 it('leaves out what was written before the history, whose highest level nobody knows', async () => {
   const f = await w.fixture();
   await w.db.prepare("INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome) VALUES (?,'s',?,'member:owner','{\"mode\":\"shock\",\"intensity\":5,\"durationMs\":100}','sent')").bind(Date.now(), f.id).run();

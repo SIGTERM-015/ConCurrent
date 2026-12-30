@@ -589,7 +589,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
       }
       case 'GET spaces/:id/hubs/:id': {
         const hub = w.connections.some((c) => c.id === subId && c.spaceId === id) && w.hubs.get(subId);
-        return hub ? ok(HubViewSchema, { online: hub.online, firmware: hub.firmware, pending: hub.next.length > 0 }) : fail(404, 'not_found');
+        return hub ? ok(HubViewSchema, { online: hub.online, firmware: hub.firmware, pending: hub.next.length > 0 || hub.firmware === null }) : fail(404, 'not_found');
       }
       case 'DELETE spaces/:id/connections/:id': {
         const connection = w.connections.find((c) => c.id === subId);

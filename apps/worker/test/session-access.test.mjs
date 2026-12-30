@@ -112,6 +112,13 @@ it('keeps a hold alive across a token refresh, and refuses a token of someone el
   expect(await until(() => s.closed())).toBe(4401);
 });
 
+it('refreshes a live socket with a session of the page that opened it only', async () => {
+  const f = await w.linked();
+  const s = await w.live(f);
+  s.send({ type: 'auth', token: token('owner', { azp: 'https://other-app.example' }) });
+  expect(await until(() => s.closed())).toBe(4401);
+});
+
 it('ends a hold when its token expires, with a code the client can tell apart', async () => {
   const f = await w.linked();
   const s = await w.live(f, token('owner', { exp: Math.floor(Date.now() / 1000) + 2 }));
