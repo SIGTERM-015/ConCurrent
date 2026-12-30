@@ -10,6 +10,7 @@ import { useChanges } from '../ui/changes';
 import { t } from '../ui/language';
 import { useHere } from '../ui/leave';
 import { AGAIN, Failure, Problem } from '../ui/notice';
+import { useSaving } from '../ui/saving';
 import { type Back, Under } from '../ui/screen';
 import { Pairing, readMine } from './Cable';
 import type { Done } from './Setup';
@@ -42,7 +43,7 @@ function connectHere(run: SetUpRun, work: Work): Promise<string[]> {
     const choices = work.choices.filter((one) => !isHere(one));
     // What this browser had for the same device, or for the same shocker, comes first: each has one key here.
     await computer.turnOff(computer.keys.filter((key) => choices.some(({ device, shocker, model }) => key.device === device || (key.shocker === shocker && key.model === model))));
-    return run.connect({ ...work, choices }, { give: (pair, key) => computer.pair({ ...pair, ...key }) });
+    return run.connect({ ...work, choices }, { give: (pair, { id, secret }) => computer.pair({ ...pair, id }, secret) });
   });
   turn = mine.catch(() => {});
   return mine;
@@ -79,12 +80,8 @@ export function useTogether(api: ApiClient, devices: readonly Device[] | null, o
 /** The hub that a set-up is about, for as long as its screen is open. */
 export function usePlugged() {
   const { hub } = useComputer();
-  const [busy, setBusy] = useState(false);
-  const plug = async (another = false) => {
-    setBusy(true);
-    await computer.choose(another);
-    setBusy(false);
-  };
+  const { busy, run } = useSaving();
+  const plug = (another = false) => run(async () => void (await computer.choose(another)));
   useEffect(() => {
     computer.setUp();
     // The tap that opened this screen is enough for the browser to let somebody pick the port, and a known one needs none.

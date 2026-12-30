@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { HIGHEST_RADIO, type Radio } from '@concurrent/core';
 import { z } from 'zod';
 import { ApiError, type ApiClient, type Device } from '../api/client';
-import { explain } from '../api/errors';
 import { DeviceError, SetUpRun, type Choice, type Work } from '../cable/connect';
 import { between } from '../cable/keys';
 import { freeName, has, newRadio, planFor, USUAL, wasOf, type Pair, type Plan, type Radios, type SetUp, type Was } from '../cable/match';
@@ -18,6 +17,7 @@ import { Brand } from '../ui/icons';
 import { language, t } from '../ui/language';
 import { AGAIN, ANYWAY, Failure, Problem, UNCONFIRMED } from '../ui/notice';
 import { Row } from '../ui/row';
+import { useSaving } from '../ui/saving';
 import { SelectRow } from '../ui/select';
 import { theme, vision } from '../ui/theme';
 
@@ -131,8 +131,7 @@ type PairingProps = {
 export function Pairing({ api, hub, known, only, alone = false, onConnect, onNothing, onOther, home, frame }: PairingProps) {
   const [read, setRead] = useState<Read | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, setError, run } = useSaving();
   /** What waits for a yes, because a device did not confirm its stop. */
   const [unconfirmed, setUnconfirmed] = useState<{ choices: Choice[]; last: boolean } | null>(null);
   /** It is none of those that had the other firmware. */
@@ -160,21 +159,22 @@ export function Pairing({ api, hub, known, only, alone = false, onConnect, onNot
     const wrong = clash(choices) ?? (read && taken(choices, read));
     setError(wrong ?? '');
     if (wrong) return;
-    setBusy(true);
-    setUnconfirmed(null);
-    try {
-      await onConnect({ kind: hub.firmware, devices: read!.devices, choices, force }, last);
+    await run(async () => {
+      setUnconfirmed(null);
+      try {
+        await onConnect({ kind: hub.firmware, devices: read!.devices, choices, force }, last);
+      } catch (e) {
+        const cause = e instanceof DeviceError ? e.cause : e;
+        const isChanging = read!.devices.some((d) => d.kind !== hub.firmware && choices.some(({ device }) => device === d.id));
+        // It may have lost its account or its kind before that. It is read before anything is said, and what cannot be read is not shown.
+        if (isChanging && !(await load())) return setRead(null);
+        if (cause instanceof ApiError && cause.code === 'stop_unconfirmed') return setUnconfirmed({ choices, last });
+        throw e;
+      }
+      if (last) return true;
       // There may be more to ask about, and now it is known what is here.
       if (alone) await load();
-    } catch (e) {
-      const cause = e instanceof DeviceError ? e.cause : e;
-      const isChanging = read!.devices.some((d) => d.kind !== hub.firmware && choices.some(({ device }) => device === d.id));
-      // It may have lost its account or its kind before that. It is read before anything is said, and what cannot be read is not shown.
-      if (isChanging && !(await load())) setRead(null);
-      else if (cause instanceof ApiError && cause.code === 'stop_unconfirmed') setUnconfirmed({ choices, last });
-      else setError(explain(e));
-    }
-    setBusy(false);
+    });
   };
   const sure = plan?.sure ?? [];
   const isDone = plan !== null && (only !== undefined ? plan.here.some(({ device }) => device === only) : hub.firmware === 'pishock' && hub.shockers.length > 0 && !sure.length && !plan.ask.length && !plan.flashed.length);

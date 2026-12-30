@@ -94,6 +94,8 @@ export class ControlSession {
   private timed: Timed | null = null;
   /** It let go, and nobody has said yet that the output ended. */
   private owed = false;
+  /** What `settled()` said when the listeners were last told. It is no part of the state. */
+  private toldSettled = true;
   /** The vibration this person wants before their own shocks, at most once every this many seconds. Null is none. */
   warn: number | null = null;
   /** The ways to the device as they are now. They come and go without another session. */
@@ -138,8 +140,15 @@ export class ControlSession {
     return () => void this.listeners.delete(fn);
   }
 
+  /** Tells it only when something changed, because a hold that stays still has an answer every 400 ms. */
   private set(patch: Partial<ControlState>) {
-    this._state = { ...this._state, ...patch };
+    const before = this._state;
+    this._state = { ...before, ...patch };
+    const settled = this.settled();
+    // Each pulse has a time of its own, which is only on the screen without a link. Until then it goes with whatever else is told.
+    const isNew = (Object.keys(patch) as (keyof ControlState)[]).some((name) => this._state[name] !== before[name] && (name !== 'ackAt' || this.frozen()));
+    if (!isNew && settled === this.toldSettled) return;
+    this.toldSettled = settled;
     for (const fn of this.listeners) fn(this._state);
   }
 

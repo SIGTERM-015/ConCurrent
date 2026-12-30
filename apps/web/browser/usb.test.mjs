@@ -1,6 +1,6 @@
 // A computer as the relay of the hub on its USB. The hub is a stand-in behind the port that the browser gives.
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, centre, fingers, holds, linked, open, shot, told, until, usbHub, w, stamp, choose, optionsOf, lent, fits } from './harness.mjs';
+import { DESKTOP, PHONE, centre, fingers, holds, linked, open, shot, told, until, usbHub, w, stamp, choose, optionsOf, lent, fits, twice } from './harness.mjs';
 
 const vibrate = (id, level, ms = 1000) => `{"cmd":"operate","value":{"id":${id},"op":"vibrate","duration":${ms},"intensity":${level}}}`;
 const end = (id) => `{"cmd":"operate","value":{"id":${id},"op":"end","duration":0}}`;
@@ -222,6 +222,22 @@ for (const [size, options] of [['desktop', DESKTOP], ['dark', { viewport: { widt
     await linked(page);
     expect(page.url()).not.toContain('pair');
   });
+
+it('two quick taps make one device, one key and one pairing, and its end is the one of a single tap', async () => {
+  const page = await computer(DESKTOP, { hub: { firmware: 'openshock' }, path: '/#/devices/add/openshock' });
+  await through(page, 'USB');
+  await twice(button(page, 'Añadir'));
+  await pairs(page);
+  expect([w.devices.length, made().length]).toEqual([1, 1]);
+  await twice(button(page, 'Emparejar'));
+  await asks(page);
+  expect([w.hits('PUT', /radio$/).length, w.hits('POST', /commands$/).length]).toEqual([1, 2]);
+  // This one is as fast as a hand can be.
+  await button(page, 'Sí').dblclick();
+  await linked(page);
+  await page.waitForTimeout(300);
+  expect(new URL(page.url()).hash).toBe('#/');
+});
 
 it('one that did not vibrate is tried again as it was and then as another kind, which stays only if it did', async () => {
   const page = await computer(DESKTOP, { hub: { firmware: 'openshock' }, path: '/#/devices/add/openshock' });
@@ -543,6 +559,169 @@ it('one tab has the port, the others say so, and the next one takes it when that
   await until(async () => (await told(second)).at(-1)?.tab === 2);
 });
 
+/** All that this browser keeps, but for what the stand-in of the hub writes there. */
+const kept = (page) => page.evaluate(() => JSON.stringify([Object.entries(localStorage).filter(([key]) => !key.startsWith('test-')), { ...sessionStorage }]));
+/** Whether the server still takes this secret. */
+const works = async (key, secret) => (await fetch(`${w.origin}/api/v1/devices/${key.deviceId}`, { headers: { authorization: `Bearer ${secret}` } })).status !== 401;
+
+it('keeps no secret in the browser, and a page that opens again has another one for the same key', async () => {
+  const { page, device } = await setUp();
+  const [key] = w.keys;
+  const { id, secret } = key;
+  expect(await kept(page)).toContain(id);
+  expect(await kept(page)).not.toContain('ck_');
+  await page.reload();
+  await state(page, 'Conectado');
+  expect(w.keys.map((k) => k.id)).toEqual([id]);
+  expect(key.secret).not.toBe(secret);
+  expect(await works(key, secret)).toBe(false);
+  expect(await kept(page)).not.toContain('ck_');
+  // The set-up was one, and the hub does what it is told.
+  expect(made()).toHaveLength(1);
+  w.order(device.id, { type: 'pulse', mode: 'vibrate', intensity: 9, ms: 1000, at: Date.now() });
+  await until(async () => (await lines(page)).includes(vibrate(420, 9)));
+});
+
+it('a second tab takes neither the relay nor the secret of the first, also in the middle of a hold', async () => {
+  const { page, device } = await setUp();
+  const { secret } = w.keys[0];
+  const { touch } = await hold();
+  await until(async () => (await lines(page)).length > 1);
+  const second = await page.context().newPage();
+  await second.goto(`${w.origin}/#/devices/${device.id}/connection`);
+  await state(second, 'En otra pestaña');
+  await second.waitForTimeout(500);
+  expect([w.keys[0].secret, cables().length, w.hits('POST', /secret$/).length]).toEqual([secret, 1, 0]);
+  expect(await lines(page)).not.toContain(end(420));
+  await touch.up(1);
+  await page.close();
+  await state(second, 'Conectado');
+  expect(w.keys[0].secret).not.toBe(secret);
+});
+
+/** What a browser from before has: the same, with the secret of each key. */
+const before = (all) => `localStorage.getItem('test-before') || (localStorage.setItem('test-before', '1'), localStorage.setItem('test-hub-granted', '1'), localStorage.setItem('concurrent-usb', ${JSON.stringify(JSON.stringify(all))}))`;
+it('a secret that a browser has from before goes away and ends, and the set-up stays', async () => {
+  const { device } = w.seed({ linked: false });
+  const old = 'ck_' + 'o'.repeat(43);
+  const key = w.keyOf(device.id, { id: 'before', name: 'Chrome en Linux', secret: old, shocker: 420 });
+  const theirs = { keys: [{ id: 'k9', device: 'd9', secret: 'ck_' + 'v'.repeat(43), shocker: 7 }], off: [], no: ['d8'] };
+  const saved = { ada: { keys: [{ id: 'before', device: device.id, secret: old, shocker: 420 }], off: [], no: ['cuff'] }, vera: theirs };
+  // Without the hub on the cable.
+  const page = await computer(DESKTOP, { path: `/#/devices/${device.id}/connection`, init: usbHub() + before(saved) });
+  await page.evaluate(() => window.__plug(false));
+  await until(async () => !(await works(key, old)));
+  expect(await kept(page)).not.toContain('ck_');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('concurrent-usb')))).toEqual({
+    ada: { keys: [{ id: 'before', device: device.id, shocker: 420 }], off: [], no: ['cuff'] },
+    vera: { keys: [{ id: 'k9', device: 'd9', shocker: 7 }], off: [], no: ['d8'] },
+  });
+  await page.evaluate(() => window.__plug(true));
+  await state(page, 'Conectado');
+  expect([w.keys.map((k) => k.id), made()]).toEqual([['before'], []]);
+});
+
+it('a secret from before goes away also when nobody is signed in', async () => {
+  const saved = { ada: { keys: [{ id: 'k9', device: 'd9', secret: 'ck_' + 'v'.repeat(43), shocker: 7 }], off: [], no: [] } };
+  const page = await open(DESKTOP, { user: null, init: before(saved) });
+  await page.getByText('Formulario de Clerk').waitFor();
+  expect(await kept(page)).not.toContain('ck_');
+  expect(await kept(page)).toContain('k9');
+});
+
+it('a page that cannot get its secret goes on trying, and the hub is there once it does', async () => {
+  const { page } = await setUp();
+  let tries = 0;
+  await page.route('**/secret', (route) => (tries++, route.abort()));
+  await page.reload();
+  await state(page, 'Sin conexión');
+  await until(() => tries > 2);
+  expect(w.cables.size).toBe(0);
+  await page.unroute('**/secret');
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await state(page, 'Conectado');
+  expect(w.keys).toHaveLength(1);
+});
+
+it('a key that was revoked while the page was closed is forgotten when it opens, also without the hub', async () => {
+  const { page, device } = await setUp();
+  await page.goto(w.origin + '/icon-192.png');
+  w.revoke(w.keys[0]);
+  await page.evaluate(() => localStorage.setItem('test-hub-out', '1'));
+  await page.goto(`${w.origin}/#/devices/${device.id}/connection`);
+  await until(() => page.evaluate(() => JSON.parse(localStorage.getItem('concurrent-usb')).ada.keys.length === 0));
+  await page.getByText('Simulador', { exact: true }).waitFor();
+  expect(made()).toHaveLength(1);
+});
+
+it('an open page goes on with the secret that it has when the network was away', async () => {
+  const { page } = await setUp();
+  const { secret } = w.keys[0];
+  await page.context().setOffline(true);
+  for (const cable of w.cables) cable.ws.terminate();
+  await state(page, 'Sin conexión');
+  await page.context().setOffline(false);
+  await state(page, 'Conectado');
+  expect(w.keys[0].secret).toBe(secret);
+});
+
+const signOut = async (page) => {
+  await button(page, 'Tu cuenta').click();
+  await button(page, 'Cerrar sesión').click();
+  await page.getByText('Formulario de Clerk').waitFor({ timeout: 10_000 });
+};
+it('signing out stops the device and ends the keys of this browser, and no other', async () => {
+  const { page, device } = await setUp();
+  w.keyOf(device.id, { id: 'phone' });
+  const { touch } = await hold();
+  await until(async () => (await lines(page)).length > 1);
+  await signOut(page);
+  expect((await lines(page)).at(-1)).toBe(end(420));
+  expect(w.keys.map((k) => k.id)).toEqual(['phone']);
+  expect(await kept(page)).not.toContain('ck_');
+  await touch.up(1);
+});
+
+it('signing out without a network goes first, and the keys end the next time that they come', async () => {
+  const { page, device } = await setUp();
+  const [{ id, secret }] = w.keys;
+  await page.route('**/keys/*', () => {});
+  const from = Date.now();
+  await signOut(page);
+  expect(Date.now() - from).toBeLessThan(6000);
+  expect(w.keys.map((k) => k.id)).toEqual([id]);
+  await page.unroute('**/keys/*');
+  await page.evaluate(() => sessionStorage.removeItem('out'));
+  await page.goto(`${w.origin}/#/devices/${device.id}/connection`);
+  await page.reload();
+  await until(() => w.keys.length === 0);
+  expect(await works({ deviceId: device.id }, secret)).toBe(false);
+});
+
+for (const [firmware, options, called] of [['pishock', { linked: false }, { shocker: 420 }], ['openshock', { linked: false, kind: 'openshock' }, { model: 'caixianlin' }]])
+  it(`whoever signs in again turns USB on with one tap, and no shocker is paired again (${firmware})`, async () => {
+    const { device } = w.seed(options);
+    const page = await computer(DESKTOP, { hub: { firmware, shockers: [420] }, path: `/#/devices/${device.id}/connection/add` });
+    await through(page, 'USB');
+    if (firmware === 'pishock') await button(page, /^Shocker 420/).click();
+    else {
+      await button(page, 'Activar USB').click();
+      await pairs(page, 'Collar');
+      await through(page, 'Conexión');
+    }
+    await state(page, 'Conectado');
+    const { shocker } = w.keys[0];
+    await signOut(page);
+    expect(w.keys).toEqual([]);
+    await page.evaluate(() => sessionStorage.removeItem('out'));
+    await page.goto(`${w.origin}/#/devices/${device.id}/connection/add`);
+    await page.reload();
+    await through(page, 'USB');
+    await button(page, firmware === 'pishock' ? /^Shocker 420/ : 'Activar USB').click();
+    await state(page, 'Conectado');
+    expect(w.keys).toMatchObject([{ deviceId: device.id, shocker, ...called }]);
+  });
+
 it('goes on in a tab that nobody looks at, whose timers are slowed down', async () => {
   const { page, device } = await setUp();
   await page.evaluate(() => {
@@ -635,7 +814,7 @@ it('a key for the shocker that a device had before is revoked first, and the pho
   await page.reload();
   await until(() => made().length === 2);
   await state(page, 'Conectado');
-  const calls = w.requests.slice(before).filter((r) => /\/keys/.test(r.path) && r.method !== 'GET').map((r) => r.method);
+  const calls = w.requests.slice(before).filter((r) => /\/keys/.test(r.path) && !/secret$/.test(r.path) && r.method !== 'GET').map((r) => r.method);
   expect(calls).toEqual(['DELETE', 'POST']);
   expect(made().at(-1).cable).toEqual({ shocker: 421 });
   expect(w.keys.map((k) => k.id)).not.toContain(first.id);

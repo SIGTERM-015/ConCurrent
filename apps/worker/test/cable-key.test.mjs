@@ -271,3 +271,54 @@ it.each([
   expect(cable.orders.at(-1).came).toBeLessThanOrEqual(cable.closedAt());
   expect(await upgrade(f, bearer(key.secret))).toBe(401);
 });
+
+it('gives a key another secret, and the one before opens nothing any more', async () => {
+  // Its number was checked when the key was made, so nobody has to be asked, who may be down.
+  const f = await w.linked('openshock');
+  const [key, other] = [await cableKey(w, f), await cableKey(w, f)];
+  w.provider.refuse = () => 500;
+  const next = await w.json(`${f.device}/keys/${key.id}/secret`, w.owner, 'POST');
+  w.provider.refuse = () => undefined;
+  expect(next).toEqual({ ...key, secret: expect.stringMatching(/^ck_[\w-]{43}$/) });
+  expect(next.secret).not.toBe(key.secret);
+  expect(await upgrade(f, bearer(key.secret))).toBe(401);
+  expect((await w.call(f.device, key.secret)).status).toBe(401);
+  const cable = await phone(w, f, next.secret);
+  expect((await w.json(f.device)).ways[0]).toEqual(USB(true));
+  // The ones of the others stay, and none is left behind.
+  await w.json(f.device, other.secret);
+  expect((await w.json(f.device + '/keys')).map(({ id }) => id).sort()).toEqual([key.id, other.id].sort());
+  cable.ws.close(1000);
+});
+
+it('closes the socket that was opened with the secret before, and what it played stops', async () => {
+  const { f, key, cable } = await onlyUsb(w);
+  await w.json(f.device + '/commands', w.owner, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 5000 });
+  await until(() => cable.pulses().length);
+  const { secret } = await w.json(`${f.device}/keys/${key.id}/secret`, w.owner, 'POST');
+  await until(() => cable.closed());
+  // It is no revocation: whoever has the new one goes on.
+  expect(cable.closed()).toBe(1000);
+  expect(await w.json(f.device)).toMatchObject({ ways: [USB(false)], shocker: 1001 });
+  expect(await w.json(f.device + '/state')).toMatchObject({ mode: null });
+  const next = await phone(w, f, secret);
+  await w.json(f.device + '/commands', w.owner, 'POST', { mode: 'vibrate', intensity: 20, durationMs: 300 });
+  expect(next.pulses()).toMatchObject([{ intensity: 20 }]);
+});
+
+it('gives another secret only to whoever made the key, and only of one for a cable', async () => {
+  const f = await w.linked();
+  const member = await w.join(f, 'member', grant);
+  const key = await cableKey(w, f);
+  const again = (id, who, status) => w.json(`${f.device}/keys/${id}/secret`, who, 'POST', undefined, status);
+  const shot = { mode: 'vibrate', intensity: 20, durationMs: 500 };
+  const button = await w.json(f.device + '/keys', member, 'POST', { name: 'Button', shot }, 201);
+  expect(await again(key.id, member, 404)).toEqual({ error: 'key_not_found' });
+  expect(await again(button.id, member, 404)).toEqual({ error: 'key_not_found' });
+  expect(await again(button.id, w.owner, 404)).toEqual({ error: 'key_not_found' });
+  await again(key.id, key.secret, 403);
+  await again('self', key.secret, 403);
+  await w.json(f.device, key.secret);
+  await w.json(`${f.device}/keys/${key.id}`, w.owner, 'DELETE', undefined, 204);
+  expect(await again(key.id, w.owner, 404)).toEqual({ error: 'key_not_found' });
+});

@@ -77,6 +77,8 @@ for (const [size, options] of [['phone', PHONE], ['320', NARROW], ['desktop', DE
     ]);
 
     const vera = await open(PHONE, { user: 'vera', path: new URL(await inviteUrl(page)).pathname });
+    await vera.getByText('Pulsera. Vibración y electro, hasta 60 %').waitFor();
+    await vera.getByRole('button', { name: 'Aceptar' }).tap();
     await linked(vera);
     expect(member('vera').grants).toEqual({ [ids[0]]: { ...NONE, vibrate: true }, [ids[1]]: { ...NONE, vibrate: true, shock: true, maxIntensity: 60 } });
   });

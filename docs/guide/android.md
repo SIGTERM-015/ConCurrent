@@ -75,6 +75,8 @@ The people you share the device with keep using ConCurrent as before. Your phone
 
 In Chrome or Edge, open **Devices**, tap **Add**, pick the firmware of the hub and then **USB**. For a device that you have already, open it and tap **Connection** and **Add**. Choose the port of the hub, and set it up as on the phone. The hub works while ConCurrent is open in that browser, also in a tab that you are not looking at.
 
+Signing out turns USB off in that browser. After you sign in again, turn it on in the same way. Your shockers do not have to be paired again.
+
 ### USB or Wi-Fi
 
 When a device has both, tap its name on **Control** and then **Connection**, which says the one in use. Choose **USB**, **Wi-Fi** or **Automatic**, which is USB while the hub is there. With **Switch if it fails**, the other one takes over when the first does not work. What PiShock or OpenShock refuses, such as a level above your limit there, does not go over USB instead. Each person chooses for themselves.

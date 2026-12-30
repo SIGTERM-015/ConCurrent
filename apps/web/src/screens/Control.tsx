@@ -492,6 +492,8 @@ function Print({ session, state, how, tune, table, away, gone, stamp, shown }: {
   const { device } = session;
   const canvas = useRef<HTMLCanvasElement>(null);
   const finger = useRef({ id: -1, startY: 0, start: 0, x: 0.5, y: 0.57 });
+  /** Where the print was when that finger touched it. When it changes its size under the finger, only the finger moves the level. */
+  const touched = useRef<DOMRect>(undefined);
   const settings = useRef(how);
   settings.current = how;
   const ring = useRef<number | undefined>(undefined);
@@ -560,8 +562,7 @@ function Print({ session, state, how, tune, table, away, gone, stamp, shown }: {
     };
   }, [session]);
 
-  const place = (e: PointerEvent & { currentTarget: HTMLElement }) => {
-    const r = e.currentTarget.getBoundingClientRect();
+  const place = (e: PointerEvent & { currentTarget: HTMLElement }, r = e.currentTarget.getBoundingClientRect()) => {
     const [x, y] = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
     finger.current.x = clamp(x);
     finger.current.y = clamp(y);
@@ -580,7 +581,7 @@ function Print({ session, state, how, tune, table, away, gone, stamp, shown }: {
         aria-pressed={state.holding}
         aria-disabled={!state.holding && (gone || !session.ready())}
         onPointerDown={(e) => {
-          place(e);
+          const r = place(e);
           e.preventDefault();
           if (table?.asking) {
             if (e.button !== 0) return;
@@ -588,6 +589,7 @@ function Print({ session, state, how, tune, table, away, gone, stamp, shown }: {
             return table.mark(1 - finger.current.y);
           }
           if (!hold.pointerDown(e)) return;
+          touched.current = r;
           Object.assign(finger.current, { id: e.pointerId, startY: e.clientY, start: session.state.level });
         }}
         onPointerMove={(e) => {
@@ -597,7 +599,7 @@ function Print({ session, state, how, tune, table, away, gone, stamp, shown }: {
             return table.mark(1 - f.y);
           }
           if (f.id !== e.pointerId || !session.heldBy(f.id)) return;
-          const r = place(e);
+          const r = place(e, touched.current);
           if (how.touch === 'rings') session.move(levelForRing(ring.current!, device.cap));
           if (how.touch !== 'slide') return;
           const travel = (f.startY - e.clientY) / r.height;

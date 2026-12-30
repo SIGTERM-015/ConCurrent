@@ -81,7 +81,7 @@ One person drives a device at a time. While someone else is using it, the print 
 
 ## Stopping
 
-Lift your finger in **Slide** or **Rings**, or tap the print again in **Tap**, **Random**, **Rhythm**, **Games** or **Heart**. Leaving the screen or switching devices also stops your output.
+Lift your finger in **Slide** or **Rings**, or tap the print again in **Tap**, **Random**, **Rhythm**, **Games** or **Heart**. Leaving the screen, turning the phone or switching devices also stops your output. Another size of the window, as when a keyboard opens, does not.
 
 If a linked device does not confirm that it stopped, a bar stays at the top of the screen with **Stop again**. Anyone who can see the device can send a stop, even during a cooldown or outside a schedule.
 

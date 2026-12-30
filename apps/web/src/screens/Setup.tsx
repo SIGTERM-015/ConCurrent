@@ -17,6 +17,7 @@ import { t } from '../ui/language';
 import { useHere } from '../ui/leave';
 import { ANYWAY, Failure, Loading, Problem, UNCONFIRMED } from '../ui/notice';
 import { Row } from '../ui/row';
+import { useSaving } from '../ui/saving';
 import { type Back, hrefTo, Under } from '../ui/screen';
 import { useShell } from '../ui/shell';
 import { storedJson } from '../ui/stored';
@@ -134,8 +135,7 @@ function AccountStep({ api, kind, own, spaceId: wanted, writing, onWrite, onAcco
   const [username, setUsername] = useState('');
   const [secret, setSecret] = useState('');
   const [address, setAddress] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useSaving();
   const here = useHere();
 
   const load = async () => {
@@ -151,37 +151,27 @@ function AccountStep({ api, kind, own, spaceId: wanted, writing, onWrite, onAcco
   };
   useEffect(() => void load(), []);
 
-  const submit = async (e: Event) => {
+  const submit = (e: Event) => {
     e.preventDefault();
     const typed = address.trim();
     const account = AccountSchema.safeParse(
       kind === 'pishock' ? { kind, username, apiKey: secret } : { kind, apiToken: secret, ...(own && { server: typed.includes('://') ? typed : `https://${typed}` }) },
     );
     if (!account.success) return setError(problemOf(account.error, kind));
-    setBusy(true);
-    setError('');
-    try {
+    void run(async () => {
       const spaceId = wanted ?? (await ownSpace(api));
       const { id } = await api.createConnection(spaceId, { label: labelOf(account.data), account: account.data });
       // It is saved, and whoever went somewhere else meanwhile stays there.
       if (here.current) onAccount(spaceId, id);
-    } catch (e) {
-      setError(explain(e));
-      setBusy(false);
-    }
+      return true;
+    });
   };
   /** Nothing uses it, so nothing is disconnected. */
-  const remove = async ({ id }: ConnectionView) => {
-    setBusy(true);
-    try {
-      await api.deleteConnection(saved!.spaceId!, id);
-      toast(t('Hecho', 'Done'));
-    } catch (e) {
-      toast(explain(e));
-    }
-    await load();
-    setBusy(false);
-  };
+  const remove = ({ id }: ConnectionView) =>
+    run(async () => {
+      await api.deleteConnection(saved!.spaceId!, id).then(() => toast(t('Hecho', 'Done')), (e) => toast(explain(e)));
+      await load();
+    });
 
   if (!saved) return error ? <Problem text={error} run={load} /> : <Loading />;
   if (saved.accounts.length > 0 && !writing)
@@ -304,8 +294,7 @@ function ShockerStep({ api, kind, draft: { spaceId, connectionId }, device, onGo
   const [mine, setMine] = useState<Array<{ device: Device; number: number | null }> | null>(null);
   const [listError, setListError] = useState('');
   const [manual, setManual] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useSaving();
   /** The link that is waiting for a yes because the device did not confirm its stop. */
   const [unconfirmed, setUnconfirmed] = useState<{ remoteId: string; to: string } | null>(null);
   const [marked, mark] = useState<string | null>(null);
@@ -338,21 +327,20 @@ function ShockerStep({ api, kind, draft: { spaceId, connectionId }, device, onGo
     if (here.current) onGone();
   };
 
-  const link = async (remoteId: string, to: string, force = false) => {
-    setBusy(true);
-    setError('');
-    setUnconfirmed(null);
-    try {
-      await api.linkDevice(to, { connectionId, remoteId }, force);
+  const link = (remoteId: string, to: string, force = false) =>
+    run(async () => {
+      setUnconfirmed(null);
+      try {
+        await api.linkDevice(to, { connectionId, remoteId }, force);
+      } catch (e) {
+        if (e instanceof ApiError && e.code === 'stop_unconfirmed') return setUnconfirmed({ remoteId, to });
+        throw e;
+      }
       // It has the shocker of the account from here on.
       between.write(to, null);
       await onDone([to], false, () => here.current);
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'stop_unconfirmed') setUnconfirmed({ remoteId, to });
-      else setError(explain(e));
-      setBusy(false);
-    }
-  };
+      return true;
+    });
   /** The other devices of this person that have the same shocker. */
   const sameAs = (number: number | null) => (number === null ? [] : (mine ?? []).filter((one) => one.number === number && one.device.id !== device?.id).map((one) => one.device));
   /** Those that only have it on USB, which get this way instead of another device being made. */
@@ -488,36 +476,29 @@ const isAlready = (same: readonly Device[]) => t(`Ya es ${listText(same.map((d) 
 /** Only this makes the device. When its link fails it waits for the next try, and goes away when somebody leaves. */
 function NameStep({ api, kind, draft, made, onDone }: { api: ApiClient; kind: DriverKind; draft: Draft; made: NewDevices; onDone: Props['onDone'] }) {
   const [name, setName] = useState<string | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run, running } = useSaving();
   const suggest = async () => {
     const usual = (draft.name ?? '').trim().slice(0, 36) || t('Collar', 'Collar');
     const devices = await api.devices().catch(() => []);
     setName((typed) => typed ?? freeName(devices.filter((d) => d.owner).map((d) => d.name), usual));
   };
   const here = useHere();
-  const running = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     void suggest();
-    return () => leave(running.current.then(() => made.undo()));
+    return () => leave(Promise.resolve(running.current).then(() => made.undo()));
   }, []);
-  const add = async (called: string) => {
-    setBusy(true);
-    setError('');
-    try {
+  const add = (called: string) =>
+    run(async () => {
       const id = await made.make('shocker', { name: called, kind });
       if (!here.current) return;
       await api.linkDevice(id, { connectionId: draft.connectionId, remoteId: draft.remoteId! });
       made.keep('shocker');
       await onDone([id], true, () => here.current);
-    } catch (e) {
-      setError(explain(e));
-      setBusy(false);
-    }
-  };
+      return true;
+    });
   const submit = (e: Event) => {
     e.preventDefault();
-    if (name?.trim()) running.current = add(name.trim());
+    if (name?.trim()) void add(name.trim());
   };
   return (
     <form onSubmit={submit}>

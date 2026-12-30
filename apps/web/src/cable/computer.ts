@@ -4,10 +4,10 @@ import type { Radio } from '@concurrent/core';
 import { ApiError, type ApiClient } from '../api/client';
 import { t } from '../ui/language';
 import type { Hub, HubInfo } from './hub';
-import { KEYS_KEY, keyStore, type CableKey, type Saved } from './keys';
+import { between, KEYS_KEY, keyStore, type CableKey, type Saved } from './keys';
 import { inPieces } from './pieces';
-import { Relay, type Server } from './relay';
-import { server } from './server';
+import { Relay } from './relay';
+import { CableServer } from './server';
 
 // The part of Web Serial used here. TypeScript does not ship its types.
 interface HubPort {
@@ -79,13 +79,13 @@ export class Computer {
 
   constructor(
     private readonly ports: () => Ports | undefined,
-    to: Server,
+    private readonly server: CableServer,
   ) {
     this.relay = new Relay(
       (line) => this.write?.(line),
-      to,
+      server,
       () => this.changed(),
-      (key) => this.keep(this.saved.keys.filter(({ id }) => id !== key.id), this.saved.off, [...this.saved.no, key.device]),
+      (key) => this.ended(key),
       (key, radio) => this.called(key.id, radio),
     );
   }
@@ -143,13 +143,14 @@ export class Computer {
     const ports = this.ports();
     if (!ports || this.api) return;
     this.api = api;
+    this.server.signIn(api);
     this.userId = userId;
     ports.addEventListener('connect', () => this.look());
     ports.addEventListener('disconnect', ({ target }) => target === this.port && this.unplug());
     // Whatever the page was doing, the device stops before it is gone.
     addEventListener('pagehide', () => this.unplug());
     addEventListener('pageshow', ({ persisted }) => persisted && this.look());
-    addEventListener('online', () => (this.relay.online(), void this.giveBack()));
+    addEventListener('online', () => (this.relay.online(), this.renew(), void this.giveBack()));
     // Another tab set it up or turned it off.
     addEventListener('storage', ({ key }) => key === KEYS_KEY && this.read());
     this.read();
@@ -201,6 +202,7 @@ export class Computer {
       }
       if (this.waiting === waiting) this.waiting = null;
       if (waiting.signal.aborted) return this.end();
+      this.renew();
       this.look();
       this.tell();
     })();
@@ -366,8 +368,18 @@ export class Computer {
 
   // The keys
 
+  /** The page that has the port gets another secret for each key, also without a hub, so that no other one goes on being good. */
+  private renew() {
+    if (!this.letGo) return;
+    for (const key of this.saved.keys) if (!this.server.knows(key)) void this.server.takes(key).then((taken) => taken || this.ended(key));
+  }
+  /** The server does not have it any more. One that this page gave back itself is no news. */
+  private ended({ id, device }: CableKey) {
+    if (this.saved.keys.some((key) => key.id === id)) this.keep(this.saved.keys.filter((key) => key.id !== id), this.saved.off, [...this.saved.no, device]);
+  }
   /** One more device that has its hub here. */
-  pair(key: CableKey) {
+  pair(key: CableKey, secret: string) {
+    this.server.learn(key.id, secret);
     this.keep([...this.saved.keys, key], this.saved.off, this.saved.no.filter((id) => id !== key.device));
   }
   /** Its shocker was paired again, here or anywhere else. */
@@ -389,16 +401,26 @@ export class Computer {
     );
     await this.giveBack();
   }
+  /**
+   * Whoever was here signs out, and what they had on USB ends, now or the next time that they come. How each shocker is called stays,
+   * because with OpenShock nobody else may know it, and it would have to be paired again.
+   */
+  signOut() {
+    for (const { device, shocker, model } of this.saved.keys) between.write(device, { shocker, ...(model && { model }) });
+    return this.turnOff(this.saved.keys);
+  }
   private async giveBack() {
-    for (const { id, device } of this.saved.off) {
-      try {
-        await this.api!.revokeKey(device, id);
-      } catch (error) {
-        // One that is not there, or whose device is not, was given back already.
-        if (!(error instanceof ApiError && error.status === 404)) continue;
-      }
-      this.keep(this.saved.keys, this.saved.off.filter((key) => key.id !== id));
-    }
+    await Promise.all(
+      this.saved.off.map(async ({ id, device }) => {
+        try {
+          await this.api!.revokeKey(device, id);
+        } catch (error) {
+          // One that is not there, or whose device is not, was given back already.
+          if (!(error instanceof ApiError && error.status === 404)) return;
+        }
+        this.keep(this.saved.keys, this.saved.off.filter((key) => key.id !== id));
+      }),
+    );
   }
 }
 
@@ -409,4 +431,4 @@ export function browserName(agent = navigator.userAgent) {
   return t(`${browser} en ${system}`, `${browser} on ${system}`);
 }
 
-export const computer = new Computer(ports, server);
+export const computer = new Computer(ports, new CableServer());

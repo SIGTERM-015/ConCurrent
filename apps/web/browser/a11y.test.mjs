@@ -233,6 +233,10 @@ for (const [size, look, nightly] of [
     await nobody.goto(w.origin + '/?cable=nonce-of-the-cable&hub=Next&shockers=420&phone=Pixel');
     await nobody.getByLabel('Nombre').waitFor();
     found.push(...(await problems(nobody, 'Cable, sin aparatos')));
+    w.invitations.set('AAAA-BBBB-CCCC', { kind: 'member', name: 'Leo', grant, devices: [device.id] });
+    await nobody.goto(w.origin + '/g/AAAA-BBBB-CCCC');
+    await nobody.getByRole('button', { name: 'Aceptar' }).waitFor();
+    found.push(...(await problems(nobody, 'Aceptar una invitación')));
     const out = await open(options, { user: null });
     await out.getByRole('heading', { name: 'Entra' }).waitFor();
     found.push(...(await problems(out, 'Entrar')));

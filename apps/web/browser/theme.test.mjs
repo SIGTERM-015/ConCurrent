@@ -60,7 +60,7 @@ it('keeps the colour vision from the first paint, and the print takes its inks',
   await page.getByRole('button', { name: 'Tu cuenta' }).click();
   await page.getByRole('link', { name: /^Accesibilidad/ }).click();
   const choices = page.getByRole('group', { name: 'Colores' }).getByRole('button');
-  expect((await choices.allInnerTexts()).map((one) => one.split('\n').filter(Boolean))).toEqual([['Normales'], ['Daltonismo', 'Protanopía', 'Deuteranopía', 'Tritanopía'], ['Sin color', 'Acromatopsia']]);
+  await expect.poll(async () => (await choices.allInnerTexts()).map((one) => one.split('\n').filter(Boolean))).toEqual([['Normales'], ['Daltonismo', 'Protanopía', 'Deuteranopía', 'Tritanopía'], ['Sin color', 'Acromatopsia']]);
   await page.waitForTimeout(150);
   await shot(page, 'vision-phone');
   await page.getByRole('button', { name: /^Daltonismo/ }).click();

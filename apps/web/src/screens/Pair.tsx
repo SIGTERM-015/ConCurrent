@@ -9,6 +9,7 @@ import { newRadio } from '../cable/match';
 import { t } from '../ui/language';
 import { Failure } from '../ui/notice';
 import { NumberField } from '../ui/number';
+import { useSaving } from '../ui/saving';
 import { type Back, Under } from '../ui/screen';
 import { SelectRow } from '../ui/select';
 
@@ -40,14 +41,7 @@ export function PairShocker({ api, device, devices, back, onDone }: Props) {
   const [tries, setTries] = useState(0);
   const [asking, setAsking] = useState(false);
   const [typing, setTyping] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const during = async (what: () => Promise<void>) => {
-    setBusy(true);
-    setError('');
-    await what().catch((e) => setError(explain(e)));
-    setBusy(false);
-  };
+  const { busy, error, setError, run } = useSaving();
   useEffect(
     () =>
       void api.radio(device.id).then(
@@ -69,7 +63,7 @@ export function PairShocker({ api, device, devices, back, onDone }: Props) {
   useEffect(() => () => void undo(), [radio]);
   useEffect(() => () => void (here.current = false), []);
   const pair = () =>
-    during(async () => {
+    run(async () => {
       const model = kindOf(radio!.model, tries, kindsOf(device));
       unsure.current = model !== radio!.model;
       // Said every time: another phone may have changed it.
@@ -90,9 +84,10 @@ export function PairShocker({ api, device, devices, back, onDone }: Props) {
         kinds={kindsOf(device)}
         busy={busy}
         onSave={(typed) =>
-          during(async () => {
+          void run(async () => {
             await api.setRadio(device.id, typed);
             onDone();
+            return true;
           })
         }
       >
@@ -103,10 +98,10 @@ export function PairShocker({ api, device, devices, back, onDone }: Props) {
     return (
       <Under key="asking" class="setup" back={back} title={t('¿Ha vibrado?', 'Did it vibrate?')}>
         <div class="actions">
-          <button class="action" disabled={busy} onClick={() => ((unsure.current = false), onDone())}>
+          <button class="action" disabled={busy} onClick={() => void run(async () => ((unsure.current = false), onDone(), true))}>
             {t('Sí', 'Yes')}
           </button>
-          <button class="plain" disabled={busy} onClick={() => void during(async () => (await undo(), setTries(tries + 1), setAsking(false)))}>
+          <button class="plain" disabled={busy} onClick={() => void run(async () => (await undo(), setTries(tries + 1), setAsking(false)))}>
             {t('No', 'No')}
           </button>
         </div>

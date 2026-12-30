@@ -16,6 +16,7 @@ import { t } from '../ui/language';
 import { useHere } from '../ui/leave';
 import { ANYWAY, Failure, Loading, Problem, UNCONFIRMED } from '../ui/notice';
 import { Row } from '../ui/row';
+import { useSaving } from '../ui/saving';
 import { type Back, hrefTo, Under } from '../ui/screen';
 import { useShell } from '../ui/shell';
 import { OpenShockForm, readMine } from './Cable';
@@ -58,8 +59,7 @@ function Which({ api, base, back, device, onJoined }: Pick<Props, 'api' | 'base'
   const { toast } = useShell();
   const [read, setRead] = useState<(Hubs & { devices: Device[]; isD80: boolean }) | null>(null);
   const [online, setOnline] = useState<Record<string, boolean>>({});
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useSaving();
   const load = async () => {
     setError('');
     try {
@@ -75,17 +75,11 @@ function Which({ api, base, back, device, onJoined }: Pick<Props, 'api' | 'base'
   useEffect(() => void load(), []);
   const none = read?.hubs.length === 0;
   /** Nothing uses it, so nothing is disconnected. */
-  const remove = async (id: string) => {
-    setBusy(true);
-    try {
-      await api.deleteConnection(read!.spaceId, id);
-      toast(t('Hecho', 'Done'));
-    } catch (e) {
-      toast(explain(e));
-    }
-    await load();
-    setBusy(false);
-  };
+  const remove = (id: string) =>
+    run(async () => {
+      await api.deleteConnection(read!.spaceId, id).then(() => toast(t('Hecho', 'Done')), (e) => toast(explain(e)));
+      await load();
+    });
 
   if (none && !read.isD80) return <Join api={api} back={back} device={device} after={(id) => hrefTo(...base, id)} onJoined={onJoined} />;
   return (
@@ -154,22 +148,16 @@ function Join(props: JoinProps) {
 type WayProps = JoinProps & { run: WifiRun };
 
 /** On the USB of this computer. */
-function JoinHere({ run, onJoined }: WayProps) {
+function JoinHere({ run: wifi, onJoined }: WayProps) {
   const { hub, busy, plug } = usePlugged();
   const here = useHere();
-  const [joining, setJoining] = useState(false);
-  const [error, setError] = useState('');
-  const join = async (networks: Network[]) => {
-    setJoining(true);
-    setError('');
-    try {
-      const joined = await run.join(computer, hub!.name, networks);
+  const { busy: joining, error, run } = useSaving();
+  const join = (networks: Network[]) =>
+    run(async () => {
+      const joined = await wifi.join(computer, hub!.name, networks);
       if (joined && here.current) onJoined(joined);
-    } catch (e) {
-      setError(explain(e));
-    }
-    setJoining(false);
-  };
+      return true;
+    });
   if (hub?.firmware === 'pishock') return <Problem text={IS_PISHOCK} label={t('Elegir otro', 'Choose another one')} busy={busy} run={() => void plug(true)} />;
   // It goes away and comes back in the middle of it.
   const isHere = hub !== null || joining;
@@ -291,20 +279,16 @@ function OnHub({ api, id, back, device, onDone }: OnHubProps) {
   const [read, setRead] = useState<{ spaceId: string; label: string; devices: Device[]; radios: Radios } | null>(null);
   /** Of the device that these steps are about. Its number stays the same from one try to the next. */
   const [mine, setMine] = useState<Choice | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run, running } = useSaving();
   /** What waits for a yes, because a device did not confirm its stop. */
   const [unconfirmed, setUnconfirmed] = useState<Choice[] | null>(null);
   const made = useRef(new NewDevices(api)).current;
   /** The ones that are on it by now, for whoever tries again. */
   const done = useRef(new Map<string, string>()).current;
   const here = useHere();
-  const running = useRef<Promise<void>>(Promise.resolve());
-  useEffect(() => () => leave(running.current.then(() => made.undo())), []);
+  useEffect(() => () => leave(Promise.resolve(running.current).then(() => made.undo())), []);
 
-  const link = async (choices: Choice[], force = false) => {
-    setBusy(true);
-    setError('');
+  const link = async (choices: Choice[], force: boolean) => {
     setUnconfirmed(null);
     try {
       for (const { device: known, name, shocker, model, fresh } of choices) {
@@ -322,14 +306,14 @@ function OnHub({ api, id, back, device, onDone }: OnHubProps) {
           throw new DeviceError(name ?? (device ?? read!.devices.find((d) => d.id === known)!).name, e);
         }
       }
-      await onDone(choices.map(({ shocker, model }) => done.get(`${model} ${shocker}`)!), choices.some(({ name }) => name !== undefined), () => here.current);
     } catch (e) {
-      if (e instanceof DeviceError && e.cause instanceof ApiError && e.cause.code === 'stop_unconfirmed') setUnconfirmed(choices);
-      else setError(explain(e));
-      setBusy(false);
+      if (e instanceof DeviceError && e.cause instanceof ApiError && e.cause.code === 'stop_unconfirmed') return setUnconfirmed(choices);
+      throw e;
     }
+    await onDone(choices.map(({ shocker, model }) => done.get(`${model} ${shocker}`)!), choices.some(({ name }) => name !== undefined), () => here.current);
+    return true;
   };
-  const connect = (choices: Choice[], force?: boolean) => void (running.current = link(choices, force));
+  const connect = (choices: Choice[], force = false) => void run(() => link(choices, force));
 
   const load = async () => {
     setError('');

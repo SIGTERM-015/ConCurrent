@@ -101,6 +101,8 @@ Look in `apps/web/src/ui` before writing something that can be tapped. A row of 
 
 The first class that a file of `ui` gives to an HTML tag is the name of its piece. `apps/web/src/ui/pieces.test.ts` fails when a screen writes that class by hand, and says which file has the piece. It does not see a copy with a class name of its own. Buttons are not pieces: `action`, `plain` and `quiet` are enough.
 
+What a tap makes or saves goes through `useSaving` (`ui/saving.ts`), which lets a second quick tap do nothing and keeps what went wrong. When it leads to another screen it answers `true`, and the button stays busy until that screen is there.
+
 The lists, dates, times and numbers of the browser are not used. They look different on each system, and none is like the rest of the app.
 
 ### Colours

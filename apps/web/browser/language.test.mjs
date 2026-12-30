@@ -98,12 +98,17 @@ it('has every screen in English', async () => {
   await nobody.getByText('What will you control?').waitFor();
   found.welcome = await spanish(nobody);
   await shot(nobody, 'en-welcome');
+  w.invitations.set('AAAA-BBBB-CCCC', { kind: 'member', name: 'Leo', grant: lent(), devices: [w.devices[0].id] });
+  await nobody.goto(w.origin + '/g/AAAA-BBBB-CCCC');
+  await nobody.getByRole('button', { name: 'Accept' }).waitFor();
+  found.accept = await spanish(nobody);
+  await shot(nobody, 'en-accept');
   const out = await open({ ...PHONE, ...ENGLISH }, { user: null });
   await out.getByRole('heading', { name: 'Sign in' }).waitFor();
   // The form is Clerk's, and here a stand-in.
   found.signin = (await spanish(out)).filter((line) => line !== 'Formulario de Clerk');
   await shot(out, 'en-signin');
-  expect(found).toEqual({ welcome: [], signin: [] });
+  expect(found).toEqual({ welcome: [], accept: [], signin: [] });
 }, 60_000);
 
 it('has the ways and the USB of a computer in English', async () => {

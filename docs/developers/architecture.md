@@ -36,6 +36,8 @@ A person has a general permission in a space (`members.policy`) and a row in `gr
 - Whoever has every device paused by itself counts as held back everywhere when they get another one, or when one that had ended is renewed, so that one does not let them in either. One that has ended does not count.
 - A public link or a key has no row in `grants`. Its invitation says what each device allows, and `grantOn()` picks it.
 
+**A link for one person is only accepted with a tap.** The page says who invites and for what, also to somebody who is signed in, because opening a link is not a yes. Whoever accepted it before goes straight in. A public link opens at once and changes no account.
+
 **Accepting a link never changes a limit that the person already has.** The first link that somebody accepts sets their general permission. On a later one:
 
 - A device that they can use stays as it is, whatever the link says, unless its permission has ended. Then it gets what the link says.
@@ -107,6 +109,8 @@ Each use also wakes the phones that show the owner's notification: at once for t
 ## Connections
 
 Owners store write-only PiShock or OpenShock credentials under a space. Connection configs and device links are encrypted in D1 with AES-256-GCM using `CREDENTIALS_KEY` and per-row authenticated data. D1 foreign keys enforce space and provider boundaries on both sides of a link. An OpenShock account may be of somebody's own server (`server`, sealed with the token). A person typed that address and the Worker calls it, so it has to be `https` with a public name, not the name of this Worker, and has to say that it is OpenShock before the token goes there. Redirects are not followed, an answer has 3 seconds and 256 KiB, and an error never shows what was answered. The driver has the same limits for every OpenShock account. A slow server cannot hold back a stop over USB, because each way is told on its own.
+
+**The secret of a cable key** opens the relay, reads the device and puts it on, so it is not left where it can be copied. The Android app has it in the Keystore. A browser has nothing like that, so a computer keeps only the id of the key and which shocker it is, and has the secret in the memory of the page (`apps/web/src/cable/server.ts`). When the page opens it asks for another one for the same key, and the one before ends. So no keys pile up, the set-up stays, and no provider is asked for the number again. Only the tab that has the port asks, or a second tab would take the relay from the first. Signing out ends the keys of that browser. Without a network it does so after 3 seconds all the same, and they end the next time that this person signs in there.
 
 A hub that was flashed with the other firmware stays the same device (`PATCH /devices/:id` with `kind`). Its keys for a cable go, because the number of the shocker and the pace belong to the firmware. An account has to be unlinked first.
 

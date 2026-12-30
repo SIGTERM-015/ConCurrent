@@ -13,7 +13,7 @@ import {
   type DeviceKeyView,
   type Grant,
 } from '@concurrent/core';
-import { access, personOf, refreshAll, type AppEnv } from './access';
+import { access, personOf, refreshAll, sessionOf, type AppEnv } from './access';
 import type { Actor } from './auth';
 import { hashSecret, newSecret } from './bytes';
 import { saveCableKey } from './connections';
@@ -36,7 +36,7 @@ type Row = {
   cable: number | null;
   secretHash: string;
   createdAt: number;
-  /** To the day, and only of what a phone uses by itself: widgets and notifications. */
+  /** To the day, and only of what a phone or a computer uses by itself: widgets, notifications and cables. */
   usedAt: number | null;
 };
 
@@ -95,7 +95,7 @@ export async function verifyDeviceKey(
     .first<Pick<Row, 'id' | 'deviceId' | 'userId' | 'shot' | 'widget' | 'notice' | 'cable' | 'usedAt'>>();
   if (!row) return null;
   const now = Date.now();
-  if ((row.widget || row.notice) && (row.usedAt ?? 0) < now - DAY_MS) await db.prepare('UPDATE device_keys SET usedAt=? WHERE id=?').bind(now, row.id).run();
+  if ((row.widget || row.notice || row.cable !== null) && (row.usedAt ?? 0) < now - DAY_MS) await db.prepare('UPDATE device_keys SET usedAt=? WHERE id=?').bind(now, row.id).run();
   return {
     kind: 'device_key',
     id: row.id,
@@ -189,12 +189,39 @@ deviceKeys.post(listPath, async (c) => {
   return c.json({ ...view(row), secret } satisfies DeviceKeyCreated, 201);
 });
 
+/**
+ * Another secret for the key of a cable, which ends the one before. A computer keeps none, so it asks for one each time that its page
+ * opens. The key stays the same: nothing is left behind, also when the answer never comes, and no provider has to say its number again.
+ */
+deviceKeys.post(onePath + '/secret', async (c) => {
+  const { actor, deviceId } = await memberDeviceAccess(c);
+  const secret = newSecret(KEY_PREFIX);
+  const row = await c.env.DB.prepare(
+    `UPDATE device_keys SET secretHash=?, usedAt=? WHERE id=? AND deviceId=? AND userId=? AND cable IS NOT NULL
+    RETURNING id, deviceId, userId, name, shot, widget, notice, cable, createdAt`,
+  )
+    .bind(await hashSecret(secret), Date.now(), c.req.param('keyId')!, deviceId, actor.id)
+    .first<Parameters<typeof view>[0]>();
+  if (!row) throw new HTTPException(404, { message: 'key_not_found' });
+  await sessionOf(c.env, deviceId).unplugKey(row.id);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ ...view(row), secret } satisfies DeviceKeyCreated);
+});
+
 /** A phone uses the key of a widget or a notification every quarter of an hour, and the first time as soon as it has it. */
 const NEVER_USED_MS = DAY_MS;
 const LEFT_MS = 30 * DAY_MS;
-/** The keys that a phone never got, and those that it left behind: the app was removed, its data deleted or the phone is no more. */
+/**
+ * The key of a cable is only used while the hub is on it, and that may be once in a season. A phone whose key went has to be set up
+ * again by hand, so this is much longer than any pause between two uses. Those from before `usedAt` count from when they were made.
+ */
+const CABLE_LEFT_MS = 180 * DAY_MS;
+/** The keys that a phone never got, and those that it or a browser left behind: the app was removed, its data deleted or the phone is no more. */
 export const sweepKeys = (db: D1Database, now: number) =>
-  db.prepare('DELETE FROM device_keys WHERE (widget=1 OR notice=1) AND CASE WHEN usedAt IS NULL THEN createdAt<?1 ELSE usedAt<?2 END').bind(now - NEVER_USED_MS, now - LEFT_MS).run();
+  db.batch([
+    db.prepare('DELETE FROM device_keys WHERE (widget=1 OR notice=1) AND CASE WHEN usedAt IS NULL THEN createdAt<?1 ELSE usedAt<?2 END').bind(now - NEVER_USED_MS, now - LEFT_MS),
+    db.prepare('DELETE FROM device_keys WHERE cable IS NOT NULL AND COALESCE(usedAt,createdAt)<?').bind(now - CABLE_LEFT_MS),
+  ]);
 
 /** A widget that goes takes its key with it, and so does a phone that turns its cable off. It has the secret, and not the id. */
 deviceKeys.delete(listPath + '/self', async (c) => {
