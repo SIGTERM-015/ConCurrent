@@ -126,6 +126,13 @@ They are variables in `apps/web/src/styles.css`, light and dark.
 - Putting the pixels together in JavaScript was tried. In Chromium it wins a little without a graphics card, and takes about five times longer with one that is emulated. None of this was measured on a phone.
 - Before changing it, draw the same states with the old file and the new one, in light and dark and with Shock, and compare the pixels.
 
+### The sky of a nightly
+
+A nightly has a sky in its header. The drawings are in `apps/web/art`, and `apps/web/scripts/icons.mjs` and `apps/web/scripts/aurora.mjs` make the pictures of them.
+
+- A picture takes 4 bytes of memory for each pixel, whatever its file weighs, so each sky is there in the sizes in which it is drawn (`apps/web/scripts/skies.mjs`): a phone, a phone on its side, and the rest by how dense the screen is. `apps/web/browser/sky.test.mjs` fails when one has more pixels than it shows, or fewer.
+- The aurora is not downloaded until somebody chose it or touches the moon.
+
 ### For everybody
 
 - `apps/web/browser/a11y.test.mjs` opens every main screen on a phone and on a desktop, with the WCAG 2.2 AA rules of axe. A new screen goes in its tour.

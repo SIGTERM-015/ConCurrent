@@ -97,12 +97,34 @@ it('downloads the other sky only when the moon is touched', async () => {
   await page.reload();
   await linked(page);
   await until(() => asked.length === 2);
-  expect(asked.sort()).toEqual(['/nightly/clouds-light.webp', '/nightly/sky-light.webp']);
+  expect(asked.sort()).toEqual(['/nightly/clouds-light-phone.webp', '/nightly/sky-light-phone.webp']);
   const touch = await pull(page, 25);
   await until(() => asked.length === 4);
-  expect(asked.sort().slice(0, 2)).toEqual(['/nightly/aurora/lights-light.webp', '/nightly/aurora/night-light.webp']);
+  expect(asked.sort().slice(0, 2)).toEqual(['/nightly/aurora/lights-light-phone.webp', '/nightly/aurora/night-light-phone.webp']);
   await touch.up(1);
   expect(await sky(page)).toBe('dusk');
+});
+
+// A picture bigger than it is drawn only takes memory: 4 bytes for each pixel, whatever its file weighs.
+it.each([
+  ['a phone', { ...PHONE, deviceScaleFactor: 3 }, 'phone', 480],
+  ['a phone on its side', { ...PHONE, viewport: { width: 844, height: 390 }, deviceScaleFactor: 3 }, 'side', 960],
+  ['a computer', DESKTOP, '1x', 1680],
+  ['a computer with a dense screen', { ...DESKTOP, deviceScaleFactor: 2 }, '2x', 1680],
+])('has as many pixels as %s shows', async (_, options, size, wide) => {
+  w.nightly = true;
+  w.seed();
+  const page = await open(options);
+  await linked(page);
+  const [url, drawn] = await page.locator('.sky .air').evaluate((el) => [/url\("(.+)"\)/.exec(getComputedStyle(el).backgroundImage)[1], el.getBoundingClientRect().height]);
+  expect(new URL(url).pathname).toBe(`/nightly/sky-light-${size}.webp`);
+  const pixels = await page.evaluate(async (src) => {
+    const image = Object.assign(new Image(), { src });
+    await image.decode();
+    return [image.naturalWidth, image.naturalHeight];
+  }, url);
+  const scale = options.deviceScaleFactor ?? 1;
+  expect(pixels).toEqual([wide * scale, drawn * scale]);
 });
 
 it('works with a mouse and in the dark', async () => {
