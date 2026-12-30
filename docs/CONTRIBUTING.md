@@ -135,7 +135,7 @@ A nightly has a sky in its header. The drawings are in `apps/web/art`, and `apps
 
 ### For everybody
 
-- `apps/web/browser/a11y.test.mjs` opens every main screen on a phone and on a desktop, with the WCAG 2.2 AA rules of axe. A new screen goes in its tour.
+- `apps/web/browser/a11y.test.mjs` opens every main screen on a phone and on a desktop, with the WCAG 2.2 AA rules of axe. A new screen goes in one of its chapters. Each chapter begins from nothing, and a screen that does not open is noted and does not hide the ones after it.
 - The keyboard does what the finger does: Space and Enter hold the print, and the arrows move the level.
 - With `prefers-reduced-motion` nothing moves that does not have to.
 
