@@ -71,6 +71,79 @@ it('takes someone out of the spaces of others, and those stay', async () => {
   await json(f.device);
 });
 
+/** Rows of the use log, as `[at, spaceId, deviceId, actor]`. */
+const write = (rows) =>
+  db.prepare("INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome) SELECT value->>0,value->>1,value->>2,value->>3,'{}','sent' FROM json_each(?)").bind(JSON.stringify(rows)).run();
+const left = async (where, ...values) => db.prepare(`SELECT COUNT(*) AS n FROM audit_log WHERE ${where}`).bind(...values).first('n');
+
+it('a deletion that stops half way leaves the account there, and ends the same when it is asked for again', async () => {
+  const ada = token('ada');
+  const { id: spaceId } = await json('/spaces', ada, 'POST', { name: 'Hers' }, 201);
+  const { id } = await json(`/spaces/${spaceId}/devices`, ada, 'POST', { name: 'Ring', kind: 'openshock' }, 201);
+  // Hers, what she did elsewhere, and what is of others.
+  await write(Array.from({ length: 12_000 }, (_, i) => [Date.now(), ...(i % 3 ? [spaceId, id, 'guest:x:'] : ['elsewhere', 'other', i % 2 ? 'member:ada' : 'member:bob'])]));
+  const bobs = await left("actor='member:bob'");
+  const last = await db.prepare("SELECT MAX(id) AS id FROM audit_log WHERE spaceId=?").bind(spaceId).first('id');
+  await db.prepare(`CREATE TRIGGER broken BEFORE DELETE ON audit_log WHEN old.id=${last} BEGIN SELECT RAISE(ABORT, 'injected'); END`).run();
+  try {
+    await json('/me', ada, 'DELETE', undefined, 500);
+  } finally {
+    await db.prepare('DROP TRIGGER broken').run();
+  }
+  // What was erased stays erased, and the rest can still be found.
+  const rest = await left('spaceId=?', spaceId);
+  expect(rest).toBeGreaterThan(0);
+  expect(rest).toBeLessThan(8000);
+  expect((await json('/devices', ada)).map((device) => device.id)).toEqual([id]);
+
+  await json('/me', ada, 'DELETE', undefined, 204);
+  expect(await traces('ada')).toEqual([]);
+  expect(await traces(spaceId)).toEqual([]);
+  expect(await left("actor='member:bob'")).toBe(bobs);
+}, 30_000);
+
+it('what is written while an account is being erased goes too, also with an id that was free again', async () => {
+  const eva = token('eva');
+  const { id: spaceId } = await json('/spaces', eva, 'POST', { name: 'Hers' }, 201);
+  await write([[Date.now(), 'elsewhere', 'other', 'guest:x:'], ...Array.from({ length: 3 }, () => [Date.now(), spaceId, 'ring', 'guest:x:'])]);
+  const last = await db.prepare('SELECT MAX(id) AS id FROM audit_log').first('id');
+  await db.prepare(`CREATE TRIGGER late AFTER DELETE ON audit_log WHEN old.id=${last} AND old.outcome='sent' BEGIN
+    INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome) VALUES (CAST(strftime('%s','now') AS INTEGER)*1000,'elsewhere','other','member:eva','{}','late'); END`).run();
+  try {
+    await json('/me', eva, 'DELETE', undefined, 204);
+  } finally {
+    await db.prepare('DROP TRIGGER late').run();
+  }
+  expect(await traces('eva')).toEqual([]);
+  expect(await traces(spaceId)).toEqual([]);
+});
+
+it('nothing is written of somebody whose account is gone, also when that ends what they were sending', async () => {
+  const f = await w.linked();
+  const kim = await w.join(f, 'kim', { ...grant, shock: true, warn: 0 });
+  const sent = w.call(f.device + '/commands', kim, 'POST', { mode: 'shock', intensity: 20, durationMs: 5000 });
+  // The vibration before the shock. When the shock never comes, that is what gets a row.
+  await expect.poll(() => w.provider.modes(), { timeout: 3000 }).toEqual(['vibrate']);
+  await json('/me', kim, 'DELETE', undefined, 204);
+  await sent;
+  await b.quiet(f);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(w.provider.modes()).not.toContain('shock');
+  expect(await traces('kim')).toEqual([]);
+});
+
+it('a device and a space take their use with them, and no other', async () => {
+  const f = await w.fixture();
+  const spaceId = f.space.split('/')[2];
+  const others = await b.another(f);
+  await write([...Array.from({ length: 2500 }, () => [Date.now(), spaceId, f.id, 'guest:x:']), [Date.now(), spaceId, others.id, 'guest:x:'], [Date.now(), 'elsewhere', 'other', 'guest:x:']]);
+  await json(f.device, owner, 'DELETE', undefined, 204);
+  expect([await left('deviceId=?', f.id), await left('deviceId=?', others.id)]).toEqual([0, 1]);
+  await write(Array.from({ length: 1500 }, () => [Date.now(), spaceId, others.id, 'guest:x:']));
+  await json(f.space, owner, 'DELETE', undefined, 204);
+  expect([await left('spaceId=?', spaceId), (await left("spaceId='elsewhere'")) > 0]).toEqual([0, true]);
+});
+
 it('waits for a device to confirm its stop, unless told to go on', async () => {
   const f = await w.linked();
   await json(f.device + '/commands', owner, 'POST', { ...vibrate, durationMs: 60_000 });
@@ -100,4 +173,9 @@ it('forgets the use of a month ago every day', async () => {
   await (await w.mf.getWorker()).scheduled({ cron: '17 4 * * *' });
   expect((await db.prepare('SELECT outcome FROM audit_log ORDER BY id').all()).results.map((r) => r.outcome)).toEqual(['1', '29']);
   expect((await db.prepare('SELECT window FROM rate_limits').all()).results).toEqual([{ window: minute }]);
+
+  await write(Array.from({ length: 2500 }, (_, i) => [Date.now() - (i % 5 ? 31 : 29) * day, 's', 'd', 'a']));
+  await (await w.mf.getWorker()).scheduled({ cron: '17 4 * * *' });
+  expect(await left('at<?', Date.now() - 30 * day)).toBe(0);
+  expect(await left('1')).toBe(2 + 500);
 });
