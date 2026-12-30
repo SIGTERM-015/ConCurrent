@@ -11,6 +11,7 @@
     <string name="state_offline">Offline</string>
     <string name="state_stopped">Stopped</string>
     <string name="state_unconfirmed">Not confirmed</string>
+    <string name="state_sending">Sending…</string>
     <string name="state_sent">Sent</string>
     <string name="state_unconfigured">Tap to set up</string>
     <string name="state_revoked">No access</string>
@@ -35,7 +36,6 @@
 
     <string name="button_stop">Stop</string>
     <string name="button_stopping">Stopping…</string>
-    <string name="button_waiting">Sending…</string>
     <string name="button_less">Lower the level</string>
     <string name="button_more">Raise the level</string>
 

@@ -1,15 +1,21 @@
 package app.concurrent.android.data
 
 import android.net.Uri
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.IOException
+import java.net.InetAddress
+import java.net.Socket
 import java.util.concurrent.TimeUnit
+import javax.net.SocketFactory
 
 data class DeviceStateSnapshot(
     val mode: String?,
@@ -27,17 +33,61 @@ sealed interface ApiResult<out T> {
     data object NetworkError : ApiResult<Nothing>
 }
 
+/** Whether the last stop reached the device, in the answer to it. Somebody may have sent something since. */
+val ApiResult<DeviceStateSnapshot>.isConfirmed get() = this is ApiResult.Ok && !value.stopUnconfirmed
+
 /** A request about one device with the key that this phone has for it. */
 fun deviceRequest(server: String, device: String, secret: String, path: String = ""): Request.Builder =
     Request.Builder().url("$server/api/v1/devices/${Uri.encode(device)}$path").header("Authorization", "Bearer $secret")
+
+/** A shot of a widget on this phone that has no answer yet. It is only in memory: when the process dies, its request does too. */
+class Flight private constructor(internal val entry: WidgetKeyEntry) {
+    /** A stop was tapped after it. That stop says how it ended. */
+    var stopped = false
+        get() = synchronized(open) { field }
+        private set
+    private var left = false
+    /** Whether something of it may be playing. */
+    private val landed = CompletableDeferred<Boolean>()
+
+    /** The last moment before the request goes out. */
+    internal fun leave() = synchronized(open) {
+        if (stopped) throw IOException("Stopped")
+        left = true
+    }
+
+    internal fun end(result: ApiResult<*>?): Unit = synchronized(open) {
+        open -= this
+        landed.complete(left && !(result is ApiResult.Refused && result.statusCode in 400..499))
+    }
+
+    internal val isOver get() = landed.isCompleted
+    internal suspend fun mayHaveLanded() = landed.await()
+
+    companion object {
+        private val open = mutableSetOf<Flight>()
+
+        /** Null while the last shot of this widget is on its way. [DeviceApiClient.sendShot] ends it. */
+        fun begin(entry: WidgetKeyEntry): Flight? = synchronized(open) {
+            if (open.any { it.entry.secret == entry.secret }) null else Flight(entry).also { open += it }
+        }
+
+        /** Those of a device, whatever widget they are from. The ones that did not leave yet never do. */
+        internal fun stop(server: String, device: String): List<Flight> = synchronized(open) {
+            open.filter { it.entry.serverOrigin == server && it.entry.deviceId == device }.onEach { it.stopped = true }
+        }
+    }
+}
 
 /**
  * HTTP client used by the widget.
  *
  * Safety invariant:
- * - [sendStop] retries on transient network / 5xx errors so an emergency stop gets through.
+ * - [sendStop] retries on transient network / 5xx errors so an emergency stop gets through, and ends the shots of this
+ *   phone that were on their way too.
  * - [sendShot] NEVER retries (OkHttp `retryOnConnectionFailure(false)` and no manual loop):
- *   one tap produces at most one HTTP request, and an offline/timed-out tap fails immediately.
+ *   one tap produces at most one HTTP request, and an offline/timed-out tap fails immediately. Once it failed, nothing of it
+ *   leaves the phone any more.
  */
 class DeviceApiClient(
     private val stopClient: OkHttpClient = defaultClient(retryOnConnectionFailure = true),
@@ -48,8 +98,20 @@ class DeviceApiClient(
         execute(singleShotClient, to(entry, "/state").build())
     }
 
-    suspend fun sendStop(entry: WidgetKeyEntry): ApiResult<DeviceStateSnapshot> = withContext(Dispatchers.IO) {
-        val request = to(entry, "/stop").post("".toRequestBody(JSON_MEDIA_TYPE)).build()
+    suspend fun sendStop(entry: WidgetKeyEntry) = sendStop(entry.serverOrigin, entry.deviceId, entry.secret)
+
+    suspend fun sendStop(server: String, device: String, secret: String): ApiResult<DeviceStateSnapshot> {
+        val shots = Flight.stop(server, device)
+        val request = deviceRequest(server, device, secret, "/stop").post("".toRequestBody(JSON_MEDIA_TYPE)).build()
+        while (true) {
+            // One that is still on its way may get there after this stop, and then it takes another.
+            val late = shots.filterNot { it.isOver }
+            val result = retried(request)
+            if (late.map { it.mayHaveLanded() }.none { it }) return result
+        }
+    }
+
+    private suspend fun retried(request: Request): ApiResult<DeviceStateSnapshot> = withContext(Dispatchers.IO) {
         var lastResult = execute(stopClient, request)
         for (backoffMs in stopRetryDelaysMs) {
             if (lastResult is ApiResult.Ok) return@withContext lastResult
@@ -62,16 +124,24 @@ class DeviceApiClient(
         lastResult
     }
 
-    suspend fun sendShot(entry: WidgetKeyEntry, shot: WidgetShot): ApiResult<DeviceStateSnapshot> =
-        withContext(Dispatchers.IO) {
-            val payload = JSONObject()
-                .put("mode", shot.mode)
-                .put("intensity", shot.intensity)
-                .put("durationMs", shot.durationMs)
-                .toString()
-                .toRequestBody(JSON_MEDIA_TYPE)
-            execute(singleShotClient, to(entry, "/commands").post(payload).build())
+    suspend fun sendShot(flight: Flight, shot: WidgetShot): ApiResult<DeviceStateSnapshot> {
+        var result: ApiResult<DeviceStateSnapshot>? = null
+        try {
+            return withContext(Dispatchers.IO) {
+                val payload = JSONObject()
+                    .put("mode", shot.mode)
+                    .put("intensity", shot.intensity)
+                    .put("durationMs", shot.durationMs)
+                    .toString()
+                    .toRequestBody(JSON_MEDIA_TYPE)
+                // It runs once there is a connection.
+                val client = singleShotClient.newBuilder().addNetworkInterceptor { it.also { flight.leave() }.proceed(it.request()) }.build()
+                execute(client, to(flight.entry, "/commands").post(payload).build())
+            }.also { result = it }
+        } finally {
+            flight.end(result)
         }
+    }
 
     /** Takes the key of a widget back, with the key itself. Doing it twice does no harm. */
     suspend fun revoke(entry: WidgetKeyEntry): ApiResult<Unit> = withContext(Dispatchers.IO) {
@@ -119,12 +189,30 @@ class DeviceApiClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 
+        /** The longest that one request takes. */
+        const val CALL_MS = 15_000L
+        /** The longest that [sendStop] takes: three tries, and three more after a shot that was on its way. */
+        const val STOP_MS = 6 * CALL_MS + 2_000L
+
         fun defaultClient(retryOnConnectionFailure: Boolean): OkHttpClient =
             OkHttpClient.Builder()
+                .callTimeout(CALL_MS, TimeUnit.MILLISECONDS)
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .readTimeout(8, TimeUnit.SECONDS)
                 .writeTimeout(5, TimeUnit.SECONDS)
                 .retryOnConnectionFailure(retryOnConnectionFailure)
+                // With HTTP/2 giving up a request leaves the connection open, and what is in it still goes out.
+                .apply { if (!retryOnConnectionFailure) socketFactory(AbruptSockets).protocols(listOf(Protocol.HTTP_1_1)) }
                 .build()
+    }
+
+    /** Closing one throws away what the phone has not delivered yet, instead of trying on for minutes. */
+    private object AbruptSockets : SocketFactory() {
+        override fun createSocket() = Socket().apply { setSoLinger(true, 0) }
+        // OkHttp only uses the one above.
+        override fun createSocket(host: String?, port: Int) = throw UnsupportedOperationException()
+        override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int) = throw UnsupportedOperationException()
+        override fun createSocket(host: InetAddress?, port: Int) = throw UnsupportedOperationException()
+        override fun createSocket(address: InetAddress?, port: Int, localAddress: InetAddress?, localPort: Int) = throw UnsupportedOperationException()
     }
 }

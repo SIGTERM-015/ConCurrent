@@ -34,7 +34,7 @@ On the home screen:
 - Tap a mode button on the widget to switch modes (if your permission allows more than one). A short widget hides the mode row.
 - Tap **−** and **+** to move the level in steps of 5, up to your limit. Changing the mode or level sends nothing.
 - Tap the main button (such as `Shock 30% · 1 s`) to send once. One tap is one request, with no retries and no offline queue.
-- During a shot of 3 seconds or more, the main button turns into **Stop**.
+- The main button is **Stop** while a shot is on its way, and during a shot of 3 seconds or more. It also stops a shot that is slow to arrive.
 - Tap the status line (`Idle`, `Running · 20%`, `Busy`, `Offline`) to refresh it. Tap anywhere else on the widget to open ConCurrent.
 - The widget follows your phone's light or dark theme and the **Language** and **Colours** chosen in **Your account**, where **Colours** is in **Accessibility**.
 

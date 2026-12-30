@@ -68,11 +68,16 @@ import app.concurrent.android.R
 import app.concurrent.android.data.ApiResult
 import app.concurrent.android.data.DeviceApiClient
 import app.concurrent.android.data.DeviceStateSnapshot
+import app.concurrent.android.data.Flight
 import app.concurrent.android.data.WidgetKeyEntry
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
+import app.concurrent.android.data.isConfirmed
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
@@ -99,6 +104,13 @@ private val TALL = 136.dp
 
 /** From this length on, there is time to stop it. */
 private const val LONG_MS = 3_000
+/** Drawing the result takes a moment too. */
+private const val SENDING_MS = DeviceApiClient.CALL_MS + 3_000
+private const val STOPPING_MS = DeviceApiClient.STOP_MS + 3_000
+private const val REDRAW_MS = 5_000L
+
+/** Not later than [most] from now either: the clock of the phone may have been set back. */
+private fun Preferences.isBefore(key: Preferences.Key<Long>, most: Long) = (this[key] ?: 0) - System.currentTimeMillis() in 1..most
 
 private fun MutablePreferences.putShot(shot: WidgetShot?) {
     if (shot != null) this[WidgetStateKeys.SHOT] = shot.toJson().toString() else remove(WidgetStateKeys.SHOT)
@@ -111,7 +123,9 @@ object WidgetStateKeys {
     val FEEDBACK_KIND = stringPreferencesKey("feedback_kind")
     val FEEDBACK_TEXT = stringPreferencesKey("feedback_text")
     val SHOT = stringPreferencesKey("shot")
-    val WAITING = booleanPreferencesKey("waiting")
+    /** Until when a shot or a stop can be on its way. After that its process died, and it counts for nothing. */
+    val SENDING_UNTIL = longPreferencesKey("sending_until")
+    val STOPPING_UNTIL = longPreferencesKey("stopping_until")
     val RUNNING_UNTIL = longPreferencesKey("running_until")
 }
 
@@ -153,24 +167,23 @@ class DeviceWidget : GlanceAppWidget() {
             val feedbackKind = runCatching {
                 prefs[WidgetStateKeys.FEEDBACK_KIND]?.let { WidgetFeedbackKind.valueOf(it) }
             }.getOrNull() ?: WidgetFeedbackKind.NONE
+            val sending = prefs.isBefore(WidgetStateKeys.SENDING_UNTIL, SENDING_MS)
             return WidgetDisplayState(
                 appWidgetId = appWidgetId,
                 configured = configured,
                 deviceName = prefs[WidgetStateKeys.DEVICE_NAME]
                     ?: entry?.deviceName
                     ?: context.getString(R.string.app_name),
-                statusLine = prefs[WidgetStateKeys.STATUS_LINE]
-                    ?: if (!configured) {
-                        context.getString(R.string.state_unconfigured)
-                    } else {
-                        context.getString(R.string.state_idle)
-                    },
+                statusLine = when {
+                    sending -> context.getString(R.string.state_sending)
+                    else -> prefs[WidgetStateKeys.STATUS_LINE] ?: context.getString(if (configured) R.string.state_idle else R.string.state_unconfigured)
+                },
                 shot = shot,
                 feedbackKind = feedbackKind,
                 feedbackText = prefs[WidgetStateKeys.FEEDBACK_TEXT],
-                waiting = prefs[WidgetStateKeys.WAITING] ?: false,
+                stopping = prefs.isBefore(WidgetStateKeys.STOPPING_UNTIL, STOPPING_MS),
                 colours = AppColours.of(context),
-                running = feedbackKind == WidgetFeedbackKind.STOP_UNCONFIRMED ||
+                running = sending || feedbackKind == WidgetFeedbackKind.STOP_UNCONFIRMED ||
                     (prefs[WidgetStateKeys.RUNNING_UNTIL] ?: 0) > System.currentTimeMillis(),
             )
         }
@@ -310,6 +323,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
         }
         val inks = inksOf(display.colours)
         val tint = if (shot.mode == "shock") inks.hot else inks.live
+        val stops = display.running || display.stopping
         val switches = shot.modes.size > 1 && size.height >= TALL
         if (switches) {
             Row(modifier = GlanceModifier.fillMaxWidth()) {
@@ -335,7 +349,7 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
             Spacer(modifier = GlanceModifier.width(6.dp))
             Pill(
                 when {
-                    display.waiting -> context.getString(if (display.running) R.string.button_stopping else R.string.button_waiting)
+                    display.stopping -> context.getString(R.string.button_stopping)
                     display.running -> context.getString(R.string.button_stop)
                     size.width < WIDE -> context.getString(R.string.level, shot.intensity)
                     switches -> WidgetFormatting.levelAndTime(context, shot)
@@ -343,9 +357,9 @@ fun DeviceWidgetContent(display: WidgetDisplayState) {
                 },
                 tint,
                 PaperColor,
-                GlanceModifier.defaultWeight().height(44.dp).clickable(on(if (display.running) WidgetTap.STOP else WidgetTap.SEND)),
+                GlanceModifier.defaultWeight().height(44.dp).clickable(on(if (stops) WidgetTap.STOP else WidgetTap.SEND)),
                 // Without the names of the modes, only the colour would say which one it is.
-                mode = shot.mode.takeIf { size.width < WIDE && !display.waiting && !display.running },
+                mode = shot.mode.takeIf { size.width < WIDE && !stops },
             )
             Spacer(modifier = GlanceModifier.width(6.dp))
             Step("+", R.string.button_more, on(WidgetTap.MORE))
@@ -396,21 +410,44 @@ private fun Step(sign: String, label: Int, tap: Action) {
     }
 }
 
-/** Says that a tap is on its way. A slow or failed redraw must neither hold the request back nor cancel it. */
-private suspend fun showWaiting(context: Context, glanceId: GlanceId) {
-    runCatching {
-        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
-            prefs.toMutablePreferences().apply { this[WidgetStateKeys.WAITING] = true }
-        }
-        DeviceWidget().update(context, glanceId)
-    }.onFailure { Log.w("ConCurrent", "Widget redraw failed", it) }
+/** Whether it was drawn. One that hangs is given up, because it holds up every other. */
+private suspend fun redraw(context: Context, glanceId: GlanceId): Boolean = runCatching {
+    withTimeoutOrNull(REDRAW_MS) { DeviceWidget().update(context, glanceId) } != null
+}.onFailure { Log.w("ConCurrent", "Widget redraw failed", it) }.getOrDefault(false)
+
+/**
+ * Says that a tap is on its way. A slow or failed redraw must neither hold the request back nor cancel it, nor hold back what
+ * is kept of its result: the job that comes back does not wait for it.
+ */
+private fun CoroutineScope.showWaiting(context: Context, glanceId: GlanceId, entry: WidgetKeyEntry, until: Preferences.Key<Long>, longestMs: Long): Job {
+    val kept = launch {
+        WidgetRefreshWorker.runIfLost(context, entry.appWidgetId, longestMs)
+        runCatching {
+            updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+                prefs.toMutablePreferences().apply {
+                    this[until] = System.currentTimeMillis() + longestMs
+                    // What the last tap did is not about this one. A stop that nobody confirmed is, until another one is.
+                    if (until == WidgetStateKeys.SENDING_UNTIL) {
+                        remove(WidgetStateKeys.FEEDBACK_KIND)
+                        remove(WidgetStateKeys.FEEDBACK_TEXT)
+                    }
+                }
+            }
+        }.onFailure { Log.w("ConCurrent", "Widget state failed", it) }
+    }
+    launch {
+        kept.join()
+        redraw(context, glanceId)
+    }
+    return kept
 }
 
 /** What a tap did. [runsUntil] is for a shot that can still be stopped. */
 private suspend fun showDone(context: Context, glanceId: GlanceId, entry: WidgetKeyEntry, statusLine: String, kind: WidgetFeedbackKind, text: String, runsUntil: Long? = null) {
     updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
         prefs.toMutablePreferences().apply {
-            this[WidgetStateKeys.WAITING] = false
+            remove(WidgetStateKeys.SENDING_UNTIL)
+            if (kind != WidgetFeedbackKind.SENT && kind != WidgetFeedbackKind.REFUSED) remove(WidgetStateKeys.STOPPING_UNTIL)
             if (runsUntil != null) this[WidgetStateKeys.RUNNING_UNTIL] = runsUntil else remove(WidgetStateKeys.RUNNING_UNTIL)
             this[WidgetStateKeys.CONFIGURED] = true
             this[WidgetStateKeys.DEVICE_NAME] = entry.deviceName
@@ -419,7 +456,8 @@ private suspend fun showDone(context: Context, glanceId: GlanceId, entry: Widget
             this[WidgetStateKeys.FEEDBACK_TEXT] = text
         }
     }
-    DeviceWidget().update(context, glanceId)
+    // One that was not drawn is drawn later, by the job for those that were lost.
+    if (redraw(context, glanceId)) WidgetRefreshWorker.notLost(context, entry.appWidgetId)
 }
 
 suspend fun executeStop(
@@ -428,9 +466,9 @@ suspend fun executeStop(
     entry: WidgetKeyEntry,
     api: DeviceApiClient,
 ): ApiResult<DeviceStateSnapshot> = coroutineScope {
-    val busy = launch { showWaiting(context, glanceId) }
+    val busy = showWaiting(context, glanceId, entry, WidgetStateKeys.STOPPING_UNTIL, STOPPING_MS)
     val result = api.sendStop(entry)
-    val confirmed = result is ApiResult.Ok && !result.value.stopUnconfirmed
+    val confirmed = result.isConfirmed
     val statusLine = when (result) {
         is ApiResult.Ok -> DeviceWidget.formatStatusLine(context, result.value)
         is ApiResult.Refused -> when (result.statusCode) {
@@ -451,15 +489,17 @@ suspend fun executeStop(
     result
 }
 
+/** Null when the last tap is still on its way: this one would be another shot. */
 suspend fun executeSend(
     context: Context,
     glanceId: GlanceId,
     entry: WidgetKeyEntry,
     shot: WidgetShot,
     api: DeviceApiClient,
-): ApiResult<DeviceStateSnapshot> = coroutineScope {
-    val busy = launch { showWaiting(context, glanceId) }
-    val result = api.sendShot(entry, shot)
+): ApiResult<DeviceStateSnapshot>? = coroutineScope {
+    val flight = Flight.begin(entry) ?: return@coroutineScope null
+    val busy = showWaiting(context, glanceId, entry, WidgetStateKeys.SENDING_UNTIL, SENDING_MS)
+    val result = api.sendShot(flight, shot)
     val sent = result is ApiResult.Ok
     val runsUntil = if (sent && shot.durationMs >= LONG_MS) System.currentTimeMillis() + shot.durationMs else null
     val (statusLine, feedbackKind, feedbackText) = when (result) {
@@ -485,9 +525,17 @@ suspend fun executeSend(
     }
 
     busy.join()
+    if (flight.stopped) {
+        // The stop says the rest.
+        updateAppWidgetState(context, PreferencesGlanceStateDefinition, glanceId) { prefs ->
+            prefs.toMutablePreferences().apply { remove(WidgetStateKeys.SENDING_UNTIL) }
+        }
+        redraw(context, glanceId)
+        return@coroutineScope result
+    }
     showDone(context, glanceId, entry, statusLine, feedbackKind, feedbackText, runsUntil)
     // When it is over the widget says so.
-    if (sent) WidgetRefreshWorker.runAfter(context, shot.durationMs + 500L)
+    if (sent) WidgetRefreshWorker.runAfter(context, entry.appWidgetId, shot.durationMs + 500L)
     result
 }
 
@@ -511,6 +559,7 @@ class WidgetRefreshWorker(
 
     companion object {
         private const val AFTER_SEND = "concurrent_widget_after_send"
+        private const val IF_LOST = "concurrent_widget_if_lost"
         private const val WORK_NAME = "concurrent_widget_periodic_refresh"
 
         fun schedule(context: Context) {
@@ -530,10 +579,20 @@ class WidgetRefreshWorker(
             }
         }
 
-        fun runAfter(context: Context, ms: Long) {
+        /** Each widget has its own, or the shot of one would take the place of that of another. */
+        fun runAfter(context: Context, appWidgetId: Int, ms: Long) = later(context, "$AFTER_SEND:$appWidgetId", ms)
+
+        /** Draws the widget again when the process died before the answer, or its button would go on stopping. */
+        fun runIfLost(context: Context, appWidgetId: Int, ms: Long) = later(context, "$IF_LOST:$appWidgetId", ms + 500L)
+
+        fun notLost(context: Context, appWidgetId: Int) {
+            runCatching { WorkManager.getInstance(context).cancelUniqueWork("$IF_LOST:$appWidgetId") }
+        }
+
+        private fun later(context: Context, name: String, ms: Long) {
             runCatching {
                 WorkManager.getInstance(context).enqueueUniqueWork(
-                    AFTER_SEND,
+                    name,
                     ExistingWorkPolicy.REPLACE,
                     OneTimeWorkRequestBuilder<WidgetRefreshWorker>().setInitialDelay(ms, TimeUnit.MILLISECONDS).build(),
                 )

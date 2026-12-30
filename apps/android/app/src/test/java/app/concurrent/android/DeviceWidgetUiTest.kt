@@ -5,6 +5,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
+import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
+import androidx.glance.testing.unit.hasAnyDescendant
 import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasText
 import androidx.test.core.app.ApplicationProvider
@@ -12,6 +14,8 @@ import app.concurrent.android.data.WidgetShot
 import app.concurrent.android.widget.DeviceWidgetContent
 import app.concurrent.android.widget.WidgetDisplayState
 import app.concurrent.android.widget.WidgetFeedbackKind
+import app.concurrent.android.widget.WidgetTap
+import app.concurrent.android.widget.WidgetTapActivity
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -71,6 +75,20 @@ class DeviceWidgetUiTest {
         show(300, 150, display.copy(running = true, feedbackKind = WidgetFeedbackKind.SENT, feedbackText = "Enviado"))
         has("Parar", "Enviado")
         hasNo("30 % · 1 s")
+    }
+
+    @Test
+    fun theBigButtonStopsFromTheTapOnAndSendsAgainAfterwards() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        for ((state, text, tap) in listOf(
+            Triple(display, "30 % · 1 s", WidgetTap.SEND),
+            Triple(display.copy(running = true), "Parar", WidgetTap.STOP),
+            Triple(display.copy(running = true, stopping = true), "Parando…", WidgetTap.STOP),
+            Triple(display.copy(stopping = true), "Parando…", WidgetTap.STOP),
+        )) runGlanceAppWidgetUnitTest {
+            show(300, 150, state)
+            onNode(hasAnyDescendant(hasText(text)).and(hasStartActivityClickAction(WidgetTapActivity.intent(context, 6, tap)))).assertExists()
+        }
     }
 
     @Test
