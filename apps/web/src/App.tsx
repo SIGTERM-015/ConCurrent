@@ -518,8 +518,9 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
             }
             onLeave={async () => {
               session?.release();
-              // Whoever signs in here next must not read what is for this person. Without a network, leaving goes first.
-              if (userId && given(userId)) await Promise.race([forget(api).catch(console.error), new Promise((done) => setTimeout(done, 3000))]);
+              // Whoever signs in here next must not read what is for this person, nor have their hub. Without a network, leaving goes first.
+              const ends = [userId && given(userId) && forget(api), computer.signOut()].map((one) => Promise.resolve(one).catch(console.error));
+              await Promise.race([Promise.all(ends), new Promise((done) => setTimeout(done, 3000))]);
             }}
             // Clerk asks in a window of its own, which an open sheet would cover.
             onDelete={() => void auth.confirm!().then((yes) => yes && setSheet('delete'), (error) => toast(explain(error)))}

@@ -42,8 +42,8 @@ const BetweenSchema = z.record(z.string(), CableKeySchema.pick({ shocker: true, 
 type Called = z.infer<typeof BetweenSchema>[string];
 const shockers = storedJson('concurrent-shockers', BetweenSchema, {});
 /**
- * The shockers of the devices that are between two firmwares. The account that said the number goes first and the key that
- * has it comes last, so in the middle nobody else knows it. It is what somebody chose, and no proof.
+ * The shockers of the devices that are between two firmwares, or whose owner signed out. The account that said the number goes first
+ * and the key that has it comes last, so in the middle nobody else knows it. It is what somebody chose, and no proof.
  */
 export const between = {
   read: (): Readonly<Record<string, Called>> => shockers.read(),

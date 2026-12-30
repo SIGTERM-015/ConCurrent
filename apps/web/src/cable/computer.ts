@@ -4,7 +4,7 @@ import type { Radio } from '@concurrent/core';
 import { ApiError, type ApiClient } from '../api/client';
 import { t } from '../ui/language';
 import type { Hub, HubInfo } from './hub';
-import { KEYS_KEY, keyStore, type CableKey, type Saved } from './keys';
+import { between, KEYS_KEY, keyStore, type CableKey, type Saved } from './keys';
 import { inPieces } from './pieces';
 import { Relay } from './relay';
 import { CableServer } from './server';
@@ -401,16 +401,26 @@ export class Computer {
     );
     await this.giveBack();
   }
+  /**
+   * Whoever was here signs out, and what they had on USB ends, now or the next time that they come. How each shocker is called stays,
+   * because with OpenShock nobody else may know it, and it would have to be paired again.
+   */
+  signOut() {
+    for (const { device, shocker, model } of this.saved.keys) between.write(device, { shocker, ...(model && { model }) });
+    return this.turnOff(this.saved.keys);
+  }
   private async giveBack() {
-    for (const { id, device } of this.saved.off) {
-      try {
-        await this.api!.revokeKey(device, id);
-      } catch (error) {
-        // One that is not there, or whose device is not, was given back already.
-        if (!(error instanceof ApiError && error.status === 404)) continue;
-      }
-      this.keep(this.saved.keys, this.saved.off.filter((key) => key.id !== id));
-    }
+    await Promise.all(
+      this.saved.off.map(async ({ id, device }) => {
+        try {
+          await this.api!.revokeKey(device, id);
+        } catch (error) {
+          // One that is not there, or whose device is not, was given back already.
+          if (!(error instanceof ApiError && error.status === 404)) return;
+        }
+        this.keep(this.saved.keys, this.saved.off.filter((key) => key.id !== id));
+      }),
+    );
   }
 }
 

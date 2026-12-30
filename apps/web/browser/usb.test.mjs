@@ -665,6 +665,63 @@ it('an open page goes on with the secret that it has when the network was away',
   expect(w.keys[0].secret).toBe(secret);
 });
 
+const signOut = async (page) => {
+  await button(page, 'Tu cuenta').click();
+  await button(page, 'Cerrar sesión').click();
+  await page.getByText('Formulario de Clerk').waitFor({ timeout: 10_000 });
+};
+it('signing out stops the device and ends the keys of this browser, and no other', async () => {
+  const { page, device } = await setUp();
+  w.keyOf(device.id, { id: 'phone' });
+  const { touch } = await hold();
+  await until(async () => (await lines(page)).length > 1);
+  await signOut(page);
+  expect((await lines(page)).at(-1)).toBe(end(420));
+  expect(w.keys.map((k) => k.id)).toEqual(['phone']);
+  expect(await kept(page)).not.toContain('ck_');
+  await touch.up(1);
+});
+
+it('signing out without a network goes first, and the keys end the next time that they come', async () => {
+  const { page, device } = await setUp();
+  const [{ id, secret }] = w.keys;
+  await page.route('**/keys/*', () => {});
+  const from = Date.now();
+  await signOut(page);
+  expect(Date.now() - from).toBeLessThan(6000);
+  expect(w.keys.map((k) => k.id)).toEqual([id]);
+  await page.unroute('**/keys/*');
+  await page.evaluate(() => sessionStorage.removeItem('out'));
+  await page.goto(`${w.origin}/#/devices/${device.id}/connection`);
+  await page.reload();
+  await until(() => w.keys.length === 0);
+  expect(await works({ deviceId: device.id }, secret)).toBe(false);
+});
+
+for (const [firmware, options, called] of [['pishock', { linked: false }, { shocker: 420 }], ['openshock', { linked: false, kind: 'openshock' }, { model: 'caixianlin' }]])
+  it(`whoever signs in again turns USB on with one tap, and no shocker is paired again (${firmware})`, async () => {
+    const { device } = w.seed(options);
+    const page = await computer(DESKTOP, { hub: { firmware, shockers: [420] }, path: `/#/devices/${device.id}/connection/add` });
+    await through(page, 'USB');
+    if (firmware === 'pishock') await button(page, /^Shocker 420/).click();
+    else {
+      await button(page, 'Activar USB').click();
+      await pairs(page, 'Collar');
+      await through(page, 'Conexión');
+    }
+    await state(page, 'Conectado');
+    const { shocker } = w.keys[0];
+    await signOut(page);
+    expect(w.keys).toEqual([]);
+    await page.evaluate(() => sessionStorage.removeItem('out'));
+    await page.goto(`${w.origin}/#/devices/${device.id}/connection/add`);
+    await page.reload();
+    await through(page, 'USB');
+    await button(page, firmware === 'pishock' ? /^Shocker 420/ : 'Activar USB').click();
+    await state(page, 'Conectado');
+    expect(w.keys).toMatchObject([{ deviceId: device.id, shocker, ...called }]);
+  });
+
 it('goes on in a tab that nobody looks at, whose timers are slowed down', async () => {
   const { page, device } = await setUp();
   await page.evaluate(() => {

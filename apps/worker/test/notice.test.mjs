@@ -154,14 +154,19 @@ it('forgets every day what a phone never got or left behind, and nothing that so
     leftNotice: await phone('left'),
     // Whoever has the address of a button may use it once a year.
     button: await make('button', { shot }),
+    // A phone may have its hub in a drawer for months.
     cable: await make('cable', { cable: { shocker: 7 } }),
+    leftCable: await make('leftCable', { cable: { shocker: 7 } }),
+    lostCable: await make('lostCable', { cable: { shocker: 7 } }),
   };
   expect([all.used.widget, all.button.widget]).toEqual([true, false]);
-  await Promise.all([all.used, all.leftWidget, all.leftNotice].map(({ secret }) => json(f.device + '/state', secret)));
+  await Promise.all([all.used, all.leftWidget, all.leftNotice, all.cable, all.leftCable].map(({ secret }) => json(f.device + '/state', secret)));
   const set = (what, ago, ...keys) => w.db.batch(keys.map(({ id }) => w.db.prepare(`UPDATE device_keys SET ${what}=? WHERE id=?`).bind(Date.now() - ago * DAY, id)));
-  await set('createdAt', 400, all.lost, all.used, all.leftWidget, all.leftNotice, all.button, all.cable);
+  await set('createdAt', 400, all.lost, all.used, all.leftWidget, all.leftNotice, all.button, all.cable, all.leftCable, all.lostCable);
   await set('usedAt', 31, all.leftWidget, all.leftNotice);
   await set('usedAt', 29, all.used);
+  await set('usedAt', 179, all.cable);
+  await set('usedAt', 181, all.leftCable);
   // It is used again, so its month begins again.
   await json(f.device + '/state', all.used.secret);
   expect(Date.now() - (await w.db.prepare('SELECT usedAt FROM device_keys WHERE id=?').bind(all.used.id).first('usedAt'))).toBeLessThan(DAY);
