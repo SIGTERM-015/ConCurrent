@@ -210,27 +210,27 @@ it('denies a guest send_command without the mode, allows stop, and reads state',
   const f = await fixture();
   const grant = { ...closed, vibrate: true, maxIntensity: 15, maxDuration: 1, expiresAt: new Date(Date.now() + 60000).toISOString() };
   const inv = await json('/spaces/' + f.spaceId + '/invitations', owner, 'POST', { kind: 'guest', devices: [f.deviceId], grant }, 201);
-  expect(await tool('cg_' + inv.id, 'list_devices', {})).toMatchObject({
+  expect(await tool('cg_' + inv.code, 'list_devices', {})).toMatchObject({
     isError: false,
     structuredContent: { devices: [{ id: f.deviceId, name: 'Test', kind: 'openshock' }] },
   });
-  expect(await tool('cg_' + inv.id, 'send_command', { deviceId: f.deviceId, mode: 'sound', intensity: 50, durationMs: 1000 })).toEqual({
+  expect(await tool('cg_' + inv.code, 'send_command', { deviceId: f.deviceId, mode: 'sound', intensity: 50, durationMs: 1000 })).toEqual({
     resultType: 'complete',
     content: [{ type: 'text', text: 'mode_denied' }],
     isError: true,
   });
   expect(
-    (await tool('cg_' + inv.id, 'send_command', { deviceId: f.deviceId, mode: 'vibrate', intensity: 90, durationMs: 5000 }))
+    (await tool('cg_' + inv.code, 'send_command', { deviceId: f.deviceId, mode: 'vibrate', intensity: 90, durationMs: 5000 }))
       .structuredContent,
   ).toMatchObject({ requestedLevel: 15, acknowledgedLevel: 15 });
-  expect((await tool('cg_' + inv.id, 'get_device_state', { deviceId: f.deviceId })).structuredContent).toMatchObject({
+  expect((await tool('cg_' + inv.code, 'get_device_state', { deviceId: f.deviceId })).structuredContent).toMatchObject({
     requestedLevel: 15,
   });
-  expect((await tool('cg_' + inv.id, 'stop', { deviceId: f.deviceId })).structuredContent).toMatchObject({
+  expect((await tool('cg_' + inv.code, 'stop', { deviceId: f.deviceId })).structuredContent).toMatchObject({
     requestedLevel: 0,
     acknowledgedLevel: 0,
   });
-  expect(await tool('cg_' + inv.id, 'set_grant', { deviceId: f.deviceId, userId: 'x', grant: closed })).toMatchObject({
+  expect(await tool('cg_' + inv.code, 'set_grant', { deviceId: f.deviceId, userId: 'x', grant: closed })).toMatchObject({
     isError: true,
     content: [{ type: 'text', text: 'device_not_found' }],
   });
@@ -252,8 +252,8 @@ it('lets the owner list members and set a grant', async () => {
 it('a key for a program works over MCP within its grant, opens nothing as a link, and ends when revoked', async () => {
   const f = await fixture();
   const grant = { ...closed, vibrate: true, maxIntensity: 30, maxDuration: 5 };
-  const { id } = await w.invite(f, { kind: 'key', name: 'Asistente', grant });
-  const rpc = (name, args, key = 'cc_sk_' + id) =>
+  const { id, code } = await w.invite(f, { kind: 'key', name: 'Asistente', grant });
+  const rpc = (name, args, key = 'cc_sk_' + code) =>
     mf.dispatchFetch(origin + '/mcp', {
       method: 'POST',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'MCP-Protocol-Version': '2025-11-25' },
@@ -263,13 +263,13 @@ it('a key for a program works over MCP within its grant, opens nothing as a link
   expect(listed.result.structuredContent.devices).toMatchObject([{ id: f.deviceId }]);
   // The prefix of a guest is for public links alone, and the one of a key for keys.
   const link = await w.invite(f, { kind: 'guest', grant });
-  for (const wrong of ['cg_' + id, 'cc_sk_' + link.id, 'cc_sk_' + id + '_me', 'cc_sk_', 'cc_sk_AAAA-AAAA-AAAA', 'cc_' + id, 'sk_' + id]) expect((await rpc('list_devices', {}, wrong)).status).toBe(401);
+  for (const wrong of ['cg_' + code, 'cc_sk_' + link.code, 'cc_sk_' + code + '_me', 'cc_sk_', 'cc_sk_AAAA-AAAA-AAAA', 'cc_' + code, 'sk_' + code, 'cc_sk_' + id]) expect((await rpc('list_devices', {}, wrong)).status).toBe(401);
   const sent = await (await rpc('send_command', { deviceId: f.deviceId, mode: 'vibrate', intensity: 90, durationMs: 1000 })).json();
   expect(sent.result.structuredContent).toMatchObject({ requestedLevel: 30 });
   const refused = await (await rpc('send_command', { deviceId: f.deviceId, mode: 'shock', intensity: 5, durationMs: 1000 })).json();
   expect(refused.result.isError).toBe(true);
-  expect((await mf.dispatchFetch(origin + '/api/v1/invitations/' + id)).status).toBe(404);
-  expect((await w.call('/invitations/' + id + '/accept', token('someone'), 'POST')).status).toBe(404);
+  expect((await mf.dispatchFetch(origin + '/api/v1/invitations/' + code)).status).toBe(404);
+  expect((await w.call('/invitations/' + code + '/accept', token('someone'), 'POST')).status).toBe(404);
   expect((await w.call('/spaces/' + f.spaceId + '/invitations/' + id, owner, 'DELETE')).status).toBe(204);
   expect((await rpc('list_devices', {})).status).toBe(401);
 });
@@ -281,7 +281,7 @@ it('a key for several devices works on each of them within its permission there,
   const elsewhere = (await fixture()).deviceId;
   const grant = { ...closed, vibrate: true, maxIntensity: 30, maxDuration: 5 };
   const input = { kind: 'key', devices: [f.deviceId, second], grant, own: { [second]: { ...grant, sound: true, maxIntensity: 12 } } };
-  const key = 'cc_sk_' + (await json('/spaces/' + f.spaceId + '/invitations', owner, 'POST', input, 201)).id;
+  const key = 'cc_sk_' + (await json('/spaces/' + f.spaceId + '/invitations', owner, 'POST', input, 201)).code;
   const both = [f.deviceId, second].sort();
   expect((await json('/devices', key)).map(({ id }) => id).sort()).toEqual(both);
   expect((await tool(key, 'list_devices', {})).structuredContent.devices.map(({ id }) => id).sort()).toEqual(both);
@@ -309,12 +309,12 @@ it('ends the keys from before the new prefix, and leaves the links as they are',
   const made = (kind) => w.invite(f, { kind, grant });
   const [key, link, invited] = [await made('key'), await made('guest'), await made('member')];
   const status = async (who) => (await w.call(f.device, who)).status;
-  expect([await status('cc_sk_' + key.id), await status('cg_' + link.id)]).toEqual([200, 200]);
+  expect([await status('cc_sk_' + key.code), await status('cg_' + link.code)]).toEqual([200, 200]);
 
   await migrate(db, '0018_new_api_keys.sql');
 
-  expect([await status('cc_sk_' + key.id), await status('cg_' + key.id), await status('cg_' + link.id)]).toEqual([401, 401, 200]);
+  expect([await status('cc_sk_' + key.code), await status('cg_' + key.code), await status('cg_' + link.code)]).toEqual([401, 401, 200]);
   const left = await json('/spaces/' + f.spaceId + '/invitations', owner);
   expect(left.map(({ id }) => id).sort()).toEqual([link.id, invited.id].sort());
-  expect(await status('cc_sk_' + (await made('key')).id)).toBe(200);
+  expect(await status('cc_sk_' + (await made('key')).code)).toBe(200);
 });

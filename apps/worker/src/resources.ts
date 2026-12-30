@@ -43,7 +43,7 @@ async function meView(c: Context<AppEnv>) {
     visibleSpaces(c),
     actor.kind === 'member' ? c.env.DB.prepare('SELECT warn FROM users WHERE id=?').bind(actor.id).first<number>('warn') : null,
   ]);
-  return { actor, spaces, warn };
+  return { actor: { ...actor, hash: undefined }, spaces, warn };
 }
 resources.get('/me', async (c) => c.json(await meView(c)));
 resources.patch('/me', async (c) => {

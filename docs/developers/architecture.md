@@ -4,7 +4,7 @@ ConCurrent runs on one Cloudflare Worker. Hono serves the REST API, WebSocket up
 
 ## Identity and access
 
-The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBLISHABLE_KEY`, and looks up guest tokens by their invitation code. A session is only taken at the address of the page that got it, which Clerk writes in its `azp`, because other apps can share the instance of Clerk. So a server can have several addresses without a list of them. Clerk leaves `azp` out when the browser sends no `Origin`, as in [a top-level navigation](https://github.com/clerk/javascript/issues/8231), and its [guide](https://clerk.com/docs/guides/sessions/manual-jwt-verification) says to skip the check then, so such a token is taken. The page asks with `fetch`, which does send it. D1 stores spaces, devices, memberships, per-device grants, invitations, encrypted provider connections, webhooks, and audit events. Owners manage a space. Members and guests see only devices they have permission to view.
+The Worker verifies Clerk session JWTs against the JWKS derived from `CLERK_PUBLISHABLE_KEY`, and finds the link of a guest token by its code ([how](#the-code-of-a-link-or-a-key)). A session is only taken at the address of the page that got it, which Clerk writes in its `azp`, because other apps can share the instance of Clerk. So a server can have several addresses without a list of them. Clerk leaves `azp` out when the browser sends no `Origin`, as in [a top-level navigation](https://github.com/clerk/javascript/issues/8231), and its [guide](https://clerk.com/docs/guides/sessions/manual-jwt-verification) says to skip the check then, so such a token is taken. The page asks with `fetch`, which does send it. D1 stores spaces, devices, memberships, per-device grants, invitations, encrypted provider connections, webhooks, and audit events. Owners manage a space. Members and guests see only devices they have permission to view.
 
 | Field | Meaning |
 | --- | --- |
@@ -25,6 +25,31 @@ Invitation modes default to off. The Worker checks grants before every command a
 A device also says whether it is **worn** (`worn`, only the owner changes it). While it is not, `checkCommand` refuses every command with `not_worn`, the owner's too, whatever its origin. A stop always goes through. Taking it off ends a running output at once and also ends a pause that had an end. Devices start as worn. In Control, the light at the top is green when the device is worn and, as far as the provider says, reachable. PiShock does not say whether the hub is on. The owner's phone can show a notification meanwhile, woken by Web Push. The key pair that signs the pushes is made on first use and kept in D1 (`push_key`), its private half sealed with `CREDENTIALS_KEY`. The same Web Push tells the people the owner chose when they put the device on (`grants.told`), once they said yes (`grants.takes`), on the browsers they take notifications in (`pushes`). A no turns the owner's switch off, and turning it on again asks again. Those messages are encrypted for each browser (RFC 8291), so the push service cannot read them. A push service that answers with a redirect is not followed, and that push counts as failed. A pause ends by the clock, and the alarm of `DeviceSession` only tells the phones.
 
 While a PiShock is worn, the alarm of its `DeviceSession` also runs every 20 seconds, so that the first command finds nothing asleep. It keeps the session in memory and the connection to the broker open, and once a minute without other traffic sends the shocker a vibration at 0 ([driver](drivers.md)). An open page keeps its own connection busy meanwhile, out of view too. It begins when the owner puts the device on or with its first command, and ends when they take it off or 12 hours after the last use, because Cloudflare bills a Durable Object for the time it is awake. [Worker API](api.md) · [Android](android.md)
+
+## The code of a link or a key
+
+The 12 characters of an invitation (`/g/<code>`, `cg_<code>`, `cc_sk_<code>`) are all that it takes to use it, so nothing that is stored has them in clear, but for [the ones from before](#links-and-keys-from-before). `src/codes.ts` has all of this.
+
+- The `id` of the row is an HMAC-SHA-256 of the code with `GUEST_TOKEN_SECRET`. The text that is signed begins with `concurrent:invitation:`, and the one of a webhook with `concurrent:webhook:`, so what is made for one is of no use in the other. A plain hash is not enough: a code has 60 bits, and whoever has the database could try them all on a computer of their own.
+- `sealed` has the code with `CREDENTIALS_KEY`, bound to that `id`, because the owner can copy the link or the key again in **Access**. Only the views of the invitations of a space say it, and only to its owner.
+- The `id` opens nothing. It names the invitation in the API, in `audit_log` (`guest:<id>:<visitor>`) and in the sessions of the devices. It is the HMAC itself and not a random one next to it, so there is one value to look for and one to convert.
+
+**What a copy of what is stored gives.** With D1 and the storage of the Durable Objects, and without the secrets of the Worker: who shares what with whom, the names, the limits and the history, but no link, key, token or account that can be used. With `GUEST_TOKEN_SECRET` too, the codes can be tried one by one. With `CREDENTIALS_KEY` too, they can be read, and so can the accounts of the providers. `test/codes.test.mjs` uses links and keys in every way and looks for their codes in every table, in what each session keeps and in the log.
+
+The address of a link has its code, because that is what a link is, and a page opens its socket with the code in `Sec-WebSocket-Protocol`. So a log of requests has it. The Worker writes neither in its own. Cloudflare may, when [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) keeps the invocations of a Worker: it says that it hides headers such as `Authorization`, and does not name that one, and what it hides of an address is a guess. Whoever can read those logs may find codes there.
+
+Another `GUEST_TOKEN_SECRET` ends every link and key that has the new `id`. Another `CREDENTIALS_KEY` leaves them working, with `code: null`: nobody can copy them any more.
+
+### Links and keys from before
+
+Their `id` is still the code, in clear, with nothing in `sealed`. Whoever looks for an invitation asks for both, the HMAC and the code (`NAMED`), so they work as they always did, also on a server without a good `GUEST_TOKEN_SECRET`. What is written of them elsewhere from now on has the HMAC. They only change to the new `id` in a later release, because the release before looks for the code alone:
+
+| Release on the server | Links and keys from before | The ones made since |
+| --- | --- | --- |
+| This one | Work | Work |
+| The one before, after going back | Work | Answer `401` or `404` until this one is back. Meanwhile **Access** shows their `id` as if it was the code. They can be revoked |
+
+Going back loses nothing: a limit that changes or a link that is revoked meanwhile stays so, because both read the same rows.
 
 ## A general permission and others by device
 

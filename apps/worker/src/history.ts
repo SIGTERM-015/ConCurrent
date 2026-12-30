@@ -1,6 +1,7 @@
 import { WARNING, type DriverCommand } from '@concurrent/core';
 import type { Env } from './access';
 import type { Actor } from './auth';
+import { namesOf } from './codes';
 import { phonesOf, wake } from './push';
 
 /** Someone acting on a device. `socket` is null for plain requests. */
@@ -32,7 +33,7 @@ export const who = ({ actor }: Client) =>
   actor.kind === 'device_key'
     ? 'member:' + actor.userId
     : actor.kind === 'guest'
-      ? `guest:${actor.id}:${actor.visitor}`
+      ? `guest:${namesOf(actor)[0]}:${actor.visitor}`
       : actor.kind + ':' + actor.id;
 const auditActor = (client: Client) =>
   client.actor.kind === 'device_key'
@@ -40,6 +41,8 @@ const auditActor = (client: Client) =>
     : client.actor.kind === 'integration'
       ? `integration:${client.actor.id}:${client.actor.name}:${client.actor.userId}`
       : who(client);
+/** The same as an earlier release wrote it: with the code of a link from before. */
+const auditActorBefore = (client: Client) => (client.actor.kind === 'guest' ? `guest:${client.actor.id}:${client.actor.visitor}` : auditActor(client));
 /** What `auditActor` wrote for the person `id`, an SQL parameter, also through their keys and integrations. */
 const actedBy = (id: string) => `(actor='member:' || ${id} OR ((actor LIKE 'device_key:%' OR actor LIKE 'integration:%') AND substr(actor, -length(${id}) - 1)=':' || ${id}))`;
 
@@ -126,7 +129,7 @@ export class History {
     if (row === null) return;
     const command = { mode, intensity: peak, durationMs: Math.max(0, ended - since) };
     try {
-      await this.env.DB.prepare('UPDATE audit_log SET command=? WHERE id=? AND deviceId=? AND actor=?').bind(JSON.stringify(command), row, client.device, auditActor(client)).run();
+      await this.env.DB.prepare('UPDATE audit_log SET command=? WHERE id=? AND deviceId=? AND actor IN (?,?)').bind(JSON.stringify(command), row, client.device, auditActor(client), auditActorBefore(client)).run();
     } catch (error) {
       console.error('audit_log', error);
     }
@@ -154,10 +157,10 @@ export class History {
         `INSERT INTO audit_log(at,spaceId,deviceId,actor,command,outcome,app,who,name) SELECT ?1,?2,?3,?4,?5,?6,?7,
         CASE WHEN ?8 IS NULL THEN json_extract(i.payload,'$.kind') WHEN ?8=s.ownerId THEN 'owner' ELSE 'member' END,
         CASE WHEN ?8 IS NULL THEN json_extract(i.payload,'$.name') ELSE m.name END
-        FROM devices d LEFT JOIN spaces s ON s.id=?2 LEFT JOIN members m ON m.spaceId=?2 AND m.userId=?8 LEFT JOIN invitations i ON i.id=?9
+        FROM devices d LEFT JOIN spaces s ON s.id=?2 LEFT JOIN members m ON m.spaceId=?2 AND m.userId=?8 LEFT JOIN invitations i ON i.id IN (?9,?10)
         WHERE d.id=?3 AND (?8 IS NULL OR ?8 LIKE 'webhook:%' OR EXISTS (SELECT 1 FROM users WHERE id=?8))`,
       )
-        .bind(Date.now(), spaceId, client.device, auditActor(client), JSON.stringify(command), outcome, actor.kind === 'integration' ? actor.name : null, person, actor.id)
+        .bind(Date.now(), spaceId, client.device, auditActor(client), JSON.stringify(command), outcome, actor.kind === 'integration' ? actor.name : null, person, ...(actor.kind === 'guest' ? namesOf(actor) : [null, null]))
         .run();
       return meta.changes ? meta.last_row_id : null;
     } catch (error) {

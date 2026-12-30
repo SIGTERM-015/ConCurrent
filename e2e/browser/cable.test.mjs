@@ -44,7 +44,7 @@ test('a hub on the cable of a phone gets its orders there, and through PiShock w
 		const connection = await call('POST', `/spaces/${space.id}/connections`, { label: 'Casa', account: { kind: 'pishock', username, apiKey } });
 		await call('PUT', `/devices/${device.id}/link`, { connectionId: connection.id, remoteId: `shocker:${shocker}` });
 		const grant = { view: true, vibrate: true, sound: false, shock: false, maxIntensity: 30, maxDuration: 10, cooldown: 0, games: false, webhooks: false };
-		return { device: device.id, link: (await call('POST', `/spaces/${space.id}/invitations`, { kind: 'guest', grant, devices: [device.id] })).id };
+		return { device: device.id, link: (await call('POST', `/spaces/${space.id}/invitations`, { kind: 'guest', grant, devices: [device.id] })).code };
 	}, { username: DEFAULT_PISHOCK.username, apiKey: DEFAULT_PISHOCK.apiKey, shocker: SHOCKER });
 	const guest = await world.person();
 	await guest.goto(`${world.origin}/g/${link}`);

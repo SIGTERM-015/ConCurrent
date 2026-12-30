@@ -31,8 +31,8 @@ it('tells the owner who used the device, as they called them, with what and for 
   // Over the limit: what counts is what reached the device.
   await send(vera, { ...vibrate, mode: 'shock', intensity: 90 });
   await send(widget.secret, vibrate);
-  await send('cg_' + link.id, vibrate);
-  await send('cc_sk_' + key.id, vibrate);
+  await send('cg_' + link.code, vibrate);
+  await send('cc_sk_' + key.code, vibrate);
   await ended(f, [
     { who: 'key', name: null, app: null, mode: 'vibrate', intensity: 20, durationMs: 300 },
     { who: 'guest', name: 'Party', mode: 'vibrate', intensity: 20, durationMs: 300 },

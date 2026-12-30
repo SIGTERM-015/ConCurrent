@@ -84,7 +84,7 @@ it('limits members to their space, audits rejected commands and allows an emerge
   expect((await call(f.device, member)).status).toBe(404);
 });
 
-const as = ({ id }, visitor) => 'cg_' + id + (visitor ? '_' + visitor : '');
+const as = ({ code }, visitor) => 'cg_' + code + (visitor ? '_' + visitor : '');
 
 it('scopes guest tokens by device and enforces revocation on HTTP and open sockets', async () => {
   const f = await fixture();
@@ -119,7 +119,7 @@ it('lets several people in with one public link that does not end, one at a time
     s.send({ type: 'hold', level: 3 });
     expect(await until(() => s.closed())).toBe(4403);
   }
-  for (const wrong of ['cg_', 'cg_AAAA-AAAA-AAAA', inv.id, 'cg_' + inv.id.toLowerCase(), as(inv, '!')]) expect((await call('/me', wrong)).status).toBe(401);
+  for (const wrong of ['cg_', 'cg_AAAA-AAAA-AAAA', inv.code, 'cg_' + inv.id, 'cg_' + inv.code.toLowerCase(), as(inv, '!')]) expect((await call('/me', wrong)).status).toBe(401);
   const member = await w.invite(f, { kind: 'member', grant: policy });
   expect((await call('/me', as(member))).status).toBe(401);
 });
@@ -128,11 +128,13 @@ it('gives a member link to the first person who accepts it, and to nobody else',
   const f = await fixture();
   await json(f.space + '/members/owner', owner, 'PATCH', { name: 'Ada' });
   const inv = await w.invite(f, { kind: 'member', name: 'Vera', grant: policy });
-  expect(inv).toEqual({ id: inv.id, kind: 'member', name: 'Vera', grant: policy, devices: [f.id], own: {} });
-  expect(inv.id).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-  const preview = async () => (await mf.dispatchFetch(base + '/invitations/' + inv.id)).json();
+  expect(inv).toEqual({ id: inv.id, code: inv.code, kind: 'member', name: 'Vera', grant: policy, devices: [f.id], own: {} });
+  expect(inv.code).toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+  // The id only names it: whoever has that alone cannot open it.
+  for (const [method, path] of [['GET', ''], ['POST', '/accept']]) expect((await call('/invitations/' + inv.id + path, token('vera'), method)).status).toBe(404);
+  const preview = async () => (await mf.dispatchFetch(base + '/invitations/' + inv.code)).json();
   expect(await preview()).toEqual({ kind: 'member', ownerName: 'Ada', devices: ['Test'], grant: policy, own: [], used: false });
-  const accept = '/invitations/' + inv.id + '/accept';
+  const accept = '/invitations/' + inv.code + '/accept';
   expect(await json(accept, owner, 'POST', undefined, 409)).toEqual({ error: 'own_invitation' });
   const results = await Promise.all(['vera', 'leo'].map(async (id) => [id, (await call(accept, token(id), 'POST')).status]));
   expect(results.map(([, status]) => status).sort()).toEqual([200, 410]);
@@ -148,8 +150,8 @@ it('gives a member link to the first person who accepts it, and to nobody else',
 
 it('lets the same person open their link twice at once', async () => {
   const f = await fixture();
-  const { id } = await w.invite(f, { kind: 'member', grant: policy });
-  const both = await Promise.all([1, 2, 3].map(() => call('/invitations/' + id + '/accept', member, 'POST')));
+  const { code } = await w.invite(f, { kind: 'member', grant: policy });
+  const both = await Promise.all([1, 2, 3].map(() => call('/invitations/' + code + '/accept', member, 'POST')));
   expect(both.map((r) => r.status)).toEqual([200, 200, 200]);
 });
 
@@ -176,16 +178,16 @@ it('shows the owner the links still in use, changes what they allow and takes th
   await json(one(fixed), owner, 'PUT', { grant: { ...policy, maxIntensity: 5 } });
 
   expect((await call(f.space + '/invitations/' + fixed.id, owner, 'DELETE')).status).toBe(204);
-  expect((await mf.dispatchFetch(base + '/invitations/' + fixed.id)).status).toBe(404);
-  expect((await call('/invitations/' + fixed.id + '/accept', member, 'POST')).status).toBe(404);
-  expect(await (await mf.dispatchFetch(base + '/invitations/' + guest.id)).json()).toMatchObject({ kind: 'guest', devices: ['Test'] });
-  expect((await call('/invitations/' + guest.id + '/accept', member, 'POST')).status).toBe(404);
+  expect((await mf.dispatchFetch(base + '/invitations/' + fixed.code)).status).toBe(404);
+  expect((await call('/invitations/' + fixed.code + '/accept', member, 'POST')).status).toBe(404);
+  expect(await (await mf.dispatchFetch(base + '/invitations/' + guest.code)).json()).toMatchObject({ kind: 'guest', devices: ['Test'] });
+  expect((await call('/invitations/' + guest.code + '/accept', member, 'POST')).status).toBe(404);
   expect((await json(path)).map((i) => i.id)).toEqual([guest.id]);
 
   const orphan = await w.invite(f, { kind: 'member', grant: policy });
   expect((await call(f.device, owner, 'DELETE')).status).toBe(204);
-  expect((await mf.dispatchFetch(base + '/invitations/' + orphan.id)).status).toBe(404);
-  expect((await call('/invitations/' + orphan.id + '/accept', member, 'POST')).status).toBe(404);
+  expect((await mf.dispatchFetch(base + '/invitations/' + orphan.code)).status).toBe(404);
+  expect((await call('/invitations/' + orphan.code + '/accept', member, 'POST')).status).toBe(404);
 });
 
 it('publishes the request contracts and both bearer schemes', async () => {
@@ -290,17 +292,17 @@ it('serves the public settings of the web client without a token', async () => {
 it('a removed member cannot come back through the link they used', async () => {
   const f = await fixture();
   const jwt = token('ex');
-  const { id } = await w.invite(f, { kind: 'member', grant: { ...policy, shock: true } });
-  expect((await call('/invitations/' + id + '/accept', jwt, 'POST')).status).toBe(200);
+  const { code } = await w.invite(f, { kind: 'member', grant: { ...policy, shock: true } });
+  expect((await call('/invitations/' + code + '/accept', jwt, 'POST')).status).toBe(200);
   expect((await call(f.space + '/members/ex', owner, 'DELETE')).status).toBe(204);
-  expect((await call('/invitations/' + id + '/accept', jwt, 'POST')).status).toBe(410);
+  expect((await call('/invitations/' + code + '/accept', jwt, 'POST')).status).toBe(410);
   expect((await call(f.device, jwt)).status).toBe(404);
 });
 
 it('a link does not undo limits the owner set for that person, and renews access that ended', async () => {
   const f = await fixture();
   const jwt = await w.join(f, 'kept', policy);
-  const link = async () => (await w.invite(f, { kind: 'member', grant: { ...policy, shock: true } })).id;
+  const link = async () => (await w.invite(f, { kind: 'member', grant: { ...policy, shock: true } })).code;
   expect((await call('/invitations/' + (await link()) + '/accept', jwt, 'POST')).status).toBe(200);
   expect((await w.lentTo(f, 'kept')).grant).toEqual(policy);
   await json(f.device + '/grants/kept', owner, 'PUT', { ...policy, expiresAt: '2020-01-01T01:00:00+01:00' });

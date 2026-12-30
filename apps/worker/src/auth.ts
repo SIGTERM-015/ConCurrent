@@ -17,8 +17,11 @@ export function clerkIssuer(publishableKey: string): string | null {
 }
 export type Actor =
   | { kind: 'member'; id: string; expires: number }
-  /** `visitor` tells apart the people who share one public link. */
-  | { kind: 'guest'; id: string; expires: number; space: string; visitor: string }
+  /**
+   * `visitor` tells apart the people who share one public link. `id` is the one of its row. In one from before that is its code, and
+   * `hash` is the id that it gets: the row has one of the two, and what is written of it anywhere else is the hash.
+   */
+  | { kind: 'guest'; id: string; hash?: string; expires: number; space: string; visitor: string }
   | {
       kind: 'device_key';
       id: string;

@@ -53,8 +53,8 @@ cf d1 migrations apply <DATABASE_UUID> --dir migrations
 
 ConCurrent needs two cryptographic secrets and your Clerk publishable key:
 
-- `GUEST_TOKEN_SECRET`: at least 32 random bytes, used to derive webhook signing secrets. With fewer than 32 characters webhooks do not work, their stops included, and the log of the Worker says so.
-- `CREDENTIALS_KEY`: standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials, device links and the Web Push signing key in D1.
+- `GUEST_TOKEN_SECRET`: at least 32 random bytes, used to derive webhook signing secrets and to find links and API keys by their code. With fewer than 32 characters webhooks do not work, their stops included, and nobody can make a link or a key. The log of the Worker says so.
+- `CREDENTIALS_KEY`: standard base64 encoding of **exactly 32 random bytes**, used for AES-256-GCM encryption of stored PiShock/OpenShock connection credentials, device links, the codes of links and API keys, and the Web Push signing key in D1.
 - `CLERK_PUBLISHABLE_KEY`: the `pk_test_...` or `pk_live_...` key from Clerk.
 
 Optional text settings (environment variables when building):
@@ -69,9 +69,9 @@ GUEST_TOKEN_SECRET=$(openssl rand -hex 32)
 CREDENTIALS_KEY=$(openssl rand -base64 32)
 ```
 
-> **Back up `CREDENTIALS_KEY` before storing any provider connection.** Store a copy in your password manager. If you lose `CREDENTIALS_KEY` or rotate it without re-encrypting rows, existing connection and device-link records in D1 cannot be decrypted; owners will have to delete and recreate their provider connections and re-link their devices.
+> **Back up `CREDENTIALS_KEY` before storing any provider connection.** Store a copy in your password manager. If you lose `CREDENTIALS_KEY` or rotate it without re-encrypting rows, existing connection and device-link records in D1 cannot be decrypted; owners will have to delete and recreate their provider connections and re-link their devices. Links and API keys go on working, but nobody can copy them from **Access** any more.
 >
-> Rotating `GUEST_TOKEN_SECRET` changes derived webhook signing secrets (each webhook will need a new secret generated).
+> **Back up `GUEST_TOKEN_SECRET` too, and do not rotate it without need.** With another one every link and every API key stops working and has to be made again, and each webhook needs a new secret generated.
 
 Create a temporary `secrets.env` file (never commit it, and delete it after deploying):
 

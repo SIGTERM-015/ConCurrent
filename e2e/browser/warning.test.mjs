@@ -27,7 +27,7 @@ test('a vibration goes a second before the shock of someone who holds', async ()
 		await call('PUT', `/devices/${device.id}/link`, { connectionId: connection.id, remoteId: `shocker:${shocker}` });
 		await call('PATCH', `/devices/${device.id}`, { warn: 0 });
 		const grant = { view: true, vibrate: true, sound: false, shock: true, maxIntensity: 30, maxDuration: 10, cooldown: 0, games: false, webhooks: false };
-		return (await call('POST', `/spaces/${space.id}/invitations`, { kind: 'guest', grant, devices: [device.id] })).id;
+		return (await call('POST', `/spaces/${space.id}/invitations`, { kind: 'guest', grant, devices: [device.id] })).code;
 	}, { username: DEFAULT_PISHOCK.username, apiKey: DEFAULT_PISHOCK.apiKey, shocker: DEFAULT_PISHOCK.owned[0].ShockerId });
 
 	const guest = await world.person();

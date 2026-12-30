@@ -56,7 +56,7 @@ it('the owner sets it for everyone else, a public link included, and one person 
   expect((await json('/devices', leo))[0]).toMatchObject({ warn: 600, grant: { warn: 0 } });
   // What was set for each person stays as it was.
   expect((await b.w.lentTo(f, 'vera')).grant).toEqual(all);
-  for (const who of [owner, vera, vera, leo, leo, 'cg_' + link.id]) await send(f, who);
+  for (const who of [owner, vera, vera, leo, leo, 'cg_' + link.code]) await send(f, who);
   const S = ['shock', 20, 300];
   expect(sent()).toEqual([S, WARNING, S, S, WARNING, S, WARNING, S, WARNING, S]);
   expect(await json(f.device, owner, 'PATCH', { warn: null })).toMatchObject({ warn: null });

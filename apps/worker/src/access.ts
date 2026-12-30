@@ -2,13 +2,14 @@ import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { grantOn, InvitationSchema, isOver, meet, OWNER_GRANT, strictestWarn, type Device, type Grant, type Space, type Standing } from '@concurrent/core';
 import type { Actor, AuthEnv } from './auth';
+import { byCode, NAMED, namesOf } from './codes';
 import { grantOf, readGrant } from './permissions';
 import type { AccountBudget } from './account-budget';
 import type { HubSession } from './hub-session';
 import type { DeviceSession } from './session';
 
 export type Env = AuthEnv & {
-  /** Webhook secrets derive from it. */
+  /** Webhook secrets derive from it, and links and keys are found with it. */
   GUEST_TOKEN_SECRET: string;
   CREDENTIALS_KEY: string;
   PISHOCK_BASE_URL?: string;
@@ -29,21 +30,22 @@ export type Access = Standing & { kind: Device['kind']; spaceId: string };
 export type Held = { worn: number; paused: number; pausedUntil: number | null; warn: number | null };
 /** After the code of a link there may be `_` and an id that the browser of the guest made up. */
 const GUEST_TOKEN = /^(?:(cc_sk)|cg)_([0-9A-Z]{4}(?:-[0-9A-Z]{4}){2})(?:_([\w-]{1,64}))?$/;
-export async function verifyGuest(db: D1Database, token: string): Promise<Extract<Actor, { kind: 'guest' }> | null> {
-  const [, key, id, visitor = ''] = GUEST_TOKEN.exec(token) ?? [];
-  if (!id || (key && visitor)) return null;
-  const space = await db.prepare('SELECT spaceId FROM invitations WHERE id=?').bind(id).first<string>('spaceId');
-  if (!space) return null;
+export async function verifyGuest(env: Env, token: string): Promise<Extract<Actor, { kind: 'guest' }> | null> {
+  const [, key, code, visitor = ''] = GUEST_TOKEN.exec(token) ?? [];
+  const names = code && !(key && visitor) ? await byCode(env, code) : null;
+  const row = names && (await env.DB.prepare(`SELECT id,spaceId FROM invitations WHERE ${NAMED}`).bind(...names).first<{ id: string; spaceId: string }>());
+  if (!row) return null;
+  const { id, spaceId: space } = row;
   // The invitation says when it ends, and the owner can change that.
-  const actor = { kind: 'guest', id, visitor, space, expires: Number.MAX_SAFE_INTEGER } as const;
-  const invitation = await guestInvitation(db, actor);
+  const actor = { kind: 'guest', id, ...(id !== names[0] && { hash: names[0] }), visitor, space, expires: Number.MAX_SAFE_INTEGER } as const;
+  const invitation = await guestInvitation(env.DB, actor);
   // Neither opens what the other is for.
   return invitation?.kind === (key ? 'key' : 'guest') ? actor : null;
 }
 export async function guestInvitation(db: D1Database, actor: Extract<Actor, { kind: 'guest' }>) {
   const row = await db
-    .prepare('SELECT payload FROM invitations WHERE id=? AND spaceId=? AND revoked=0')
-    .bind(actor.id, actor.space)
+    .prepare(`SELECT payload FROM invitations WHERE ${NAMED} AND spaceId=?3 AND revoked=0`)
+    .bind(...namesOf(actor), actor.space)
     .first<string>('payload');
   if (!row) return null;
   const invitation = InvitationSchema.parse(JSON.parse(row));

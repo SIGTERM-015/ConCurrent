@@ -33,7 +33,7 @@ it.each(['member', 'guest'])('a %s who may do everything on a device manages not
   const { w } = b;
   const f = await w.linked();
   const link = await w.json(f.space + '/invitations', owner, 'POST', { kind: 'guest', devices: [f.id], grant: everything }, 201);
-  const jwt = kind === 'guest' ? 'cg_' + link.id : await w.join(f, 'vera', everything);
+  const jwt = kind === 'guest' ? 'cg_' + link.code : await w.join(f, 'vera', everything);
   await w.json(f.space + '/members', owner, 'POST', { userId: 'leo' }, 201);
   await w.json(f.device + '/grants/leo', owner, 'PUT', grant);
   const hook = await w.json(f.device + '/webhooks', owner, 'POST', { name: 'Hook', rules }, 201);
@@ -78,7 +78,7 @@ it('the list of devices says the pause and the warning that the owner set on one
   const nora = await w.join(f, 'nora', grant);
   const link = await w.json(f.space + '/invitations', owner, 'POST', { kind: 'guest', devices: [f.id], grant }, 201);
   await w.json(f.device, owner, 'PATCH', { paused: true, warn: 60 });
-  for (const who of [nora, 'cg_' + link.id]) expect((await w.json('/devices', who)).map((d) => d.grant)).toEqual([{ ...grant, paused: true, warn: 60 }]);
+  for (const who of [nora, 'cg_' + link.code]) expect((await w.json('/devices', who)).map((d) => d.grant)).toEqual([{ ...grant, paused: true, warn: 60 }]);
   expect((await w.json('/devices')).find((d) => d.id === f.id).grant).not.toHaveProperty('paused');
 });
 
@@ -102,9 +102,9 @@ it('the secret of a webhook stays the one that its sender has', async () => {
 it('an invitation is revoked through its own space only', async () => {
   const { w } = b;
   const [f, other] = [await w.fixture(), await w.fixture()];
-  const { id } = await w.json(f.space + '/invitations', owner, 'POST', { kind: 'guest', devices: [f.id], grant }, 201);
+  const { id, code } = await w.json(f.space + '/invitations', owner, 'POST', { kind: 'guest', devices: [f.id], grant }, 201);
   expect((await w.call(other.space + '/invitations/' + id, owner, 'DELETE')).status).toBe(404);
-  await w.json(f.device, 'cg_' + id);
+  await w.json(f.device, 'cg_' + code);
 });
 
 it('one address calls webhooks without a good signature 120 times a minute, and registers 30 programs', async () => {

@@ -30,6 +30,7 @@ import { createVerifier, type Actor } from './auth';
 import { Budget } from './budget';
 import type { SendFailure, SendResult } from '@concurrent/drivers';
 import { CABLE, Cables, phoneOn, type Phone } from './cable';
+import { namesOf, withHash, withHashes } from './codes';
 import { driverOf, unreadable, waysOf, type AccountLane, type Failure, type Lane, type Ways } from './connections';
 import { History, who, type Client, type Use } from './history';
 import { Allowance, type Debt } from './limits';
@@ -113,7 +114,7 @@ const FRESH_MS = 1000;
 /** For how long a stop that was confirmed can answer the ones that somebody goes on sending. */
 const CONFIRMED_MS = 10_000;
 /** Who counts as one for the warnings and for what has a limit. A public link is one, whoever opens it, so there are never more than the owner made. */
-const countedAs = (client: Client) => (client.actor.kind === 'guest' ? 'guest:' + client.actor.id : who(client));
+const countedAs = (client: Client) => (client.actor.kind === 'guest' ? 'guest:' + namesOf(client.actor)[0] : who(client));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -193,17 +194,24 @@ export class DeviceSession extends DurableObject<Env> {
         ctx.storage.get<Map<string, Debt>>('idle'),
         ctx.storage.get<Map<string, Debt>>('rows'),
       ]);
-      this.idle.restore(idle);
-      this.rows.restore(rows);
+      this.idle.restore(idle && (await withHashes(env, idle)));
+      this.rows.restore(rows && (await withHashes(env, rows)));
       this.pause = pause ?? null;
       this.awake = awake ?? null;
-      if (warned) this.warned = warned;
+      if (warned) this.warned = await withHashes(env, warned);
       if (saved) {
         ({ output: this.output, lastCommandAt: this.lastCommandAt, simulated: this.simulated } = saved);
         // What an earlier release saved has no way.
         this.shown = { ...this.shown, ...saved.shown };
         this.last = saved.last ?? null;
       }
+      // Who was let in by an earlier release came without the hash of their link.
+      for (const ws of ctx.getWebSockets(LIVE)) {
+        const { actor } = this.attachment(ws);
+        const now = await withHash(env, actor);
+        if (now !== actor) this.mark(ws, { actor: now });
+      }
+      if (this.output) this.output.client.actor = await withHash(env, this.output.client.actor);
       if (!this.output) return;
       this.interrupted = this.output;
       // What last reached the device is not known for sure, so ending this always tells it to stop.
@@ -215,7 +223,13 @@ export class DeviceSession extends DurableObject<Env> {
 
   // Commands
 
+  /** For whoever comes from a Worker of the release before. Nothing waits for this before it counts: a stop must find every order that came first. */
+  private async identify(client: Client) {
+    client.actor = await withHash(this.env, client.actor);
+  }
+
   async state(client: Client): Promise<Reply> {
+    await this.identify(client);
     const permission = await access(this.env.DB, client.actor, client.device);
     if (!permission) return { ok: false, error: 'device_not_found' };
     if (!canView(permission)) return { ok: false, error: 'view_required' };
@@ -236,7 +250,8 @@ export class DeviceSession extends DurableObject<Env> {
    * Only somebody who goes on stopping what is stopped already gets the confirmation that is there.
    */
   private async stopAll(client: Client): Promise<Reply> {
-    const asked = access(this.env.DB, client.actor, client.device).catch(() => undefined);
+    // One promise for both: the pulses that wait for it go on after what comes next here, and not before.
+    const asked = Promise.all([access(this.env.DB, client.actor, client.device).catch(() => undefined), this.identify(client)]).then(([permission]) => permission);
     if (!this.refused.has(who(client))) this.asked.add(asked);
     const permission = await asked;
     this.asked.delete(asked);
@@ -371,7 +386,7 @@ export class DeviceSession extends DurableObject<Env> {
    */
   async reachable(client: Client, link: string, ask: boolean): Promise<boolean | null> {
     if (ask) {
-      await this.connected(client.device);
+      await Promise.all([this.connected(client.device), this.identify(client)]);
       await this.lookAs(client);
     }
     return this.hardware?.link === link ? this.hardware.said() : null;
@@ -438,7 +453,7 @@ export class DeviceSession extends DurableObject<Env> {
     let permission: Access | null;
     let ways: Ways;
     try {
-      [permission, ways] = await Promise.all([this.permissionOf(client), this.look(client.device)]);
+      [permission, ways] = await Promise.all([this.permissionOf(client), this.look(client.device), this.identify(client)]);
     } catch {
       return { error: this.starting.delete(start) ? 'state_unavailable' : 'cancelled' };
     }
@@ -950,6 +965,7 @@ export class DeviceSession extends DurableObject<Env> {
 
   async fetch(req: Request): Promise<Response> {
     const client: Client & Pick<Attachment, 'page'> = JSON.parse(req.headers.get('x-session-client')!);
+    await this.identify(client);
     const permission = await access(this.env.DB, client.actor, client.device);
     if (!permission) return Response.json({ error: 'device_not_found' }, { status: 404 });
     if (!canView(permission)) return Response.json({ error: 'view_required' }, { status: 403 });

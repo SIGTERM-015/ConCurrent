@@ -35,7 +35,7 @@ it('is all or nothing, only for devices of that space, and only for its owner', 
   const guest = await w.invite(f, { kind: 'guest', grant });
   const notice = await w.json(f.device + '/keys', w.owner, 'POST', { name: 'Pixel', notice: { push: PUSH + 'a' } }, 201);
   for (const off of [[f.id, other.id], [f.id, 'nothing'], [g.id, f.id, other.id]]) expect(await wear(f, { off }, 404)).toEqual({ error: 'device_not_found' });
-  for (const who of [vera, 'cg_' + guest.id, token('stranger')]) await wear(f, { off: [f.id] }, 404, who);
+  for (const who of [vera, 'cg_' + guest.code, token('stranger')]) await wear(f, { off: [f.id] }, 404, who);
   await wear(f, { off: [f.id] }, 403, notice.secret);
   for (const bad of [{}, { on: [], off: [] }, { on: [f.id], off: [f.id] }, { on: 'x' }, { worn: true }]) await wear(f, bad, 400);
   expect(await worn(f, g, other)).toEqual([true, true, true]);

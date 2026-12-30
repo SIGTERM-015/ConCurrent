@@ -41,7 +41,7 @@ it('gives neither list to a member, a guest, a key or a stranger, and lists noth
   const { secret } = await cableKey(w, f);
   await invite(other, 'guest', [other.id]);
   for (const path of [f.space + '/people', f.space + '/invitations']) {
-    for (const who of [vera, 'cg_' + guest.id, 'cc_sk_' + key.id, token('stranger')]) expect((await call(path, who)).status, path).toBe(404);
+    for (const who of [vera, 'cg_' + guest.code, 'cc_sk_' + key.code, token('stranger')]) expect((await call(path, who)).status, path).toBe(404);
     expect((await call(path, secret)).status).toBe(403);
   }
   expect((await json(f.space + '/people')).map((p) => p.userId)).toEqual(['owner', 'vera']);
@@ -60,7 +60,7 @@ it('lists the links that can still be used once each, newest first, with only th
   const orphan = await invite(f, 'guest', [h.id]);
   const revoked = await invite(f, 'guest', [f.id]);
   const taken = await invite(f, 'member', [f.id]);
-  await json('/invitations/' + taken.id + '/accept', token('leo'), 'POST');
+  await json('/invitations/' + taken.code + '/accept', token('leo'), 'POST');
   await json(f.space + '/invitations/' + revoked.id, owner, 'DELETE', undefined, 204);
   const store = (id, payload) => w.db.prepare('INSERT INTO invitations(id,spaceId,payload) VALUES (?,?,?)').bind(id, f.space.split('/').pop(), JSON.stringify(payload)).run();
   const past = { ...grant, expiresAt: '2020-01-01T00:00:00.000Z' };
@@ -71,10 +71,10 @@ it('lists the links that can still be used once each, newest first, with only th
   await json(h.device, owner, 'DELETE', undefined, 204);
   const all = await json(f.space + '/invitations');
   expect(all).toEqual([
-    { id: 'half-' + f.id, kind: 'guest', name: null, grant: past, devices: [f.id, g.id], own: { [g.id]: { ...grant, expiresAt: soon } } },
+    { id: 'half-' + f.id, code: null, kind: 'guest', name: null, grant: past, devices: [f.id, g.id], own: { [g.id]: { ...grant, expiresAt: soon } } },
     { ...partly, devices: [f.id], own: {} },
     one,
-    { id: both.id, kind: 'member', name: 'Vera', grant, devices: [f.id, g.id], own: {} },
+    { id: both.id, code: both.code, kind: 'member', name: 'Vera', grant, devices: [f.id, g.id], own: {} },
   ]);
   expect(all.some(({ id }) => id === orphan.id)).toBe(false);
 });

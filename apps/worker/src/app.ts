@@ -54,7 +54,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
       })),
     );
   });
-  app.get('/api/v1/invitations/:invitationId', previewInvitation);
+  app.get('/api/v1/invitations/:code', previewInvitation);
   app.use('/api/v1/*', async (c, next) => {
     const protocols =
       c.req
@@ -77,7 +77,7 @@ export function createApp(fetcher: typeof fetch = fetch) {
       ? token.startsWith(KEY_PREFIX)
         ? await verifyDeviceKey(c.env.DB, token)
         : token.startsWith(API_KEY_PREFIX) || token.startsWith(GUEST_PREFIX)
-          ? await verifyGuest(c.env.DB, token)
+          ? await verifyGuest(c.env, token)
           : token.startsWith(TOKEN_PREFIX)
             ? await verifyIntegration(c.env.DB, token)
             : await verify(token, c.env, new URL(c.req.url).origin)

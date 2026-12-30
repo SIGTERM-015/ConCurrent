@@ -272,7 +272,7 @@ it('only a person who is signed in can authorise, on devices they may see and wi
   await refused(await ask(owner, { grant: { ...grant, expiresAt: '2020-01-01T00:00:00Z' } }), 'expired');
   // Neither a key nor another program can say yes for a person.
   const key = await w.invite(f, { kind: 'key', grant });
-  expect((await ask('cc_sk_' + key.id)).status).toBe(403);
+  expect((await ask('cc_sk_' + key.code)).status).toBe(403);
   expect((await ask((await connect(f)).jwt)).status).toBe(403);
 });
 

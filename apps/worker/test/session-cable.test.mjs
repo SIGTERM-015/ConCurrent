@@ -116,7 +116,7 @@ it('a warning goes a second before a shock, for the others and for its owner', a
 it('a guest has their own limits, and pause, worn and the history are the same', async () => {
   const { f, cable } = await plugged(b.w);
   const link = await b.w.invite(f, { kind: 'guest', grant });
-  const guest = 'cg_' + link.id;
+  const guest = 'cg_' + link.code;
   await send(f, guest, { intensity: 90 });
   expect(sent(cable)).toEqual([['vibrate', 30, 300]]);
   await quiet(f);

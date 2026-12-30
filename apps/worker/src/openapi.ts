@@ -207,7 +207,7 @@ function document() {
   route('put', spaces + '/invitations/{invitationId}', 'Change what an invitation allows, in general and on each device', 200, invitationView, InvitationChangeSchema);
   route('patch', spaces + '/invitations/{invitationId}', 'Hold an invitation back on all of its devices, or let it on again', 200, invitationView, PauseSchema);
   route('delete', spaces + '/invitations/{invitationId}', 'Revoke invitation', 204);
-  route('post', '/invitations/{invitationId}/accept', 'Accept a member invitation', 200, InvitationAcceptedSchema);
+  route('post', '/invitations/{code}/accept', 'Accept a member invitation', 200, InvitationAcceptedSchema);
   route('get', devices + '/state', 'Read current device state', 200, state, undefined, true, true);
   route('post', devices + '/commands', 'Send a command to the device', 200, state, cmd, true, true);
   route('post', devices + '/stop', 'Stop the device and everyone using it', 200, state, undefined, true, true);
@@ -269,9 +269,9 @@ function document() {
   }
   r.registerPath({
     method: 'get',
-    path: '/api/v1/invitations/{invitationId}',
+    path: '/api/v1/invitations/{code}',
     summary: 'Read what an invitation offers, without signing in',
-    request: { params: z.object({ invitationId: z.string().min(1) }) },
+    request: { params: z.object({ code: z.string().min(1) }) },
     responses: {
       200: { description: 'The invitation', content: { 'application/json': { schema: InvitationPreviewSchema } } },
       default: error,

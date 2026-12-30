@@ -23,7 +23,7 @@ async function guestOf(input) {
   return { id, jwt: token(id) };
 }
 const link = (input) => json(a.space + '/invitations', owner, 'POST', { kind: 'member', ...input }, 201);
-const take = async (id, input) => json('/invitations/' + (await link(input)).id + '/accept', token(id), 'POST');
+const take = async (id, input) => json('/invitations/' + (await link(input)).code + '/accept', token(id), 'POST');
 const general = (id, grant, status) => json(a.space + '/members/' + id + '/grant', owner, 'PUT', grant, status);
 const give = (f, id, grant) => json(f.device + '/grants/' + id, owner, 'PUT', grant);
 const change = (f, id, what, status) => json(f.device + '/grants/' + id, owner, 'PATCH', what, status);
@@ -313,7 +313,7 @@ it('only the owner of the devices holds somebody back, and only on their own', a
   for (const bad of [{}, { paused: 1 }, { paused: true, grant: high }]) expect((await call('/people/' + vera.id, owner, 'PATCH', bad)).status).toBe(400);
   const key = await w.invite(a, { kind: 'key', grant: low });
   const { secret } = await cableKey(w, c);
-  for (const jwt of ['cc_sk_' + key.id, secret]) expect((await call('/people/' + vera.id, jwt, 'PATCH', { paused: true })).status).toBe(403);
+  for (const jwt of ['cc_sk_' + key.code, secret]) expect((await call('/people/' + vera.id, jwt, 'PATCH', { paused: true })).status).toBe(403);
   const hook = await json(a.device + '/webhooks', owner, 'POST', { name: 'Stream', rules: [{ when: [], command: { mode: 'vibrate', intensity: 5, durationMs: 300 } }], grant: low }, 201);
   await everywhere('webhook:' + hook.id, true, 404);
   // Somebody else has devices too, and what they say of Vera is only about those.
@@ -355,10 +355,10 @@ it('of two changes at once, what counts is one of the two, and what follows is a
 
 it('an owner who changes a link while somebody takes it finds one of the two in full', async () => {
   for (let i = 0; i < 6; i++) {
-    const { id } = await link({ grant: high, devices: [a.id, c.id], own: { [c.id]: high } });
+    const { id, code } = await link({ grant: high, devices: [a.id, c.id], own: { [c.id]: high } });
     const who = 'racer-' + i;
     const path = a.space + '/invitations/' + id;
-    const [taken, changed] = await Promise.all([call('/invitations/' + id + '/accept', token(who), 'POST'), call(path, owner, 'PUT', { grant: low, own: { [c.id]: { ...low, maxIntensity: 1 } } })]);
+    const [taken, changed] = await Promise.all([call('/invitations/' + code + '/accept', token(who), 'POST'), call(path, owner, 'PUT', { grant: low, own: { [c.id]: { ...low, maxIntensity: 1 } } })]);
     expect(taken.status).toBe(200);
     const got = [a, c].map(async (f) => (await on(f, { id: who, jwt: token(who) })).grant);
     expect(await Promise.all(got), String(changed.status)).toEqual(changed.status === 200 ? [low, { ...low, maxIntensity: 1 }] : [high, high]);
@@ -371,7 +371,7 @@ it.each(['guest', 'key'])('a %s with several devices gets on each one only what 
   const closed = { ...low, view: false };
   const until_ = new Date(Date.now() + 1500).toISOString();
   const inv = await json(a.space + '/invitations', owner, 'POST', { kind, grant: low, devices: [a.id, c.id, d.id], own: { [c.id]: { ...high, expiresAt: until_ }, [d.id]: closed } }, 201);
-  const jwt = { guest: 'cg_', key: 'cc_sk_' }[kind] + inv.id;
+  const jwt = { guest: 'cg_', key: 'cc_sk_' }[kind] + inv.code;
   expect((await json(a.device, jwt)).grant).toEqual(low);
   expect((await json(c.device, jwt)).grant).toEqual({ ...high, expiresAt: until_ });
   expect((await call(d.device, jwt)).status).toBe(404);
@@ -389,7 +389,7 @@ it.each(['guest', 'key'])('a %s with several devices gets on each one only what 
 
 it('a link whose general permission has ended still opens the device that has not, and none after that', async () => {
   const inv = await json(a.space + '/invitations', owner, 'POST', { kind: 'guest', grant: { ...low, expiresAt: new Date(Date.now() + 500).toISOString() }, devices: [a.id, c.id], own: { [c.id]: { ...low, expiresAt: new Date(Date.now() + 1800).toISOString() } } }, 201);
-  const jwt = 'cg_' + inv.id;
+  const jwt = 'cg_' + inv.code;
   await new Promise((resolve) => setTimeout(resolve, 700));
   expect([(await call(a.device, jwt)).status, (await call(c.device, jwt)).status]).toEqual([404, 200]);
   await new Promise((resolve) => setTimeout(resolve, 1300));
@@ -397,8 +397,8 @@ it('a link whose general permission has ended still opens the device that has no
 });
 
 it('says to whoever opens a link what each device allows, by its name', async () => {
-  const { id } = await link({ grant: low, devices: [a.id, c.id], own: { [c.id]: high } });
-  const preview = async () => (await w.mf.dispatchFetch(base + '/invitations/' + id)).json();
+  const { code } = await link({ grant: low, devices: [a.id, c.id], own: { [c.id]: high } });
+  const preview = async () => (await w.mf.dispatchFetch(base + '/invitations/' + code)).json();
   const shown = await preview();
   expect({ ...shown, devices: shown.devices.sort() }).toEqual({ kind: 'member', ownerName: null, devices: ['Second', 'Test'], grant: low, own: [{ device: 'Second', grant: high }], used: false });
   expect(JSON.stringify(shown)).not.toContain(c.id);
@@ -410,7 +410,7 @@ it('holds a link back and lets it on again as it is by then, whatever whoever as
   const own = { [c.id]: { ...low, maxIntensity: 5, expiresAt: '2999-01-01T00:00:00.000Z' } };
   const inv = await json(a.space + '/invitations', owner, 'POST', { kind: 'guest', name: 'Party', grant: high, devices: [a.id, c.id], own }, 201);
   const path = a.space + '/invitations/' + inv.id;
-  const jwt = 'cg_' + inv.id;
+  const jwt = 'cg_' + inv.code;
   const s = await w.live(a, jwt);
   s.hold(60);
   await until(() => s.last()?.acknowledgedLevel === 60);
@@ -441,7 +441,7 @@ it('a link that has ended for some of its devices can still be changed for the o
   const soon = new Date(Date.now() + 400).toISOString();
   const inv = await json(a.space + '/invitations', owner, 'POST', { kind: 'guest', grant: { ...low, expiresAt: soon }, devices: [a.id, c.id], own: { [c.id]: high } }, 201);
   const path = a.space + '/invitations/' + inv.id;
-  const jwt = 'cg_' + inv.id;
+  const jwt = 'cg_' + inv.code;
   await until(async () => (await vibrate(a, jwt)).status === 403);
   expect(await (await vibrate(c, jwt)).json()).toMatchObject({ acknowledgedLevel: 80 });
   await json(path, owner, 'PUT', { grant: inv.grant, own: { [c.id]: { ...high, maxIntensity: 5 } } });
@@ -455,14 +455,14 @@ it('a link that has ended for some of its devices can still be changed for the o
 it('says that somebody took a link instead of revoking it, since that takes nobody out', async () => {
   const inv = await link({ grant: high, devices: [a.id] });
   const quick = token('quick-' + ++count);
-  await json('/invitations/' + inv.id + '/accept', quick, 'POST');
+  await json('/invitations/' + inv.code + '/accept', quick, 'POST');
   expect(await json(a.space + '/invitations/' + inv.id, owner, 'DELETE', undefined, 409)).toEqual({ error: 'invitation_used' });
   expect(await (await vibrate(a, quick)).json()).toMatchObject({ acknowledgedLevel: 80 });
   // Of two at once, either nobody got in or the owner is told.
   for (let i = 0; i < 5; i++) {
     const one = await link({ grant: high, devices: [a.id] });
     const who = token('race-' + ++count);
-    const [took, revoked] = await Promise.all([call('/invitations/' + one.id + '/accept', who, 'POST'), call(a.space + '/invitations/' + one.id, owner, 'DELETE')]);
+    const [took, revoked] = await Promise.all([call('/invitations/' + one.code + '/accept', who, 'POST'), call(a.space + '/invitations/' + one.id, owner, 'DELETE')]);
     expect([[200, 409], [404, 204]]).toContainEqual([took.status, revoked.status]);
     expect((await call(a.device, who)).status).toBe(took.status);
   }
@@ -471,7 +471,7 @@ it('says that somebody took a link instead of revoking it, since that takes nobo
 it('changes the permissions of a link, on each of its devices', async () => {
   const inv = await json(a.space + '/invitations', owner, 'POST', { kind: 'guest', grant: low, devices: [a.id, c.id], own: { [c.id]: { ...low, maxIntensity: 5 } } }, 201);
   const path = a.space + '/invitations/' + inv.id;
-  const jwt = 'cg_' + inv.id;
+  const jwt = 'cg_' + inv.code;
   const levels = async () => Promise.all([a, c].map(async (f) => (await json(f.device, jwt)).grant.maxIntensity));
   expect(await levels()).toEqual([20, 5]);
   expect(await json(path, owner, 'PUT', { grant: low, own: { [a.id]: { ...low, maxIntensity: 7 } } })).toMatchObject({ grant: low, own: { [a.id]: { ...low, maxIntensity: 7 } } });
@@ -506,8 +506,8 @@ it('an end counts the same whatever the offset it was written with', async () =>
   const at = (hours, offset) => new Date(Date.now() + (hours + offset) * 3_600_000).toISOString().slice(0, 19) + `+${offset}:00`;
   // A link brings back what has ended.
   const past = await w.join(a, 'someone-' + ++count, { ...low, expiresAt: at(-1, 15) });
-  const { id } = await link({ grant: high, devices: [a.id] });
-  await json('/invitations/' + id + '/accept', past, 'POST');
+  const { code } = await link({ grant: high, devices: [a.id] });
+  await json('/invitations/' + code + '/accept', past, 'POST');
   expect((await json(a.device, past)).grant).toEqual(high);
   // It is kept and said in UTC.
   const inv = await json(a.space + '/invitations', owner, 'POST', { kind: 'guest', grant: { ...low, expiresAt: at(1, 15) }, devices: [a.id] }, 201);

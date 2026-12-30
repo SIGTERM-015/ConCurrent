@@ -27,8 +27,8 @@ it('answers a flood of stops from somebody who may only look, and sends few of t
 it('counts everybody with one public link together', async () => {
   const { w } = b;
   const f = await w.linked('openshock');
-  const { id } = await w.invite(f, { kind: 'guest', grant: looks });
-  for (let i = 0; i < 30; i++) await stop(f, `cg_${id}_visitor${i}`);
+  const { code } = await w.invite(f, { kind: 'guest', grant: looks });
+  for (let i = 0; i < 30; i++) await stop(f, `cg_${code}_visitor${i}`);
   expect(b.stops().length).toBeLessThanOrEqual(8);
 });
 
