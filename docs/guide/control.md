@@ -91,4 +91,6 @@ Open **Your account** in the top corner to change **Language** between English a
 
 ## What changed
 
+When the server has a newer version, a page that stayed open goes to it by itself once nobody is using it. Until then a strip under the header offers **Update** and **Later**.
+
 Open **Your account** and tap **What’s new** to see what changed in the last releases. A dot on the button of your account says that there is something you have not seen in this browser. A server that somebody built from the code, and not from a release, has no such row.

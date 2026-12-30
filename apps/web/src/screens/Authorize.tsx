@@ -8,7 +8,8 @@ import { Brand } from '../ui/icons';
 import { t } from '../ui/language';
 import { Failure } from '../ui/notice';
 import { useSaving } from '../ui/saving';
-import { BAD_SCHEDULE, Expiry, GrantFields, NO_ACCESS, summary } from './Permissions';
+import { BAD_SCHEDULE, Expiry, GrantFields, NO_ACCESS } from './Permissions';
+import { summary } from './summary';
 
 type Asked = { view: ConsentView; devices: Device[] };
 

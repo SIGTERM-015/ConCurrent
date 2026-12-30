@@ -10,7 +10,7 @@ import { pageLabel } from '../ui/format';
 import { printURL, tornURL } from '../ui/ink';
 import { language, LANGUAGES, setLanguage, t, type Language } from '../ui/language';
 import { Row } from '../ui/row';
-import { LegalLinks } from './Legal';
+import { LegalLinks } from './LegalLinks';
 import { WHATS_NEW, WhatsNew } from './News';
 import { type Back, hrefTo, Under } from '../ui/screen';
 import { useShell } from '../ui/shell';

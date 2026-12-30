@@ -45,6 +45,8 @@ export const PAUSED = t('En pausa', 'Paused');
 export const NO_NAME = t('Sin nombre', 'No name');
 export const kindLabel = { member: t('Una persona', 'One person'), guest: t('Enlace público', 'Public link'), key: t('Clave de API', 'API key') };
 export const pageLabel = { Control: 'Control', Access: t('Acceso', 'Access'), Devices: t('Aparatos', 'Devices'), Account: t('Tu cuenta', 'Your account') };
+/** Who used a device. It opens from Control. */
+export const HISTORY = t('Historial', 'History');
 export const modeLabel = { vibrate: t('Vibración', 'Vibration'), sound: t('Sonido', 'Sound'), shock: t('Electro', 'Shock') };
 export const dayNames = t(['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'], ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']);
 export const wayLabel = { usb: 'USB', wifi: 'Wi-Fi' } as const;

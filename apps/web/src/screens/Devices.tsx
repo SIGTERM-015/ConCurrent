@@ -1,6 +1,7 @@
 // The devices of this person, and the bands of this browser.
 import type { Device } from '../api/client';
 import { band, canUseBand } from '../control/heart';
+import { useChanges } from '../ui/changes';
 import { wayLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
 import { t } from '../ui/language';
@@ -9,7 +10,6 @@ import { Row } from '../ui/row';
 import { type Back, DEVICES, Heading, hrefTo, Under } from '../ui/screen';
 import { useShell } from '../ui/shell';
 import { EveryoneWarn } from '../ui/warn';
-import { useBand } from './Add';
 
 /** The ways of a device, and which of them is known not to be there. */
 export const waysText = ({ ways }: Device) =>
@@ -28,6 +28,10 @@ export const Ways = ({ device }: { device: Device }) => (
 export const waysNote = (device: Device) => (device.ways.length && there(device).length === device.ways.length ? '' : waysText({ ...device, ways: device.ways.filter(({ online }) => online === false) }));
 
 const BAND = t('Pulsera', 'Band');
+export function useBand() {
+  useChanges(band);
+  return band;
+}
 
 type Props = {
   /** The ones this person owns. */

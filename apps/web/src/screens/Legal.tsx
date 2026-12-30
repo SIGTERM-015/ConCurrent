@@ -1,26 +1,10 @@
-// What this server keeps about people, and the terms. Only where whoever runs it says how to reach them: CONTACT in the
-// Worker, which apps/worker/src/page.ts writes in the page.
+// What this server keeps about people, and the terms.
 import type { ComponentChildren } from 'preact';
 import { language, LANGUAGES, setLanguage, t } from '../ui/language';
 import { Brand } from '../ui/icons';
+import { contact, type LegalPage } from './LegalLinks';
 
-const PAGES = { '/privacy': 'privacy', '/terms': 'terms' } as const;
-type Page = (typeof PAGES)[keyof typeof PAGES];
-const contact = () => document.documentElement.dataset.contact;
-export const legalPage = (): Page | null => (contact() ? (PAGES[location.pathname as keyof typeof PAGES] ?? null) : null);
-
-export function LegalLinks({ accept }: { accept?: boolean }) {
-  if (!contact()) return null;
-  const terms = <a href="/terms">{accept ? t('condiciones', 'terms') : t('Condiciones', 'Terms')}</a>;
-  const privacy = <a href="/privacy">{accept ? t('privacidad', 'privacy policy') : t('Privacidad', 'Privacy')}</a>;
-  return (
-    <p class="sub legal-links">
-      {accept ? t(<>Al entrar aceptas las {terms}. Lee también la {privacy}.</>, <>By signing in you accept the {terms}. Read the {privacy} too.</>) : <>{terms} · {privacy}</>}
-    </p>
-  );
-}
-
-export function Legal({ page }: { page: Page }) {
+export function Legal({ page }: { page: LegalPage }) {
   const other = language === 'es' ? 'en' : 'es';
   const title = page === 'privacy' ? t('Privacidad', 'Privacy') : t('Condiciones', 'Terms');
   document.title = `${title} · ConCurrent`;

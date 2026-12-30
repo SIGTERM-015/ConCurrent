@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { clamp } from '../control/gesture';
 import { PLAYING, type ControlSession, type ControlState } from '../control/session';
 import { draw, tapMs, type Touch } from '../control/touch';
+import { useStay } from '../control/version';
 import { CHAMBERS, fired, howClose, newRoulette, pull, type Game, type Guess } from '../games/logic';
 import { Step } from '../ui/dial';
 import { percent } from '../ui/format';
@@ -18,6 +19,7 @@ export function useGame(session: ControlSession, state: ControlState, how: Setti
   const ms = tapMs(session.device, how.ms);
   const [round, setRound] = useState(newRoulette);
   const [guess, setGuess] = useState<Guess>({ step: 'ready' });
+  useStay(round.pulled > 0 || guess.step !== 'ready');
   const clear = () => (setRound(newRoulette()), setGuess({ step: 'ready' }));
   useEffect(clear, [session, game, touch]);
   // What was refused was not felt, so there is nothing to guess.

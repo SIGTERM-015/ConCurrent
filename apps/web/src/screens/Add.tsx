@@ -3,13 +3,11 @@
 import type { DriverKind } from '@concurrent/core';
 import { useEffect, useState } from 'preact/hooks';
 import type { ApiClient, Device } from '../api/client';
-import { canPlug, computer } from '../cable/computer';
-import { has } from '../cable/match';
+import { canPlug } from '../cable/computer';
 import { band, canUseBand } from '../control/heart';
-import { inApp, setUpUsb } from '../control/notice';
-import { installed } from '../control/update';
-import { useChanges } from '../ui/changes';
-import { BRIDGE, OPENSHOCK_APP, providerName, wayLabel } from '../ui/format';
+import { setUpUsb } from '../control/notice';
+import { waysFor, waysHref } from '../control/ways';
+import { providerName, wayLabel } from '../ui/format';
 import { t } from '../ui/language';
 import { useHere } from '../ui/leave';
 import { Failure, Loading } from '../ui/notice';
@@ -17,31 +15,12 @@ import { Row } from '../ui/row';
 import { type Back, hrefTo, Under } from '../ui/screen';
 import { CodeForm } from './Welcome';
 import { ConnectHub } from './ConnectHub';
+import { useBand } from './Devices';
 import { HubWifi } from './HubWifi';
 import { CONNECT, PLUG_IN } from './Networks';
 import { Setup, type Done } from './Setup';
 
 const ADD = t('Añadir', 'Add');
-/** The first Android app that takes a hub with each firmware on its USB. One that somebody built does not say which it is. */
-const CABLE_APP: Record<DriverKind, number> = { pishock: 19, openshock: 21 };
-
-const onPhone = (kind: DriverKind) => inApp() && (installed()?.revision ?? Infinity) >= CABLE_APP[kind];
-const canUsb = (api: ApiClient, kind: DriverKind) => api.kind === 'http' && (canPlug() || onPhone(kind));
-
-type Way = { at: string; label: string };
-/** The ways that a hub with this firmware can have. A device only gets those that it lacks. */
-export function waysFor(api: ApiClient, kind: DriverKind, device?: Device): Way[] {
-  const usb = canUsb(api, kind) && !(device && computer.keys.some((key) => key.device === device.id));
-  const account = !device || !has(device, 'wifi');
-  return [
-    ...(account && kind === 'openshock' && api.kind === 'http' ? [{ at: 'hub', label: BRIDGE }] : []),
-    ...(usb ? [{ at: 'usb', label: wayLabel.usb }] : []),
-    ...(!account ? [] : kind === 'pishock' ? [{ at: 'wifi', label: wayLabel.wifi }] : [{ at: 'wifi', label: OPENSHOCK_APP }, { at: 'server', label: t('Otro servidor', 'Another server') }]),
-  ];
-}
-/** With one way there is nothing to choose, so its step comes at once. */
-export const waysHref = (base: readonly string[], ways: readonly Way[]) => hrefTo(...base, ...(ways.length === 1 ? [ways[0]!.at] : []));
-
 /** `at` is what comes after `#/devices/add`. */
 export function Add({ api, userId, at, back, onDone, onBand }: { api: ApiClient; userId: string; at: readonly string[]; back: Back; onDone: Done; onBand: () => void }) {
   const base = ['devices', 'add'];
@@ -116,11 +95,6 @@ function PlugIntoPhone({ back }: { back: Back }) {
       )}
     </Under>
   );
-}
-
-export function useBand() {
-  useChanges(band);
-  return band;
 }
 
 function AddBand({ back, onDone }: { back: Back; onDone: () => void }) {

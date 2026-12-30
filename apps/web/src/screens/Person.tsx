@@ -14,7 +14,8 @@ import { ConfirmSheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { Switch } from '../ui/switch';
 import { ruleOf } from '../ui/warn';
-import { devicesText, Editor, GENERAL, GENERAL_TITLE, heldText, SAVED, summary, type Level } from './Permissions';
+import { devicesText, Editor, GENERAL, GENERAL_TITLE, heldText, SAVED, type Level } from './Permissions';
+import { summary } from './summary';
 
 type OnDevice = PersonView['devices'][number];
 /** Someone in one space or more of the same owner. Each space has its devices and its general permission. */

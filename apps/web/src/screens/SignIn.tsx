@@ -5,8 +5,8 @@ import { Brand } from '../ui/icons';
 import { language, LANGUAGES, setLanguage, t } from '../ui/language';
 import { placeInHash } from '../ui/screen';
 import { CodeForm } from './Welcome';
-import { LegalLinks } from './Legal';
 import { Offer } from './Accept';
+import { LegalLinks } from './LegalLinks';
 
 /** Signed-out view: Clerk's sign-in, in the house colours. With an invitation, who sends it and what it allows. `consent` is on the way to authorising an integration. */
 export function SignIn({ auth, invitation, consent }: { auth: Auth; invitation?: InvitationPreview; consent?: boolean }) {

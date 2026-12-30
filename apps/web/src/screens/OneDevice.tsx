@@ -5,8 +5,10 @@ import { cableKeys, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
 import { useKept, useRead } from '../api/kept';
 import { computer } from '../cable/computer';
-import { has } from '../cable/match';
+import { useComputer } from '../cable/together';
+import { canPair, has, hubWay } from '../cable/match';
 import { choiceOf, choose, type Choice } from '../control/way';
+import { waysFor, waysHref } from '../control/ways';
 import { Field, NAMED } from '../ui/field';
 import { BRIDGE, NO_NAME, OPENSHOCK_APP, PAUSED, wayLabel } from '../ui/format';
 import { Icon } from '../ui/icons';
@@ -21,9 +23,9 @@ import { ConfirmSheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { Switch } from '../ui/switch';
 import { EveryoneWarn } from '../ui/warn';
-import { AddWay, waysFor, waysHref } from './Add';
+import { AddWay } from './Add';
 import { Ways, waysNote, waysText } from './Devices';
-import { AT, useComputer } from './ConnectHub';
+import { AT } from './ConnectHub';
 import { HubNetworks, NETWORKS } from './HubWifi';
 import { linkName } from './Link';
 import { PairShocker } from './Pair';
@@ -109,11 +111,6 @@ export function OneDevice({ api, userId, device, at, general, onWarn, onChange, 
     </Under>
   );
 }
-
-/** Its Wi-Fi is a hub that has this server as its own. */
-const hubWay = ({ ways }: Device) => ways.some(({ hub }) => hub);
-/** With an account next to it, the account says how its shocker is called. */
-export const canPair = (device: Device) => device.kind === 'openshock' && (hubWay(device) || (has(device, 'usb') && !has(device, 'wifi')));
 
 const SHOWN = 3;
 /** Who may use it, public links too. What they may do is in Access. */

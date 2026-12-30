@@ -10,28 +10,24 @@ import { canTake, forget, given, leaveOut, needsHomeScreen, renewTaking, take, t
 import { markRead, readNews, unread, type News } from './control/news';
 import { findUpdate, postpone, postponed, type Update } from './control/update';
 import { ControlSession, type ControlState } from './control/session';
+import { useNewer } from './control/version';
+import { waysFor, waysHref } from './control/ways';
 import { Blocked } from './screens/Blocked';
 import { cleanUp } from './api/made';
 import { band, canUseBand } from './control/heart';
 import { Welcome } from './screens/Welcome';
-import { Add, waysFor, waysHref } from './screens/Add';
-import { OneDevice, canPair } from './screens/OneDevice';
-import { Devices, OneBand } from './screens/Devices';
+import { Access, Account, Add, Devices, getReady, Integrations, OneBand, OneDevice, OneProgram, Uses } from './screens/later';
 import { Shared } from './screens/Shared';
 import { Control } from './screens/Control';
 import { later, Worn } from './screens/Worn';
-import { HISTORY, Uses } from './screens/History';
-import { Account } from './screens/Account';
-import { Access } from './screens/Access';
-import { Integrations } from './screens/Integrations';
-import { OneProgram } from './screens/OneProgram';
 import { Entry, Failed, OFFLINE } from './ui/entry';
 import { Brand, Icon } from './ui/icons';
 import { computer } from './cable/computer';
 import { toPair } from './cable/keys';
-import { useTogether } from './screens/ConnectHub';
+import { canPair } from './cable/match';
+import { useTogether } from './cable/together';
 import type { Done } from './screens/Setup';
-import { listText, pageLabel, PAUSED, untilTime } from './ui/format';
+import { HISTORY, listText, pageLabel, PAUSED, untilTime } from './ui/format';
 import { t } from './ui/language';
 import { ConfirmSheet } from './ui/sheet';
 import { ShellContext, StopFailed, Toast } from './ui/shell';
@@ -127,6 +123,7 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   useEffect(() => void (api.kind !== 'offline' && readNews().then(setReleases)), []);
   const [update, setUpdate] = useState<Update | null>(null);
   const [hidden, setHidden] = useState(false);
+  const [stale, setStale] = useState(false);
   /** Whether this person takes notifications here. */
   const [taking, setTaking] = useState<Taking>(null);
   const [allowed, setAllowed] = useState(permission);
@@ -229,6 +226,15 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
   /** The one whose stop needs a word, if any. */
   const unstopped = [...others, ...left].find(({ state }) => state.stop !== 'idle' || state.stopUnconfirmed);
   const troubled = live && (live.stop !== 'idle' || live.stopUnconfirmed) ? session : (unstopped ?? session);
+
+  /** Asked each time: a stop that is confirmed may change nothing on the screen, and then nobody draws it again. */
+  const isRunning = () => [session, ...others, ...left].some((s) => s && (!s.settled() || s.state.busy));
+  // What is typed is on the screens under a page, or says itself that it stays.
+  const newer = useNewer(() => api.kind === 'http' && !asked.at.length && !sheet && !isRunning() && computer.canRest() && band.state.link === 'off');
+  // The devices go first.
+  const busy = useRef((): boolean => true);
+  busy.current = () => !devices || isRunning();
+  useEffect(() => getReady(asked.page, api.kind === 'offline', () => busy.current()), []);
 
   // What a sheet covers cannot be touched, and that is where whatever goes on by itself is stopped.
   useEffect(() => void (sheet && session?.release()), [sheet]);
@@ -477,6 +483,14 @@ export function App({ api, auth, joined }: { api: ApiClient; auth: Auth; joined?
           <span class="strip-actions">
             <a href={update.url}>{t('Descargar', 'Download')}</a>
             <button onClick={() => (postpone(update), setHidden(true))}>{t('Luego', 'Later')}</button>
+          </span>
+        </aside>
+      ) : newer && !stale && !live?.holding ? (
+        <aside class="strip" aria-label={t('Actualización', 'Update')}>
+          <b>{t('Hay una versión nueva.', 'There is a new version.')}</b>
+          <span class="strip-actions">
+            <button onClick={() => location.reload()}>{t('Actualizar', 'Update')}</button>
+            <button onClick={() => setStale(true)}>{t('Luego', 'Later')}</button>
           </span>
         </aside>
       ) : device.owner && device.worn && device.linked && noticeUndecided(device) ? (

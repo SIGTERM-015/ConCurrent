@@ -5,9 +5,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { HIGHEST_RADIO, type Radio } from '@concurrent/core';
 import { z } from 'zod';
 import { ApiError, type ApiClient, type Device } from '../api/client';
-import { DeviceError, SetUpRun, type Choice, type Work } from '../cable/connect';
+import { DeviceError, readMine, SetUpRun, type Choice, type Owned, type Work } from '../cable/connect';
 import { between } from '../cable/keys';
 import { freeName, has, newRadio, planFor, USUAL, wasOf, type Pair, type Plan, type Radios, type SetUp, type Was } from '../cable/match';
+import type { CableRequest } from '../control/asked';
 import { appIntent } from '../control/notice';
 import { CheckRow } from '../ui/check';
 import { Entry, Failed, WayBack } from '../ui/entry';
@@ -20,20 +21,6 @@ import { Row } from '../ui/row';
 import { useSaving } from '../ui/saving';
 import { SelectRow } from '../ui/select';
 import { theme, vision } from '../ui/theme';
-
-/** `state` is a word that proves the answer is to the question of the app. */
-export type CableRequest = { state: string; hub: SetUp; phone: string; nightly: boolean };
-
-export function cableRequest(search: string): CableRequest | null {
-  const query = new URLSearchParams(search);
-  const state = query.get('cable') ?? '', shockers = query.get('shockers') ?? '';
-  const name = z.enum(['Next', 'Lite', 'Hub']).catch('Hub').parse(query.get('hub'));
-  if (!/^[\w-]{16,128}$/.test(state)) return null;
-  const rest = { state, phone: query.get('phone')?.trim().slice(0, 128) || t('Móvil', 'Phone'), nightly: query.get('app') === 'nightly' };
-  if (query.get('firmware') === 'openshock') return { ...rest, hub: { firmware: 'openshock', name } };
-  if (!/^\d{1,10}(,\d{1,10})*$/.test(shockers)) return null;
-  return { ...rest, hub: { firmware: 'pishock', name, shockers: [...new Set(shockers.split(',').map(Number))] } };
-}
 
 export type CableKey = Pair & { key: string };
 /** The way back into the app, with the keys on board. Only our own app can take it. */
@@ -91,23 +78,6 @@ export function Cable({ api, request }: { api: ApiClient; request: CableRequest 
   );
 }
 
-type Read = { devices: Device[]; radios: Radios };
-/** What this person has now, and how each OpenShock is called by radio. */
-export async function readMine(api: ApiClient): Promise<Read> {
-  const devices = (await api.devices()).filter((d) => d.owner);
-  const radios = devices
-    .filter((d) => d.kind === 'openshock')
-    .map(async ({ id }) => {
-      // An account that cannot be read now says nothing.
-      const radio = await api.radio(id).catch((e) => {
-        if (e instanceof ApiError) return null;
-        throw e;
-      });
-      return [id, radio] as const;
-    });
-  return { devices, radios: Object.fromEntries(await Promise.all(radios)) };
-}
-
 type PairingProps = {
   api: ApiClient;
   hub: SetUp;
@@ -129,7 +99,7 @@ type PairingProps = {
 };
 
 export function Pairing({ api, hub, known, only, alone = false, onConnect, onNothing, onOther, home, frame }: PairingProps) {
-  const [read, setRead] = useState<Read | null>(null);
+  const [read, setRead] = useState<Owned | null>(null);
   const [failed, setFailed] = useState<unknown>(null);
   const { busy, error, setError, run } = useSaving();
   /** What waits for a yes, because a device did not confirm its stop. */
@@ -291,7 +261,7 @@ export function Pairing({ api, hub, known, only, alone = false, onConnect, onNot
 }
 
 /** Whether one of these shockers is another device already. */
-function taken(choices: readonly Choice[], { devices, radios }: Read): string | null {
+function taken(choices: readonly Choice[], { devices, radios }: Owned): string | null {
   for (const { device, shocker, model } of choices) {
     const all = devices.filter((d) => {
       const radio = radios[d.id];

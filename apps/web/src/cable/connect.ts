@@ -1,11 +1,11 @@
 // What a set-up of a hub on USB does once every shocker has its device: it makes the ones that are new and gives each one a
 // key. Both are of use only to whoever has the hub, so what fails halfway is taken back.
 import type { DeviceKeyCreated, DriverKind } from '@concurrent/core';
-import type { ApiClient, Device } from '../api/client';
+import { ApiError, type ApiClient, type Device } from '../api/client';
 import { explain, Explained } from '../api/errors';
 import { Begun, NewDevices } from '../api/made';
 import { between, toPair } from './keys';
-import { has, type Pair } from './match';
+import { has, type Pair, type Radios } from './match';
 
 /** A shocker and its device: one that is there, or a new one with this name. */
 /** `fresh` is one whose shocker has to learn its number. */
@@ -131,4 +131,21 @@ export class SetUpRun {
     await this.running;
     return (await this.made.undo()) || this.changed;
   }
+}
+
+export type Owned = { devices: Device[]; radios: Radios };
+/** What this person has now, and how each OpenShock is called by radio. */
+export async function readMine(api: ApiClient): Promise<Owned> {
+  const devices = (await api.devices()).filter((d) => d.owner);
+  const radios = devices
+    .filter((d) => d.kind === 'openshock')
+    .map(async ({ id }) => {
+      // An account that cannot be read now says nothing.
+      const radio = await api.radio(id).catch((e) => {
+        if (e instanceof ApiError) return null;
+        throw e;
+      });
+      return [id, radio] as const;
+    });
+  return { devices, radios: Object.fromEntries(await Promise.all(radios)) };
 }

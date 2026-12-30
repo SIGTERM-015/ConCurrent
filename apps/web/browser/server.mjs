@@ -96,6 +96,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     nightly: false,
     /** Who runs the server, which gives it a privacy page and terms. */
     contact: null,
+    /** The addresses that never get an answer. */
+    hangs: null,
     /** What is new, by release. A build that is no release has none. */
     news: null,
     /** Seconds a sign-in token lasts. */
@@ -121,7 +123,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     reset() {
       for (const s of [...w.sockets, ...w.cables]) s.ws.terminate();
       Object.assign(w, {
-        dist, nightly: false, contact: null, news: null, tokenLife: 60, providerError: null, noServer: false, shockers: SHOCKERS, stopRefused: null, requests: [], messages: [], violations: [], warning: false,
+        dist, nightly: false, contact: null, hangs: null, news: null, tokenLife: 60, providerError: null, noServer: false, shockers: SHOCKERS, stopRefused: null, requests: [], messages: [], violations: [], warning: false,
         general: null, asks: null, uses: [], historyPage: 50, integrations: [], pushes: [], spaces: [], devices: [], connections: [], hubs: new Map(), keys: [], cables: new Set(), answers: [], members: [], invitations: new Map(), revoked: [], outputs: new Map(), sockets: new Set(),
       });
     },
@@ -760,6 +762,7 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return json(fail(500, 'internal_error'));
       }
     }
+    if (w.hangs?.test(url.pathname)) return;
     // Assets, with the single-page fallback of the real deployment.
     if (url.pathname === '/news.json' && w.news) return res.end(JSON.stringify(w.news));
     const asset = new URL('.' + url.pathname, w.dist);

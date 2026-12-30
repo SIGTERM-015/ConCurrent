@@ -2,7 +2,8 @@ import type { Grant } from '@concurrent/core';
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../api/client';
 import { ruleOf } from '../ui/warn';
-import { allowsMore, devicesText, NO_ACCESS, offers, samePermission, summary } from './Permissions';
+import { allowsMore, devicesText, NO_ACCESS, samePermission } from './Permissions';
+import { offers, summary } from './summary';
 
 const grant = (change: Partial<Grant> = {}): Grant => ({ ...NO_ACCESS, vibrate: true, maxIntensity: 40, ...change });
 

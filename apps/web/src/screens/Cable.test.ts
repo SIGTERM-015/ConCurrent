@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { cableIntent, cableRequest, clash, type CableRequest } from './Cable';
+import { cableRequest, type CableRequest } from '../control/asked';
+import { cableIntent, clash } from './Cable';
 
 const search = '?cable=nonce-of-the-cable&hub=Next&shockers=420,421&phone=Pixel%209';
 const request: CableRequest = { state: 'nonce-of-the-cable', hub: { firmware: 'pishock', name: 'Next', shockers: [420, 421] }, phone: 'Pixel 9', nightly: false };

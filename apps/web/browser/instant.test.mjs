@@ -57,3 +57,40 @@ it('selects none of its own words, but does select a code to copy', async () => 
   await page.getByRole('button', { name: 'Crear enlace' }).tap();
   expect(await selected(page.locator('.code'))).toBe([...w.invitations.keys()][0]);
 });
+
+it('shows a screen whose code comes just as it is opened', async () => {
+  w.seed();
+  // What the page does after it draws comes late, as on a slow phone, so the code is there before the screen looks for it.
+  const init = `window.__quiet = []; window.requestIdleCallback = (act) => window.__quiet.push(act);
+    const later = window.setTimeout; window.requestAnimationFrame = (act) => later(() => act(performance.now()), window.__slow ?? 0);
+    window.setTimeout = (act, ms, ...rest) => later(act, window.__slow && ms <= 100 ? window.__slow : ms, ...rest);`;
+  const page = await open(PHONE, { init });
+  await linked(page);
+  let bring;
+  const there = new Promise((resolve) => (bring = resolve));
+  await page.route(/\/assets\/Devices-/, async (route) => (await there, route.continue()));
+  const asked = page.waitForRequest(/\/assets\/Devices-/);
+  await page.evaluate(() => window.__quiet.splice(0).forEach((act) => act()));
+  await asked;
+  await page.evaluate(() => void (window.__slow = 1500));
+  await page.locator('.nav button', { hasText: 'Aparatos' }).tap();
+  bring();
+  await page.getByRole('link', { name: /^Collar/ }).waitFor();
+});
+
+it('says that a screen did not come without a network, brings it by itself when there is one, and leaves Control as it was', async () => {
+  const { space, device } = w.seed();
+  w.lend(space, 'vera', { [device.id]: GRANT });
+  const page = await open(PHONE, { init: 'window.requestIdleCallback = () => 0;' });
+  await linked(page);
+  await page.context().setOffline(true);
+  const go = (name) => page.locator('.nav button', { hasText: name }).tap();
+  await go('Acceso');
+  await page.getByRole('heading', { name: 'Sin conexión' }).waitFor();
+  await go('Control');
+  await page.locator('.touch').waitFor();
+  await go('Acceso');
+  await page.getByRole('heading', { name: 'Sin conexión' }).waitFor();
+  await page.context().setOffline(false);
+  await page.getByRole('link', { name: /^Vera/ }).waitFor({ timeout: 15_000 });
+});

@@ -41,6 +41,10 @@ export type Plan = {
 };
 
 export const has = (device: Pick<Mine, 'ways'>, way: 'usb' | 'wifi') => device.ways.some((one) => one.way === way);
+/** Its Wi-Fi is a hub that has this server as its own. */
+export const hubWay = ({ ways }: Device) => ways.some(({ hub }) => hub);
+/** With an account next to it, the account says how its shocker is called. */
+export const canPair = (device: Device) => device.kind === 'openshock' && (hubWay(device) || (has(device, 'usb') && !has(device, 'wifi')));
 const isOf = (kind: DriverKind, { model }: Pick<Pair, 'model'>) => (model === undefined) === (kind === 'pishock');
 
 /** What this browser wrote down of the devices whose change of firmware did not end. */

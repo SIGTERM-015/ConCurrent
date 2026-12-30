@@ -2,20 +2,17 @@
 import './old-names';
 import { render } from 'preact';
 import { ApiError, HttpClient, loadConfig, loadInvitation } from './api/client';
-import { DemoClient } from './api/demo';
-import { OfflineClient } from './api/offline';
 import { explain } from './api/errors';
 import { demoAuth, guestAuth, invitationIn, offlineAuth, type Auth } from './auth';
 import { startClerk } from './auth/clerk';
 import { App } from './App';
 import { canSetUp, noteApp, tellLooks, whereItWaits } from './control/notice';
+import { cableRequest, widgetRequest } from './control/asked';
+import { version } from './control/version';
 import { Accept } from './screens/Accept';
-import { Legal, legalPage } from './screens/Legal';
-import { Authorize } from './screens/Authorize';
-import { Cable, cableRequest } from './screens/Cable';
-import { HubInApp } from './screens/HubInApp';
+import { Authorize, Cable, HubInApp, Legal, Widget } from './screens/later';
+import { legalPage } from './screens/LegalLinks';
 import { SignIn } from './screens/SignIn';
-import { widgetRequest, Widget } from './screens/Widget';
 import { Entry, Failed } from './ui/entry';
 import { applyGrain, makeInk } from './ui/ink';
 import { language, t } from './ui/language';
@@ -41,7 +38,10 @@ const open = (auth: Auth, joined?: string) => {
   const button = auth.kind === 'clerk' && new URLSearchParams(location.search).has('button');
   render(widget || button ? <Widget api={api} request={widget} /> : <App api={api} auth={auth} joined={joined} />, root);
 };
-const demo = () => render(<App api={new DemoClient()} auth={demoAuth} />, root);
+const demo = async () => {
+  const { DemoClient } = await import('./api/demo');
+  render(<App api={new DemoClient()} auth={demoAuth} />, root);
+};
 
 function fail(error: unknown) {
   console.error(error);
@@ -88,7 +88,7 @@ async function account(): Promise<Auth | null> {
   } catch (error) {
     // `vite dev` with no Worker behind it. A deployment never falls back to the demo by itself.
     if (!import.meta.env.DEV) throw error;
-    demo();
+    await demo();
     return null;
   }
   if (config.clerkPublishableKey) return startClerk(config.clerkPublishableKey);
@@ -99,11 +99,11 @@ async function account(): Promise<Auth | null> {
 async function start() {
   const legal = legalPage();
   if (legal) return render(<Legal page={legal} />, root);
+  if (!consent) makeInk();
   const code = invitationIn(location.pathname);
   if (code) return join(code);
-  if (!consent && new URLSearchParams(location.search).has('demo')) return demo();
-  if (!consent) makeInk();
   try {
+    if (!consent && new URLSearchParams(location.search).has('demo')) return await demo();
     const auth = await account();
     if (auth?.signedIn()) open(auth);
     else if (auth) render(<SignIn auth={auth} consent={consent} />, root);
@@ -119,14 +119,14 @@ applyGrain();
 // The pages that the app carries: the one that sets up the hub on its cable, and the panel for when there is no network. They ask
 // nobody for anything.
 if (window.concurrentCable) render(<HubInApp cable={window.concurrentCable} />, root);
-else if (window.concurrentHub) render(<App api={new OfflineClient(window.concurrentHub)} auth={offlineAuth} />, root);
-else {
+else if (window.concurrentHub) {
+  const hub = window.concurrentHub;
+  void import('./api/offline').then(({ OfflineClient }) => render(<App api={new OfflineClient(hub)} auth={offlineAuth} />, root), fail);
+} else {
   noteApp();
   const tell = () => void tellLooks().catch(console.error);
   tell();
   onTheme(tell);
   void start();
-  if ('serviceWorker' in navigator && import.meta.env.PROD) {
-    addEventListener('load', () => void navigator.serviceWorker.register('/sw.js'));
-  }
+  if (import.meta.env.PROD) version.follow();
 }

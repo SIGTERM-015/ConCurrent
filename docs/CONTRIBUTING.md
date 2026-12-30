@@ -90,6 +90,7 @@ How the app looks and speaks, and why. The code is in `apps/web/src`: `screens` 
 ### Screens
 
 - Something with steps, or with a list of its own, is a screen with an address and a way back. A sheet over the screen is for one short choice or to confirm something that cannot be undone.
+- A screen that Control does not draw goes in `apps/web/src/screens/later.ts`, so that the page opens without it. What Control needs of such a screen goes in a file of its own, or the whole screen comes along. Something that would be lost if the page loaded again says so with `useStay` ([why](developers/architecture.md#what-the-page-loads-and-new-versions)).
 - Few things at once. What is seldom used goes one level down, folded or on its own screen, and a symbol is enough for what everybody knows.
 - What cannot be undone is not beside what is done every day, nor looks like it. **Sign out** is at the end of **Your account**, and **Delete account** is in its **Profile**, in crimson.
 - What works for one device works for several: inviting, permissions, and one finger on the print, where the level is relative to the maximum of each.
