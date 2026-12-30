@@ -116,6 +116,15 @@ They are variables in `apps/web/src/styles.css`, light and dark.
 
 **Your account** has **Colours**, in **Accessibility**, for who sees them differently. `cvd` keeps shock apart from the rest for protanopia, deuteranopia and tritanopia, whole or partial. One palette does it for the three, so there is one choice. `achroma` is for who sees no colour, and there the print of a shock is also torn. Only the inks of Control change. `apps/web/src/ui/sight.test.ts` measures every pair of colours as each of those eyes sees it, in light and dark, and `apps/web/browser/sight.test.mjs` does it on the print as it is drawn. These are simulations: nobody who is colour-blind has tried them yet.
 
+### The print
+
+`apps/web/src/ui/ink.ts` draws it, on the same thread that reads the finger, so what it costs is felt.
+
+- It is worked out once, a few rows at a time while the page waits for the server, and each ink is painted when nothing else happens. Without that, the first drawing on a slow phone takes most of a second.
+- Each line of it moves on its own, so a frame is a strip for every three pixels. Only what will have ink is drawn, and the edge where the ink fades is an image made once: a gradient on each frame cost as much as all the strips.
+- Putting the pixels together in JavaScript was tried. In Chromium it wins a little without a graphics card, and takes about five times longer with one that is emulated. None of this was measured on a phone.
+- Before changing it, draw the same states with the old file and the new one, in light and dark and with Shock, and compare the pixels.
+
 ### For everybody
 
 - `apps/web/browser/a11y.test.mjs` opens every main screen on a phone and on a desktop, with the WCAG 2.2 AA rules of axe. A new screen goes in its tour.

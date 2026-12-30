@@ -17,7 +17,7 @@ import { HubInApp } from './screens/HubInApp';
 import { SignIn } from './screens/SignIn';
 import { widgetRequest, Widget } from './screens/Widget';
 import { Entry, Failed } from './ui/entry';
-import { applyGrain } from './ui/ink';
+import { applyGrain, makeInk } from './ui/ink';
 import { language, t } from './ui/language';
 import { startSky } from './ui/sky';
 import { onTheme, startTheme } from './ui/theme';
@@ -102,6 +102,7 @@ async function start() {
   const code = invitationIn(location.pathname);
   if (code) return join(code);
   if (!consent && new URLSearchParams(location.search).has('demo')) return demo();
+  if (!consent) makeInk();
   try {
     const auth = await account();
     if (auth?.signedIn()) open(auth);
