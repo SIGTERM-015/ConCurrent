@@ -21,6 +21,7 @@ export function configFor(config, { name, domains, databaseId, certificates = ''
 			DB: { ...env.DB, id: databaseId },
 			SESSIONS: { ...env.SESSIONS, worker: name },
 			HUBS: { ...env.HUBS, worker: name },
+			ACCOUNTS: { ...env.ACCOUNTS, worker: name },
 			ANDROID_CERT_SHA256: { type: 'text', value: certificates },
 			CONTACT: { type: 'text', value: contact },
 		},

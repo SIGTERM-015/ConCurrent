@@ -10,6 +10,7 @@ const built = {
 		DB: { type: 'd1', name: 'concurrent' },
 		SESSIONS: { type: 'durable-object', worker: 'concurrent', exportName: 'DeviceSession' },
 		HUBS: { type: 'durable-object', worker: 'concurrent', exportName: 'HubSession' },
+		ACCOUNTS: { type: 'durable-object', worker: 'concurrent', exportName: 'AccountBudget' },
 		ANDROID_CERT_SHA256: { type: 'text', value: '' },
 	},
 };
@@ -24,6 +25,7 @@ test('a deployment gets its own name, domains and database, and keeps the rest o
 			DB: { type: 'd1', name: 'concurrent', id: 'uuid' },
 			SESSIONS: { type: 'durable-object', worker: 'other', exportName: 'DeviceSession' },
 			HUBS: { type: 'durable-object', worker: 'other', exportName: 'HubSession' },
+			ACCOUNTS: { type: 'durable-object', worker: 'other', exportName: 'AccountBudget' },
 			ANDROID_CERT_SHA256: { type: 'text', value: 'AA:BB' },
 			CONTACT: { type: 'text', value: 'us@a.example' },
 		},

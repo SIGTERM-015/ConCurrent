@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { grantOn, InvitationSchema, isOver, meet, OWNER_GRANT, strictestWarn, type Device, type Grant, type Space, type Standing } from '@concurrent/core';
 import type { Actor, AuthEnv } from './auth';
 import { grantOf, readGrant } from './permissions';
+import type { AccountBudget } from './account-budget';
 import type { HubSession } from './hub-session';
 import type { DeviceSession } from './session';
 
@@ -19,6 +20,7 @@ export type Env = AuthEnv & {
   DB: D1Database;
   SESSIONS: DurableObjectNamespace<DeviceSession>;
   HUBS: DurableObjectNamespace<HubSession>;
+  ACCOUNTS: DurableObjectNamespace<AccountBudget>;
   ASSETS?: Fetcher;
 };
 export type AppEnv = { Bindings: Env; Variables: { actor: Actor } };

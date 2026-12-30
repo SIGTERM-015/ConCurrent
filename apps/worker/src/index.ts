@@ -3,6 +3,7 @@ import { app } from './app';
 import { sweepKeys } from './keys';
 import { sweep } from './oauth';
 
+export { AccountBudget } from './account-budget';
 export { HubSession } from './hub-session';
 export { DeviceSession } from './session';
 

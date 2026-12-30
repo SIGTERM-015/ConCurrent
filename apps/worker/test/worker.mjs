@@ -162,7 +162,7 @@ export async function startWorker(extraBindings = {}) {
       script: bundle.outputFiles[0].text,
       compatibilityDate: '2026-12-01',
       d1Databases: ['DB'],
-      durableObjects: { SESSIONS: { className: 'DeviceSession', useSQLite: true }, HUBS: { className: 'HubSession', useSQLite: true } },
+      durableObjects: { SESSIONS: { className: 'DeviceSession', useSQLite: true }, HUBS: { className: 'HubSession', useSQLite: true }, ACCOUNTS: { className: 'AccountBudget', useSQLite: true } },
       bindings: {
         CLERK_PUBLISHABLE_KEY: publishableKey,
         CREDENTIALS_KEY: randomBytes(32).toString('base64'),

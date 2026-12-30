@@ -19,6 +19,8 @@ Until 1.0.0, stable is the public beta: a minor release may change the API or th
 
 No file in the repository holds a version. The workflow stamps it into the bundle as the `VERSION` binding, and `/healthz` reports it with its channel. The Releases page is the changelog.
 
+A new Durable Object goes out in a release before the one that uses it, or nobody can go back from it: Cloudflare takes no Worker without a Durable Object that the server has.
+
 ## What a release contains
 
 `concurrent-<version>.tar.gz`, the Build Output of `pnpm build` (both the Worker bundle `bundle/index.js` and the compiled web app `assets/index.html`, verified by the release workflow before publishing), `concurrent-<version>.apk` (the signed Android APK, when the app changed and the `ANDROID_KEYSTORE_*` secrets are configured; see [Android](android.md)), plus `news.json` (see [What is new](#what-is-new)), `SHA256SUMS` and build provenance attestations. When the app is the same as in an earlier release of the channel, there is no APK and the notes link to the one that has it. The app carries the web app of its release for the offline panel, and only a change in `apps/android` or in the rules of that panel (`offline.ts` and `hub-device.ts` in `apps/web/src/api`) makes a new one, so any other change of the web app reaches the panel with the next APK.

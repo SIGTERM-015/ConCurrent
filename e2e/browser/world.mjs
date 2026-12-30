@@ -45,7 +45,7 @@ export async function startWorld({ version } = {}) {
 			compatibilityDate: config.compatibilityDate,
 			compatibilityFlags: config.compatibilityFlags,
 			d1Databases: ['DB'],
-			durableObjects: { SESSIONS: { className: 'DeviceSession', useSQLite: true }, HUBS: { className: 'HubSession', useSQLite: true } },
+			durableObjects: { SESSIONS: { className: 'DeviceSession', useSQLite: true }, HUBS: { className: 'HubSession', useSQLite: true }, ACCOUNTS: { className: 'AccountBudget', useSQLite: true } },
 			assets: {
 				directory: fileURLToPath(new URL('assets/', output)),
 				binding: 'ASSETS',
