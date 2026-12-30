@@ -51,7 +51,7 @@ function appWords() {
 /** What the model answered, and which pull requests it tells, when all of it can be shown as it is. Whoever writes a pull request must not get a link or a mention in here. */
 export function newsIn(answer) {
 	const { news } = JSON.parse(answer);
-	const good = (text, max) => typeof text === 'string' && text.trim() !== '' && text.length <= max && !/[<>[\]`*@\n]|https?:|www\./.test(text);
+	const good = (text, max) => typeof text === 'string' && text.trim() !== '' && text.length <= max && !/[<>[\]`*@\n]|https?:|www\./i.test(text);
 	if (!Array.isArray(news) || news.length > MOST) throw new Error('it is no list of news');
 	const told = [...new Set(news.flatMap(({ from }) => (Array.isArray(from) ? from : [])))];
 	const shown = news.map(({ en, es }) => {
