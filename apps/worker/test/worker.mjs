@@ -268,9 +268,15 @@ export async function until(check, ms = 5000) {
   throw new Error('Timed out waiting for ' + check);
 }
 
+/** The limits count by the minute, and one that is about to end would begin the count again. */
+export async function minuteWithRoom() {
+  const gone = Date.now() % 60_000;
+  if (gone > 45_000) await sleep(60_000 - gone);
+}
+
 /** Calls a webhook as its sender does. */
-export function fire({ mf }, { id, secret }, payload, { timestamp = Math.floor(Date.now() / 1000), nonce = randomUUID() } = {}) {
+export function fire({ mf }, { id, secret }, payload, { timestamp = Math.floor(Date.now() / 1000), nonce = randomUUID(), address = '192.0.2.1' } = {}) {
   const body = JSON.stringify(payload);
   const v1 = createHmac('sha256', secret).update(`${timestamp}.${nonce}.${body}`).digest('hex');
-  return mf.dispatchFetch(origin + '/hooks/' + id, { method: 'POST', body, headers: { 'X-Concurrent-Signature': `t=${timestamp},n=${nonce},v1=${v1}` } });
+  return mf.dispatchFetch(origin + '/hooks/' + id, { method: 'POST', body, headers: { 'CF-Connecting-IP': address, 'X-Concurrent-Signature': `t=${timestamp},n=${nonce},v1=${v1}` } });
 }

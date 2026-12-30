@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { cableKey } from './cable.mjs';
-import { grant, setup, sleep, token } from './faults.mjs';
-import { origin } from './worker.mjs';
+import { grant, setup, token } from './faults.mjs';
+import { fire, minuteWithRoom, origin } from './worker.mjs';
 
 // What nobody but the owner may do, and what has to be refused at the door.
 const b = setup({ GUEST_TOKEN_SECRET: 'a-fixed-secret-for-this-test' });
@@ -107,14 +107,15 @@ it('an invitation is revoked through its own space only', async () => {
   await w.json(f.device, 'cg_' + id);
 });
 
-it('one address calls webhooks 120 times a minute, and registers 30 programs', async () => {
-  // A minute that is about to end would begin the count again.
-  if (Date.now() % 60_000 > 50_000) await sleep(60_000 - (Date.now() % 60_000));
+it('one address calls webhooks without a good signature 120 times a minute, and registers 30 programs', async () => {
+  await minuteWithRoom();
+  // It looks signed.
+  const signature = { 'X-Concurrent-Signature': `t=${Math.floor(Date.now() / 1000)},n=nonce-of-this-test,v1=${'0'.repeat(64)}` };
   const statuses = async (path, times, body) => {
-    const all = await Promise.all(Array.from({ length: times }, () => post(path, body, { 'CF-Connecting-IP': '203.0.113.7', 'Content-Type': 'application/json' }).then((r) => r.status)));
+    const all = await Promise.all(Array.from({ length: times }, () => post(path, body, { 'CF-Connecting-IP': '203.0.113.7', 'Content-Type': 'application/json', ...signature }).then((r) => r.status)));
     return all.reduce((count, status) => ({ ...count, [status]: (count[status] ?? 0) + 1 }), {});
   };
   expect(await statuses('/hooks/nobody', 123, '{}')).toEqual({ 401: 120, 429: 3 });
   expect(await statuses('/oauth/register', 32, JSON.stringify({ redirect_uris: ['https://app.example/'] }))).toEqual({ 201: 30, 429: 2 });
-  expect((await post('/hooks/nobody', '{}', { 'CF-Connecting-IP': '203.0.113.8' })).status).toBe(401);
+  expect((await post('/hooks/nobody', '{}', { 'CF-Connecting-IP': '203.0.113.8', ...signature })).status).toBe(401);
 }, 40_000);

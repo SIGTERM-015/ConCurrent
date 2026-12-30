@@ -27,20 +27,16 @@ export function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export type Verified = { ok: true; timestamp: number; nonce: string } | { ok: false; reason: 'malformed' | 'stale' | 'bad_signature' };
+export type Signature = { timestamp: number; nonce: string; digest: string };
 
-/** Checks format, clock window and digest. Nonce reuse is the caller's job, since it needs storage. */
-export async function verifySignature(
-  secret: string,
-  header: string | undefined,
-  body: string,
-  nowSeconds: number,
-): Promise<Verified> {
+/** Checks the format and the clock window, which needs no secret. Whether it is good, `isSignedWith` says. */
+export function readSignature(header: string | undefined, nowSeconds: number): ({ ok: true } & Signature) | { ok: false; reason: 'malformed' | 'stale' } {
   const match = header?.match(/^t=(\d{1,12}),n=([A-Za-z0-9_-]{16,128}),v1=([0-9a-f]{64})$/);
   if (!match) return { ok: false, reason: 'malformed' };
   const timestamp = Number(match[1]);
-  const nonce = match[2]!;
   if (Math.abs(nowSeconds - timestamp) > TOLERANCE_SECONDS) return { ok: false, reason: 'stale' };
-  const expected = await sign(secret, timestamp, nonce, body);
-  return constantTimeEqual(expected, match[3]!) ? { ok: true, timestamp, nonce } : { ok: false, reason: 'bad_signature' };
+  return { ok: true, timestamp, nonce: match[2]!, digest: match[3]! };
 }
+/** Nonce reuse is the caller's job, since it needs storage. */
+export const isSignedWith = async (secret: string, { timestamp, nonce, digest }: Signature, body: string) =>
+  constantTimeEqual(await sign(secret, timestamp, nonce, body), digest);
