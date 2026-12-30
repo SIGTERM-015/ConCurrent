@@ -364,8 +364,15 @@ export const CableClockSchema = z.strictObject({ type: z.literal('clock'), at: z
 export const CableClockQuestionSchema = z.strictObject({ type: z.literal('clock') });
 /** How the shocker is called from now on. Only for a hub with OpenShock, when its socket opens and on every change. It has no answer. */
 export const CableRadioSchema = RadioSchema.extend({ type: z.literal('radio') });
-/** Whether the hub took the order. A pulse that a newer one replaced before it reached the hub counts as taken. */
-export const CableAnswerSchema = z.strictObject({ n: z.int(), ok: z.boolean() });
+/**
+ * Whether the hub took the order. A pulse that a newer one replaced before it reached the hub counts as taken. `why` is `late` for
+ * a pulse that the network held back, or whose age nobody knows, and that never went to the hub. A no without it is a refusal,
+ * which is also all that older apps say.
+ */
+export const CableAnswerSchema = z.discriminatedUnion('ok', [
+  z.strictObject({ n: z.int(), ok: z.literal(true) }),
+  z.strictObject({ n: z.int(), ok: z.literal(false), why: z.literal('late').optional() }),
+]);
 /** The `detail` of a failure when that answer was no. */
 export const NOT_TAKEN = 'The hub did not take the order';
 

@@ -74,10 +74,10 @@ describe('what comes down the socket', () => {
     to.onMessage({ type: 'clock', at: Date.now() });
     let n = 0;
     for (const message of messages) {
-      to.onMessage({ ...message, ...(message.type !== 'radio' && { n: ++n }), ...('at' in message && { at: Date.now() }) });
+      to.onMessage({ ...message, ...(message.type !== 'radio' && { n: ++n }), ...('at' in message && { at: Date.now() - (message.at === 'late' ? 2000 : 0) }) });
       await vi.advanceTimersByTimeAsync(0);
     }
-    expect(said).toEqual(answers.map((ok, i) => ({ n: i + 1, ok })));
+    expect(said).toEqual(answers.map((answer, i) => ({ n: i + 1, ok: answer === true, ...(answer === 'late' && { why: 'late' }) })));
     expect(lines).toEqual(sent);
     relay.close();
   });

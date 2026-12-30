@@ -209,7 +209,7 @@ class Link {
     if (order.type === 'stop') return this.hub.stop(this.key, answer);
     if (slept) return this.hurry();
     this.compareLater();
-    if (this.isLate(order.at)) return answer(false);
+    if (this.isLate(order.at)) return void from.send({ n, ok: false, why: 'late' });
     this.hub.pulse(this.key, order, answer);
   }
 

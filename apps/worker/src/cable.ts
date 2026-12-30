@@ -117,11 +117,13 @@ export class Cable implements Lane {
   stop() {
     return this.#ask((n) => ({ type: 'stop', n }));
   }
-  answer({ n, ok }: CableAnswer) {
-    const order = this.#waiting.get(n);
+  answer(said: CableAnswer) {
+    const order = this.#waiting.get(said.n);
     if (!order || order.refused) return;
+    const { ok } = said;
     if (ok) return order.settle({ ok });
-    if (order.stop) return order.settle({ ok, error: NOT_TAKEN });
+    // Nobody refused one that came too late, and nobody felt it.
+    if (order.stop || said.why === 'late') return order.settle({ ok, error: NOT_TAKEN });
     // Somebody pressed Stop on that phone, or its hub does not want it.
     order.refused = true;
     clearTimeout(order.timer);

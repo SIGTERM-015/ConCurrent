@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { GONE, plugged } from './cable.mjs';
+import { GONE, LATE, plugged } from './cable.mjs';
 import { grant, setup, sleep, until } from './faults.mjs';
 
 // The vibration before a shock when a way fails: it is not repeated, and without one that arrived there is no shock.
@@ -40,6 +40,15 @@ it.each([
   expect(overUsb(cable)).toEqual([WARNING]);
   expect(overWifi()).toEqual([]);
   expect((await b.w.json(f.device + '/history')).uses).toEqual([]);
+});
+
+it('a warning that came too late to the phone was not felt, so it goes over Wi-Fi before the shock', async () => {
+  const { cable, shock } = await warned((o) => o.type === 'stop' || LATE);
+  expect(await shock()).toMatchObject({ way: 'wifi', mode: 'shock', acknowledgedLevel: 20 });
+  expect(overUsb(cable)).toEqual([WARNING]);
+  expect(overWifi()).toEqual([WARNING, ['shock', 20, 300]]);
+  const [warning, felt] = b.outputs();
+  expect(felt.at - warning.at).toBeGreaterThanOrEqual(990);
 });
 
 it('a shock that fails after its warning goes over Wi-Fi with the time that is left, and no other warning', async () => {

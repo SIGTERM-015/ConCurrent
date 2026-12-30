@@ -7,6 +7,8 @@
   { "name": "more than there is, or less", "hub": "pishock", "messages": [{ "type": "pulse", "mode": "vibrate", "intensity": 101, "ms": 1000, "at": "now" }, { "type": "pulse", "mode": "vibrate", "intensity": -1, "ms": 1000, "at": "now" }], "answers": [false, false], "sent": [] },
   { "name": "another mode or another order", "hub": "pishock", "messages": [{ "type": "pulse", "mode": "burn", "intensity": 30, "ms": 1000, "at": "now" }, { "type": "play", "mode": "vibrate", "intensity": 30, "ms": 1000, "at": "now" }], "answers": [false, false], "sent": [] },
   { "name": "a pulse that does not say when it left", "hub": "pishock", "messages": [{ "type": "pulse", "mode": "vibrate", "intensity": 30, "ms": 1000 }], "answers": [false], "sent": [] },
+  { "name": "a pulse that the network held back, between two that it did not", "hub": "pishock", "messages": [{ "type": "pulse", "mode": "vibrate", "intensity": 31, "ms": 1000, "at": "now" }, { "type": "pulse", "mode": "vibrate", "intensity": 32, "ms": 1000, "at": "late" }, { "type": "pulse", "mode": "vibrate", "intensity": 33, "ms": 1000, "at": "now" }], "answers": [true, "late", true],
+    "sent": ["{\"cmd\":\"operate\",\"value\":{\"id\":420,\"op\":\"vibrate\",\"duration\":1000,\"intensity\":31}}", "{\"cmd\":\"operate\",\"value\":{\"id\":420,\"op\":\"vibrate\",\"duration\":1000,\"intensity\":33}}"] },
   { "name": "too short for OpenShock", "hub": "openshock", "messages": [{ "type": "pulse", "mode": "vibrate", "intensity": 30, "ms": 299, "at": "now" }], "answers": [false], "sent": [] },
   { "name": "every kind of shocker, up to the highest number", "hub": "openshock", "answers": [true, true, true, true, true],
     "messages": [

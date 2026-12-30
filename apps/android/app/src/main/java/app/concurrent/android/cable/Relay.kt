@@ -122,13 +122,18 @@ class Relay(
     }
 
     /** What the server and the panel send: a `CableOrder` of packages/core. */
-    private fun obey(shocker: Address, order: JSONObject, refused: Boolean, answer: (JSONObject) -> Unit) {
+    private fun obey(shocker: Address, order: JSONObject, refused: Boolean, late: Boolean = false, answer: (JSONObject) -> Unit) {
         val n = order.getLong("n")
         val done = { ok: Boolean -> answer(JSONObject().put("n", n).put("ok", ok)) }
         if (order.getString("type") == "stop") return hub.stop(shocker, done)
         val pulse = Pulse(order.getString("mode"), order.getInt("intensity"), order.getInt("ms"))
         val valid = order.getString("type") == "pulse" && pulse.mode in MODES && pulse.level in 0..100 && pulse.ms <= Hub.PULSE_MS
-        if (!valid || refused || clock() < (muted[shocker] ?: 0)) done(false) else hub.pulse(shocker, pulse, done)
+        when {
+            // Also one that came late: what was stopped here must not go on over the other way.
+            !valid || refused || clock() < (muted[shocker] ?: 0) -> done(false)
+            late -> answer(JSONObject().put("n", n).put("ok", false).put("why", "late"))
+            else -> hub.pulse(shocker, pulse, done)
+        }
     }
 
     // The offline panel
@@ -347,8 +352,8 @@ class Relay(
                     // The offline panel begins with what the server last said.
                     "access" -> sync(secret) { onChange() }
                     "radio" -> called(order)
-                    // One that does not say when it left may be of any age. A stop has no age.
-                    else -> obey(shocker, order, !order.has("at") || isLate(order.getLong("at"))) { webSocket.send(it.toString()) }
+                    // Every pulse says when it left. A stop has no age.
+                    else -> obey(shocker, order, !order.has("at"), order.has("at") && isLate(order.getLong("at"))) { webSocket.send(it.toString()) }
                 }
             } catch (_: JSONException) {
                 // Without an answer the server closes, and nothing goes on.
