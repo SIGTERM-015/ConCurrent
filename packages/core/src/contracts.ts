@@ -190,7 +190,7 @@ export const HubInputSchema = z.strictObject({ name: text.max(128) });
 export const HubCreatedSchema = ConnectionViewSchema.extend({ secret: z.string().regex(/^ch_[\w-]{32,}$/) });
 /**
  * GET /api/v1/spaces/:id/hubs/:id. Whether it is connected now, and the version of its firmware when it last was. `pending` is one
- * that got another token and has not come with it yet.
+ * that got a token and has not come with it yet.
  */
 export const HubViewSchema = z.object({ online: z.boolean(), firmware: z.string().nullable(), pending: z.boolean() });
 

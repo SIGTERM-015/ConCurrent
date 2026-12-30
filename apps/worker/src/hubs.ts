@@ -50,6 +50,17 @@ export const hubs = new Hono<AppEnv>();
 const onePath = '/spaces/:spaceId/hubs/:hubId';
 /** How many a hub may have been given without coming with one. The oldest go. */
 const MOST_TOKENS = 8;
+/** How long a hub has to come with a token. A new one may take hours to find a network. The one that it came with has no end. */
+const WAITS_MS = 86_400_000;
+/** In place of the hash of a hub that never came. No token has this one. */
+const NOT_YET = 'none:';
+/** In SQL, whether the token `t` still opens something. One without an end was written by the Worker from before. */
+const waits = (now: string) => `(t.expiresAt IS NULL OR t.expiresAt>${now})`;
+export const sweepHubTokens = (db: D1Database, now: number) =>
+  db.batch([
+    db.prepare('DELETE FROM hub_new_tokens WHERE expiresAt<=?').bind(now),
+    db.prepare('UPDATE hub_new_tokens SET expiresAt=? WHERE expiresAt IS NULL').bind(now + WAITS_MS),
+  ]);
 hubs.put(onePath, async (c) => {
   const space = await spaceFor(c, true);
   const id = z.uuid().safeParse(c.req.param('hubId')).data;
@@ -57,27 +68,29 @@ hubs.put(onePath, async (c) => {
   const { name } = await body(c, HubInputSchema);
   const secret = newSecret(HUB_PREFIX);
   const hash = await hashSecret(secret);
-  const saved = await c.env.DB.prepare(
-    `INSERT INTO connections(id,spaceId,kind,label,createdAt,ciphertext,tokenHash) VALUES (?1,?2,'openshock',?3,?4,'',?5)
-    ON CONFLICT(id) DO UPDATE SET label=?3 WHERE spaceId=?2 AND tokenHash IS NOT NULL
-    RETURNING createdAt,tokenHash=?5 AS made,(SELECT json_group_array(deviceId ORDER BY deviceId) FROM device_connections WHERE connectionId=?1) AS devices`,
-  )
-    .bind(id, space.id, name, new Date().toISOString(), hash)
-    .first<{ createdAt: string; made: number; devices: string }>();
+  const now = Date.now();
+  const db = c.env.DB;
+  const [made] = await db.batch<{ createdAt: string; devices: string }>([
+    db
+      .prepare(
+        `INSERT INTO connections(id,spaceId,kind,label,createdAt,ciphertext,tokenHash) VALUES (?1,?2,'openshock',?3,?4,'','${NOT_YET}' || ?1)
+        ON CONFLICT(id) DO UPDATE SET label=?3 WHERE spaceId=?2 AND tokenHash IS NOT NULL
+        RETURNING createdAt,(SELECT json_group_array(deviceId ORDER BY deviceId) FROM device_connections WHERE connectionId=?1) AS devices`,
+      )
+      .bind(id, space.id, name, new Date(now).toISOString()),
+    db.prepare('INSERT INTO hub_new_tokens(connectionId,hash,expiresAt) SELECT id,?3,?4 FROM connections WHERE id=?1 AND spaceId=?2 AND tokenHash IS NOT NULL').bind(id, space.id, hash, now + WAITS_MS),
+    db.prepare('DELETE FROM hub_new_tokens WHERE connectionId=?1 AND id NOT IN (SELECT id FROM hub_new_tokens WHERE connectionId=?1 ORDER BY id DESC LIMIT ?2)').bind(id, MOST_TOKENS),
+  ]);
+  const saved = made!.results[0];
   // It is something else, or of somebody else.
   if (!saved) throw new HTTPException(404, { message: 'not_found' });
-  if (!saved.made)
-    await c.env.DB.batch([
-      c.env.DB.prepare('INSERT INTO hub_new_tokens(connectionId,hash) VALUES (?,?)').bind(id, hash),
-      c.env.DB.prepare('DELETE FROM hub_new_tokens WHERE connectionId=?1 AND id NOT IN (SELECT id FROM hub_new_tokens WHERE connectionId=?1 ORDER BY id DESC LIMIT ?2)').bind(id, MOST_TOKENS),
-    ]);
   return c.json({ id, kind: 'openshock', label: name, server: null, hub: true, createdAt: saved.createdAt, deviceIds: JSON.parse(saved.devices), secret } satisfies HubCreated);
 });
 hubs.get(onePath, async (c) => {
   const space = await spaceFor(c, true);
   const id = c.req.param('hubId');
-  const row = await c.env.DB.prepare('SELECT EXISTS(SELECT 1 FROM hub_new_tokens WHERE connectionId=?1) AS pending FROM connections WHERE id=?1 AND spaceId=?2 AND tokenHash IS NOT NULL')
-    .bind(id, space.id)
+  const row = await c.env.DB.prepare(`SELECT EXISTS(SELECT 1 FROM hub_new_tokens t WHERE t.connectionId=?1 AND ${waits('?3')}) AS pending FROM connections WHERE id=?1 AND spaceId=?2 AND tokenHash IS NOT NULL`)
+    .bind(id, space.id, Date.now())
     .first<{ pending: number }>();
   if (!row) throw new HTTPException(404, { message: 'not_found' });
   return c.json({ ...(await hubOf(c.env, id).view()), pending: row.pending === 1 } satisfies HubView);
@@ -100,9 +113,9 @@ async function callerOf(c: Context<AppEnv>, header: string) {
   const hash = await hashSecret(token);
   const row = await c.env.DB.prepare(
     `SELECT id,label,NULL AS newer FROM connections WHERE tokenHash=?1
-    UNION ALL SELECT c.id,c.label,t.id FROM hub_new_tokens t JOIN connections c ON c.id=t.connectionId WHERE t.hash=?1`,
+    UNION ALL SELECT c.id,c.label,t.id FROM hub_new_tokens t JOIN connections c ON c.id=t.connectionId WHERE t.hash=?1 AND ${waits('?2')}`,
   )
-    .bind(hash)
+    .bind(hash, Date.now())
     .first<{ id: string; label: string; newer: number | null }>()
     .then(async (row) => {
       if (row?.newer) await renew(c.env, row.id, row.newer, hash);

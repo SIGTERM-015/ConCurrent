@@ -59,7 +59,7 @@ test('applyLocalMigrations applies all SQL migrations once and skips them on a s
 	const dir = mkdtempSync(join(tmpdir(), 'concurrent-migrate-test-'));
 	try {
 		const persistRoot = join(dir, 'state', 'v3');
-		const expected = ['0001_spaces.sql', '0002_connections.sql', '0003_webhooks.sql', '0004_keys.sql', '0005_invitation_links.sql', '0006_invitation_codes.sql', '0007_paused_devices.sql', '0008_worn_devices.sql', '0009_worn_notices.sql', '0010_tell_people.sql', '0011_answers.sql', '0012_oauth.sql', '0013_history.sql', '0014_warning.sql', '0015_cable.sql', '0016_ways.sql', '0017_general_grants.sql', '0018_new_api_keys.sql', '0019_general_warning.sql', '0020_mcp_programs.sql', '0021_shocker_model.sql', '0022_keys_left_behind.sql', '0023_hubs.sql', '0024_paused_people.sql', '0025_hub_new_tokens.sql'];
+		const expected = ['0001_spaces.sql', '0002_connections.sql', '0003_webhooks.sql', '0004_keys.sql', '0005_invitation_links.sql', '0006_invitation_codes.sql', '0007_paused_devices.sql', '0008_worn_devices.sql', '0009_worn_notices.sql', '0010_tell_people.sql', '0011_answers.sql', '0012_oauth.sql', '0013_history.sql', '0014_warning.sql', '0015_cable.sql', '0016_ways.sql', '0017_general_grants.sql', '0018_new_api_keys.sql', '0019_general_warning.sql', '0020_mcp_programs.sql', '0021_shocker_model.sql', '0022_keys_left_behind.sql', '0023_hubs.sql', '0024_paused_people.sql', '0025_hub_new_tokens.sql', '0026_hub_tokens_end.sql'];
 		const first = await applyLocalMigrations({ workerDir: WORKER_DIR, persistRoot });
 		assert.deepEqual(first.applied, expected);
 		assert.deepEqual(first.skipped, []);

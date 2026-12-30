@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { phone } from './cable.mjs';
 import { grant, setup, sleep, token, until } from './faults.mjs';
@@ -17,7 +17,7 @@ it('its owner makes it, and it comes with what it gets over its cable: an addres
   const f = await w.fixture('openshock');
   const made = await make(w, f, undefined, 'Living room');
   expect(made).toMatchObject({ kind: 'openshock', label: 'Living room', server: null, hub: true, deviceIds: [] });
-  expect(await seen(f, made)).toEqual({ online: false, firmware: null, pending: false });
+  expect(await seen(f, made)).toEqual({ online: false, firmware: null, pending: true });
 
   const version = await ask(w, '/1');
   expect(await version.json()).toEqual({ message: 'ConCurrent', data: { version: 'dev', commit: '', currentTime: expect.any(String) } });
@@ -199,6 +199,97 @@ it('another token ends the one before and its socket once the hub comes with it,
   expect((await ask(w, '/1/device/self', { DeviceToken: unused.secret })).status).toBe(401);
   expect(await w.json(f.device)).toMatchObject({ linked: false, ways: [] });
   expect(await w.json(`${f.space}/hubs/${made.id}`, w.owner, 'GET', undefined, 404)).toEqual({ error: 'not_found' });
+});
+
+const DAY = 86_400_000;
+const expiry = async ({ id }) => (await b.w.db.prepare('SELECT expiresAt FROM hub_new_tokens WHERE connectionId=? ORDER BY id').bind(id).all()).results.map((row) => row.expiresAt);
+/** As if they had been made this long before. */
+const age = ({ id }, ms) => b.w.db.prepare('UPDATE hub_new_tokens SET expiresAt=expiresAt-? WHERE connectionId=?').bind(ms, id).run();
+const asks = async ({ secret }) => (await ask(b.w, '/1/device/self', { DeviceToken: secret })).status;
+const daily = async () => (await b.w.mf.getWorker()).scheduled({ cron: '17 4 * * *' });
+
+it('a token that no hub came with ends after a day, and leaves alone the hub that is there', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w);
+  const [late, inTime] = [await make(w, f, made.id), await make(w, f, made.id)];
+  for (const at of await expiry(made)) expect(Math.abs(at - Date.now() - DAY)).toBeLessThan(60_000);
+  await age(made, DAY + 1000);
+  for (const path of ['/1/device/self', '/2/device/assignLCG']) expect((await ask(w, path, { DeviceToken: late.secret })).status, path).toBe(401);
+  expect((await ask(w, '/2/ws/hub', { 'Device-Token': late.secret, Upgrade: 'websocket' })).status).toBe(401);
+  expect(await seen(f, made)).toEqual({ online: true, firmware: VERSION, pending: false });
+  await send(f);
+  expect(hub.closed()).toBeUndefined();
+
+  // One that is a little younger than a day is good, and once the hub came with it it has no end.
+  await age(made, -2 * DAY);
+  await age(made, DAY + 60_000);
+  await start(w, inTime.secret);
+  await until(() => hub.closed() === 1008);
+  expect(await expiry(made)).toEqual([]);
+  await daily();
+  expect(await asks(inTime)).toBe(200);
+});
+
+it('the first token of a hub ends after a day too, and the hub gets another one', async () => {
+  const { w } = b;
+  const f = await w.fixture('openshock');
+  const made = await make(w, f);
+  await age(made, DAY + 1000);
+  expect(await asks(made)).toBe(401);
+  await daily();
+  expect(await expiry(made)).toEqual([]);
+  expect(await w.json(f.space + '/connections')).toMatchObject([{ id: made.id, hub: true }]);
+  const again = await make(w, f, made.id);
+  await start(w, again.secret);
+  expect(await seen(f, made)).toEqual({ online: true, firmware: VERSION, pending: false });
+  expect(await asks(made)).toBe(401);
+});
+
+it('a token from before the tokens ended has a day more, also one that the old Worker writes meanwhile', async () => {
+  const { w } = b;
+  const { f, made } = await onHub(w);
+  const waiting = await make(w, f, made.id);
+  await w.db.prepare('UPDATE hub_new_tokens SET expiresAt=NULL WHERE connectionId=?').bind(made.id).run();
+  await daily();
+  const [at] = await expiry(made);
+  expect(Math.abs(at - Date.now() - DAY)).toBeLessThan(60_000);
+  await w.db.prepare('UPDATE hub_new_tokens SET expiresAt=NULL WHERE connectionId=?').bind(made.id).run();
+  expect((await seen(f, made)).pending).toBe(true);
+  expect(await asks(waiting)).toBe(200);
+});
+
+it('goes on with what the Worker of before wrote for days, and that one with what this one did', async () => {
+  const { w } = b;
+  const { f, made, hub } = await onHub(w);
+  /** Its statements, from 1888fdc. */
+  const old = {
+    first: (space, id, hash) => w.db.prepare("INSERT INTO connections(id,spaceId,kind,label,createdAt,ciphertext,tokenHash) VALUES (?1,?2,'openshock','Old',?3,'',?4)").bind(id, space, new Date().toISOString(), hash).run(),
+    another: (id, hash) => w.db.prepare('INSERT INTO hub_new_tokens(connectionId,hash) VALUES (?,?)').bind(id, hash).run(),
+    find: (hash) =>
+      w.db.prepare('SELECT id,label,NULL AS newer FROM connections WHERE tokenHash=?1 UNION ALL SELECT c.id,c.label,t.id FROM hub_new_tokens t JOIN connections c ON c.id=t.connectionId WHERE t.hash=?1').bind(hash).first(),
+  };
+  const secret = () => 'ch_' + randomUUID().replaceAll('-', '') + 'abcd';
+  const hash = (text) => createHash('sha256').update(text).digest('hex');
+  const [another, first] = [secret(), secret()];
+  await old.another(made.id, hash(another));
+  const id = randomUUID();
+  await old.first(f.space.split('/')[2], id, hash(first));
+  // The new one is back, and its clean-up runs before those hubs come.
+  await daily();
+  await daily();
+  expect(hub.closed()).toBeUndefined();
+  await start(w, another);
+  await until(() => hub.closed() === 1008);
+  await start(w, first);
+  expect(await seen(f, { id })).toEqual({ online: true, firmware: VERSION, pending: false });
+
+  const mine = await make(w, f);
+  expect(await old.find(hash(mine.secret))).toEqual({ id: mine.id, label: 'Hub', newer: expect.any(Number) });
+  // Another one from there, for a hub of this one that never came.
+  const more = secret();
+  await old.another(mine.id, hash(more));
+  await start(w, more);
+  expect(await asks(mine)).toBe(401);
 });
 
 it('a hub that connects twice has one socket, and the space and the account of its owner take it with them', async () => {
