@@ -14,6 +14,7 @@ import {
 } from '@concurrent/integrations';
 import { z } from 'zod';
 import { deviceFor, refreshAll, sessionOf, type AppEnv } from './access';
+import { signingSecret } from './credentials';
 import { body, reply } from './http';
 import { underLimit } from './limits';
 import { grantOf, setOwn } from './permissions';
@@ -57,7 +58,7 @@ const memberOf = (id: string) => 'webhook:' + id;
 
 // The signing secret is derived from the Worker's signing key and a per-webhook salt, so D1 never stores it.
 async function secretOf(env: AppEnv['Bindings'], row: Pick<Row, 'id' | 'salt'>) {
-  return 'whsec_' + (await hmac(env.GUEST_TOKEN_SECRET, `concurrent:webhook:${row.id}:${row.salt}`));
+  return 'whsec_' + (await hmac(signingSecret(env), `concurrent:webhook:${row.id}:${row.salt}`));
 }
 const salt = () => hex(crypto.getRandomValues(new Uint8Array(16)));
 
@@ -109,6 +110,7 @@ webhooks.post(list, async (c) => {
     createdAt: Date.now(),
   };
   const grant = input.grant ?? closedGrant;
+  const secret = await secretOf(c.env, row);
   await db.batch([
     db
       .prepare('INSERT INTO webhooks(id,spaceId,deviceId,name,rules,salt,createdAt) VALUES (?,?,?,?,?,?,?)')
@@ -118,7 +120,7 @@ webhooks.post(list, async (c) => {
     ...setOwn(db, memberIn(row), grant),
   ]);
   c.header('Cache-Control', 'no-store');
-  return c.json({ ...view(row, grant), secret: await secretOf(c.env, row) }, 201);
+  return c.json({ ...view(row, grant), secret }, 201);
 });
 webhooks.patch(one, async (c) => {
   const row = await hook(c);
@@ -140,9 +142,10 @@ webhooks.patch(one, async (c) => {
 webhooks.post(one + '/secret', async (c) => {
   const row = await hook(c);
   const next = { ...row, salt: salt() };
+  const secret = await secretOf(c.env, next);
   await c.env.DB.prepare('UPDATE webhooks SET salt=? WHERE id=?').bind(next.salt, row.id).run();
   c.header('Cache-Control', 'no-store');
-  return c.json({ secret: await secretOf(c.env, next) });
+  return c.json({ secret });
 });
 webhooks.delete(one, async (c) => {
   const row = await hook(c);

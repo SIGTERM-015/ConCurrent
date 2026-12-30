@@ -72,6 +72,7 @@ await fetch(url, { method: 'POST', headers: { 'X-Concurrent-Signature': `t=${t},
 | 413 | `{ "error": "payload_too_large" }` | The body is over 64 KiB. |
 | 429 | `{ "error": "rate_limited" }` | Over one of the [limits](#limits). |
 | 502 | `{ "error": "stop_failed", "detail": "..." }` | A matched stop rule was not confirmed by the provider. |
+| 503 | `{ "error": "signing_unavailable" }` | The `GUEST_TOKEN_SECRET` of the server is [too short](../guide/deploy.md#4-generate-secrets-and-back-up-credentials_key), so no signature can be trusted. |
 
 The signature is compared in constant time. The Worker keeps each nonce for the 300 second window, so a captured request cannot be sent again.
 

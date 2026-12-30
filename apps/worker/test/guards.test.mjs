@@ -1,11 +1,11 @@
 import { createHmac } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { cableKey } from './cable.mjs';
 import { grant, setup, token } from './faults.mjs';
 import { fire, minuteWithRoom, origin } from './worker.mjs';
 
 // What nobody but the owner may do, and what has to be refused at the door.
-const b = setup({ GUEST_TOKEN_SECRET: 'a-fixed-secret-for-this-test' });
+const b = setup({ GUEST_TOKEN_SECRET: 'a-fixed-secret-that-is-long-enough' });
 const owner = token('owner');
 const PAST = '2020-01-01T00:00:00Z';
 const everything = { ...grant, sound: true, shock: true, maxIntensity: 100, maxDuration: null, games: true, webhooks: true };
@@ -94,7 +94,7 @@ it('the secret of a webhook stays the one that its sender has', async () => {
   const f = await w.fixture();
   await w.db.prepare("INSERT INTO webhooks(id,spaceId,deviceId,name,rules,salt,createdAt) VALUES ('hook-1',?,?,'Old',?,'00ff',1)").bind(f.space.split('/')[2], f.id, JSON.stringify([{ when: [{ path: '$.never', op: 'exists' }], command: { mode: 'stop' } }])).run();
   const t = Math.floor(Date.now() / 1000);
-  const v1 = createHmac('sha256', 'whsec_ce0b38774daf0b7e9102d27fae0e0db61fe14031744d5bf3e98c6d41b4a95735').update(`${t}.nonce-of-this-test.{}`).digest('hex');
+  const v1 = createHmac('sha256', 'whsec_b0d0a2a92d06ffc49ff63d587712ce0e5045dfee04bb737b66ea745623c2b505').update(`${t}.nonce-of-this-test.{}`).digest('hex');
   const answer = await post('/hooks/hook-1', '{}', { 'X-Concurrent-Signature': `t=${t},n=nonce-of-this-test,v1=${v1}` });
   expect(await answer.json()).toEqual({ matched: null });
 });
@@ -119,3 +119,23 @@ it('one address calls webhooks without a good signature 120 times a minute, and 
   expect(await statuses('/oauth/register', 32, JSON.stringify({ redirect_uris: ['https://app.example/'] }))).toEqual({ 201: 30, 429: 2 });
   expect((await post('/hooks/nobody', '{}', { 'CF-Connecting-IP': '203.0.113.8', ...signature })).status).toBe(401);
 }, 40_000);
+
+describe('with a GUEST_TOKEN_SECRET that is too short', () => {
+  const short = setup({ GUEST_TOKEN_SECRET: 'x'.repeat(31) });
+
+  it('signs nothing and trusts no signature, and leaves no webhook without a secret', async () => {
+    const { w } = short;
+    const f = await w.fixture();
+    const unavailable = { error: 'signing_unavailable' };
+    expect(await w.json(f.device + '/webhooks', owner, 'POST', { name: 'Hook', rules }, 503)).toEqual(unavailable);
+    expect(await w.json(f.device + '/webhooks')).toEqual([]);
+
+    // One from before the check.
+    await w.db.prepare("INSERT INTO webhooks(id,spaceId,deviceId,name,rules,salt,createdAt) VALUES ('hook-2',?,?,'Old',?,'00ff',1)").bind(f.space.split('/')[2], f.id, JSON.stringify(rules)).run();
+    expect(await w.json(f.device + '/webhooks/hook-2/secret', owner, 'POST', undefined, 503)).toEqual(unavailable);
+    expect(await w.db.prepare("SELECT salt FROM webhooks WHERE id='hook-2'").first('salt')).toBe('00ff');
+    const secret = 'whsec_' + createHmac('sha256', 'x'.repeat(31)).update('concurrent:webhook:hook-2:00ff').digest('hex');
+    const answer = await fire(w, { id: 'hook-2', secret }, {});
+    expect([answer.status, await answer.json()]).toEqual([503, unavailable]);
+  });
+});

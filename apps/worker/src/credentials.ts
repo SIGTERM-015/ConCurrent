@@ -12,6 +12,14 @@ async function key(value: string) {
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
+const SECRET_LENGTH = 32;
+/** GUEST_TOKEN_SECRET, for whatever signs with it. With a short one, whoever reads the database could find it out from one signature. */
+export function signingSecret({ GUEST_TOKEN_SECRET: secret }: { GUEST_TOKEN_SECRET?: string }): string {
+  if (secret && secret.length >= SECRET_LENGTH) return secret;
+  console.error(`GUEST_TOKEN_SECRET has fewer than ${SECRET_LENGTH} characters`);
+  throw new HTTPException(503, { message: 'signing_unavailable' });
+}
+
 export async function seal(secret: string, context: string, value: string) {
   try {
     const iv = crypto.getRandomValues(new Uint8Array(12));

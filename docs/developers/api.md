@@ -9,7 +9,7 @@ Apply every D1 migration in `apps/worker/migrations/` in filename order.
 Runtime settings:
 
 - `CLERK_PUBLISHABLE_KEY`: Clerk publishable key (`pk_test_...` or `pk_live_...`). The Worker derives the issuer (`https://<host>`) and JWKS URL (`https://<host>/.well-known/jwks.json`) from this key.
-- `GUEST_TOKEN_SECRET`: secret of at least 32 random bytes used to derive webhook secrets.
+- `GUEST_TOKEN_SECRET`: secret of at least 32 random bytes used to derive webhook secrets. With fewer than 32 characters nothing is signed with it: making a webhook, giving it another secret and calling it answer `503 signing_unavailable`, and the log of the Worker says which secret is too short.
 - `CREDENTIALS_KEY`: standard base64 encoding of exactly 32 random bytes used for AES-256-GCM encryption of stored connections, device links and the Web Push signing key. Keep it stable across deployments sharing a database; rows encrypted with another key cannot be read.
 - `PISHOCK_BASE_URL`, `OPENSHOCK_BASE_URL`: optional test overrides for provider API base URLs (empty in production, where defaults `https://api.pishock.com` and `https://api.openshock.app` are used).
 - `CONTACT`: optional email address of whoever runs the server. With it, `/privacy` and `/terms` exist and the app links to them. Without it they answer `404`.
