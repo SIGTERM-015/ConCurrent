@@ -135,6 +135,15 @@ class RelayTest {
         }
         throw AssertionError("$what: not in $seconds s. Asked $asked, sent $sent")
     }
+    /** The same for what takes many seconds, with the clock of the app ten times as fast. */
+    private fun untilLater(what: String, true_: () -> Boolean) {
+        repeat(600) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            if (true_()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("$what: not in a minute. Asked $asked, sent $sent")
+    }
     private fun pass(ms: Long) {
         repeat((ms / 100).toInt()) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
@@ -378,6 +387,8 @@ class RelayTest {
         phone.socket.send(pulse(2, 31))
         until("refused") { phone.said.size == 2 }
         assertEquals("""{"n":2,"ok":false}""", phone.said.last())
+        until("tried again") { relay.stopUnconfirmed }
+        assertEquals(3, asked.count { it == "POST dev-1/stop" })
         pass(5_000)
         phone.socket.send(pulse(3, 32))
         until("taken") { phone.said.size == 3 }
@@ -385,11 +396,30 @@ class RelayTest {
 
         refusals.clear()
         relay.stop()
-        until("told again") { asked.count { it == "POST dev-1/stop" } == 2 }
-        pass(300)
+        until("confirmed") { !relay.stopUnconfirmed }
+        assertEquals(4, asked.count { it == "POST dev-1/stop" })
         phone.socket.send(pulse(4, 33))
         until("taken again") { phone.said.size == 4 }
         assertEquals("""{"n":4,"ok":true}""", phone.said.last())
+    }
+
+    @Test
+    fun `a stop that nobody confirmed is over once the server says that nothing is on`() {
+        connected(420)
+        refusals["dev-1/stop"] = 503
+        refusals["dev-1/state"] = 503
+        relay.stop()
+        until("not confirmed") { relay.stopUnconfirmed }
+        untilLater("asked how it is") { "GET dev-1/state" in asked }
+        // Over Wi-Fi it goes on.
+        views.getValue("dev-1").put("mode", "vibrate")
+        refusals.clear()
+        asked.clear()
+        untilLater("asked again") { asked.count { it == "GET dev-1/state" } >= 2 }
+        assertTrue(relay.stopUnconfirmed)
+        views.getValue("dev-1").put("mode", JSONObject.NULL)
+        untilLater("over") { !relay.stopUnconfirmed }
+        assertEquals(emptyList<String>(), asked.filter { it.endsWith("/stop") })
     }
 
     @Test

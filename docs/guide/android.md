@@ -66,7 +66,7 @@ A hub with OpenShock can also get its Wi-Fi here, and then work without the phon
 
 The people you share the device with keep using ConCurrent as before. Your phone receives what they send from the server and passes it to the hub, inside the same limits.
 
-- The notification has a button to stop the device and another to turn USB off. You can also turn it off from any browser: open the device in **Devices**, tap **Connection** and **Remove**.
+- The notification has a button to stop the device and another to turn USB off. It says `Not confirmed` when the hub was told to stop but the server did not answer, until it does. You can also turn it off from any browser: open the device in **Devices**, tap **Connection** and **Remove**.
 - USB stays turned on when you unplug the hub or the phone loses its connection. Meanwhile ConCurrent uses Wi-Fi, if the device has it.
 - The limits you set on PiShock's own website do not apply over USB. The ones in ConCurrent do.
 - A PiShock hub with its own firmware takes about 45 seconds to start, and needs its Wi-Fi to do it. With OpenShock it is ready in a few seconds, without Wi-Fi.

@@ -88,6 +88,20 @@ class CableServiceTest {
     }
 
     @Test
+    fun `it says when the server did not confirm a stop`() {
+        service.create()
+        send(Intent())
+        // Nobody answers at that address.
+        send(shadowOf(shown().actions.first().actionIntent).savedIntent)
+        repeat(300) {
+            work(10)
+            if (shown().says(Notification.EXTRA_TEXT) == "Not confirmed") return
+            Thread.sleep(10)
+        }
+        assertEquals("Not confirmed", shown().says(Notification.EXTRA_TEXT))
+    }
+
+    @Test
     fun `what is no hub is left alone after thirty seconds, and the mode stays on`() {
         service.create()
         send(Intent())

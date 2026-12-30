@@ -36,6 +36,9 @@ sealed interface ApiResult<out T> {
 /** Whether the last stop reached the device, in the answer to it. Somebody may have sent something since. */
 val ApiResult<DeviceStateSnapshot>.isConfirmed get() = this is ApiResult.Ok && !value.stopUnconfirmed
 
+/** Whether nothing is on, in a state that was read later. A stop that nobody confirmed does not matter any more then. */
+val ApiResult<DeviceStateSnapshot>.isStill get() = isConfirmed && (this as ApiResult.Ok).value.mode == null
+
 /** A request about one device with the key that this phone has for it. */
 fun deviceRequest(server: String, device: String, secret: String, path: String = ""): Request.Builder =
     Request.Builder().url("$server/api/v1/devices/${Uri.encode(device)}$path").header("Authorization", "Bearer $secret")
@@ -80,7 +83,7 @@ class Flight private constructor(internal val entry: WidgetKeyEntry) {
 }
 
 /**
- * HTTP client used by the widget.
+ * HTTP client used by the widget, and by the notification of the cable for its stop.
  *
  * Safety invariant:
  * - [sendStop] retries on transient network / 5xx errors so an emergency stop gets through, and ends the shots of this
@@ -94,8 +97,10 @@ class DeviceApiClient(
     private val singleShotClient: OkHttpClient = defaultClient(retryOnConnectionFailure = false),
     private val stopRetryDelaysMs: List<Long> = listOf(200L, 500L),
 ) {
-    suspend fun fetchState(entry: WidgetKeyEntry): ApiResult<DeviceStateSnapshot> = withContext(Dispatchers.IO) {
-        execute(singleShotClient, to(entry, "/state").build())
+    suspend fun fetchState(entry: WidgetKeyEntry) = fetchState(entry.serverOrigin, entry.deviceId, entry.secret)
+
+    suspend fun fetchState(server: String, device: String, secret: String): ApiResult<DeviceStateSnapshot> = withContext(Dispatchers.IO) {
+        execute(singleShotClient, deviceRequest(server, device, secret, "/state").build())
     }
 
     suspend fun sendStop(entry: WidgetKeyEntry) = sendStop(entry.serverOrigin, entry.deviceId, entry.secret)
