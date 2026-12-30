@@ -2,7 +2,7 @@ import type { Grant, LiveMessage, StateFrame } from '@concurrent/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, toDevice, type ApiClient, type LiveHandlers } from '../api/client';
 import { lent, QUIET } from '../samples';
-import { ControlSession, PLAYING } from './session';
+import { ControlSession, PLAYING, type ControlState } from './session';
 import type { Haptic } from './gesture';
 import { heartPlayer } from './heart';
 import { player } from './touch';
@@ -631,5 +631,56 @@ describe('leaving a device', () => {
     expect(session.settled()).toBe(false);
     links[0]!.onFrame(QUIET);
     expect(session.settled()).toBe(true);
+  });
+});
+
+describe('telling the screen', () => {
+  /** Counts what is told from here on. */
+  const listen = (session: ControlSession) => {
+    const told: ControlState[] = [];
+    session.subscribe((state) => told.push(state));
+    told.length = 0;
+    return told;
+  };
+
+  it('says nothing for an answer that changes nothing on it, however long a hold lasts', () => {
+    const { session, sent } = setup();
+    session.press(1);
+    vi.advanceTimersByTime(400);
+    const told = listen(session);
+    vi.advanceTimersByTime(4000);
+    // Each of these confirmed another pulse.
+    expect(levels(sent).slice(2)).toEqual(Array(10).fill(20));
+    expect(told).toEqual([]);
+    session.move(30);
+    vi.advanceTimersByTime(100);
+    expect(told.at(-1)).toMatchObject({ level: 30, acknowledged: 30 });
+    session.release(1);
+    expect(told.at(-1)).toMatchObject({ holding: false, acknowledged: 0 });
+  });
+
+  it('knows when the last pulse was confirmed by the time that the link is lost, and until it is back', async () => {
+    const { session, links, stops } = setup();
+    const told = listen(session);
+    session.press(1);
+    vi.advanceTimersByTime(4000);
+    links[0]!.onClose(1006);
+    expect(told.at(-1)).toMatchObject({ link: 'lost', acknowledged: 20, ackAt: START + 4000 });
+    // The stop goes over HTTP, and what it confirms is what the screen says now.
+    stops[0]!.resolve({ ...QUIET, acknowledgedLevel: 20, lastAckAt: START + 4100 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told.at(-1)).toMatchObject({ link: 'lost', ackAt: START + 4100 });
+  });
+
+  it('says that a device which was left is settled, also when nothing on the screen changes with it', () => {
+    const { session, world, links } = setup();
+    world.answering = false;
+    session.press(1);
+    session.release(1);
+    const settled: boolean[] = [];
+    session.subscribe(() => settled.push(session.settled()));
+    expect(settled).toEqual([false]);
+    links[0]!.onFrame(QUIET);
+    expect(settled).toEqual([false, true]);
   });
 });
