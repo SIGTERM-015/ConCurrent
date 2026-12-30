@@ -74,7 +74,8 @@ class PlugActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
-        finish()
+        // The question may cover this, and its answer opens the set-up.
+        if (!asking) finish()
     }
 
     override fun onDestroy() {

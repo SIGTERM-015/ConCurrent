@@ -6,18 +6,34 @@ import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
 import android.os.Looper
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.session.GlanceSessionManager
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.test.core.app.ApplicationProvider
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
+import app.concurrent.android.widget.DeviceWidget
 import app.concurrent.android.widget.DeviceWidgetReceiver
 import app.concurrent.android.widget.WidgetConfigureActivity
 import app.concurrent.android.widget.WidgetRevokeWorker
+import app.concurrent.android.widget.WidgetStateKeys
 import app.concurrent.android.widget.WidgetTap
 import app.concurrent.android.widget.WidgetTapActivity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.QueueDispatcher
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,10 +46,12 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "en")
 class WidgetTapTest {
     private lateinit var context: Context
     private lateinit var store: WidgetKeyStore
@@ -42,7 +60,7 @@ class WidgetTapTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        WidgetKeyStore.setTestCipherOverride(PlainCipher)
+        prepareStores(context)
         store = WidgetKeyStore.create(context)
         store.clearAll()
         server.start()
@@ -52,6 +70,7 @@ class WidgetTapTest {
 
     @After
     fun tearDown() {
+        arrives.countDown()
         store.clearAll()
         WidgetKeyStore.setTestCipherOverride(null)
         server.shutdown()
@@ -78,6 +97,144 @@ class WidgetTapTest {
             assertEquals(line, server.takeRequest(5, TimeUnit.SECONDS)?.requestLine)
         }
         assertNull(server.takeRequest(300, TimeUnit.MILLISECONDS))
+    }
+
+    // A slow network
+
+    private val stopped = MockResponse().setBody("""{"mode":null,"requestedLevel":0,"acknowledgedLevel":0,"stopUnconfirmed":false}""")
+    private val playing = MockResponse().setBody("""{"mode":"vibrate","requestedLevel":20,"acknowledgedLevel":20}""")
+    /** The network lets the answer to a shot through once this is open. */
+    private val arrives = CountDownLatch(1)
+    private fun later(answer: MockResponse) = answer.also { arrives.await() }
+
+    /** A widget whose server answers each address as given. The requests are in [asked], without their common beginning. */
+    private fun slow(answers: Map<String, () -> MockResponse>, durationMs: Int = 1000) {
+        val origin = server.url("/").toString().trimEnd('/')
+        store.saveForWidget(7, origin, "dev-1", "Collar", "ck_" + "a".repeat(43), WidgetShot("vibrate", 20, durationMs, maxIntensity = 30))
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val what = request.path!!.substringAfterLast('/')
+                asked += what
+                return answers.getValue(what)()
+            }
+        }
+    }
+    private val asked = CopyOnWriteArrayList<String>()
+    private fun shown() = runBlocking {
+        val id = GlanceAppWidgetManager(context).getGlanceIdBy(7)
+        DeviceWidget.readDisplayState(context, 7, getAppWidgetState(context, PreferencesGlanceStateDefinition, id), store.getForWidget(7))
+    }
+    private fun until(what: String, true_: () -> Boolean) {
+        repeat(500) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (true_()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("$what: not in 5 s. Asked $asked, shown ${shown()}")
+    }
+
+    @Test
+    fun aSecondTapWhileTheFirstIsOnItsWayIsNotAnotherShot() {
+        slow(mapOf("commands" to { later(playing) }))
+        tap(WidgetTap.SEND).create()
+        until("the button stops") { asked.size == 1 && shown().running }
+        assertEquals("Sending…", shown().statusLine)
+        // From a home screen that did not draw the button again yet.
+        val again = tap(WidgetTap.SEND).create().get()
+        until("it leaves") { again.isFinishing }
+        arrives.countDown()
+        until("it can send again") { !shown().running }
+        assertEquals("Sent", shown().feedbackText)
+        assertEquals(listOf("commands"), asked)
+        tap(WidgetTap.SEND).create()
+        until("the next one") { asked.size == 2 }
+        until("its answer") { !shown().running }
+    }
+
+    @Test
+    fun aStopAlsoEndsAShotThatArrivesAfterIt() {
+        slow(mapOf("commands" to { later(playing) }, "stop" to { stopped }), durationMs = 10_000)
+        tap(WidgetTap.SEND).create()
+        until("on its way") { asked == listOf("commands") && shown().running }
+        tap(WidgetTap.STOP).create()
+        until("the stop goes at once") { asked == listOf("commands", "stop") }
+        assertTrue(shown().run { running || stopping })
+        arrives.countDown()
+        until("and again once the shot was there") { asked == listOf("commands", "stop", "stop") }
+        until("stopped") { shown().feedbackText == "Stopped" }
+        Thread.sleep(300)
+        assertFalse(shown().running)
+        assertFalse(shown().stopping)
+        assertEquals("Stopped", shown().feedbackText)
+        assertEquals(3, asked.size)
+    }
+
+    @Test
+    fun aShotThatTheServerRefusedNeedsNoOtherStop() {
+        slow(mapOf("commands" to { later(MockResponse().setResponseCode(403).setBody("""{"error":"cooldown"}""")) }, "stop" to { stopped }))
+        tap(WidgetTap.SEND).create()
+        until("on its way") { asked.size == 1 && shown().running }
+        tap(WidgetTap.STOP).create()
+        until("the stop goes at once") { asked == listOf("commands", "stop") }
+        arrives.countDown()
+        until("stopped") { shown().feedbackText == "Stopped" }
+        assertEquals(listOf("commands", "stop"), asked)
+    }
+
+    @Test
+    fun theButtonSendsAgainWhenNoAnswerCame() {
+        slow(mapOf("commands" to { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST) }), durationMs = 10_000)
+        tap(WidgetTap.SEND).create()
+        until("over") { asked.size == 1 && shown().feedbackText == "Offline" }
+        assertFalse(shown().running)
+        assertEquals(1, asked.size)
+    }
+
+    /** The home screen is drawn by one worker for all widgets, which may be slow or never come. */
+    @Test
+    fun whatHappenedIsKeptAlsoWhenTheWidgetCannotBeDrawn() = runBlocking {
+        val drawing = CompletableDeferred<Unit>()
+        val stuck = launch(Dispatchers.Default) { GlanceSessionManager.runWithLock { drawing.complete(Unit); awaitCancellation() } }
+        drawing.await()
+        try {
+            slow(mapOf("commands" to { playing }, "stop" to { stopped }), durationMs = 10_000)
+            tap(WidgetTap.SEND).create()
+            until("sent") { shown().feedbackText == "Sent" }
+            tap(WidgetTap.STOP).create()
+            until("stopped") { shown().feedbackText == "Stopped" }
+            assertFalse(shown().running)
+            assertFalse(shown().stopping)
+        } finally {
+            stuck.cancelAndJoin()
+        }
+    }
+
+    /** What a process that died half way leaves behind counts only for as long as a request can take. */
+    @Test
+    fun aButtonWhoseProcessDiedGoesBackToSending() {
+        slow(emptyMap())
+        fun left(at: Long, key: Preferences.Key<Long>) =
+            DeviceWidget.readDisplayState(context, 7, preferencesOf(key to System.currentTimeMillis() + at), store.getForWidget(7))
+        assertTrue(left(10_000, WidgetStateKeys.SENDING_UNTIL).running)
+        assertFalse(left(-1, WidgetStateKeys.SENDING_UNTIL).running)
+        assertTrue(left(10_000, WidgetStateKeys.STOPPING_UNTIL).stopping)
+        assertFalse(left(-1, WidgetStateKeys.STOPPING_UNTIL).stopping)
+        // The clock of the phone was set back.
+        assertFalse(left(3_600_000, WidgetStateKeys.SENDING_UNTIL).running)
+    }
+
+    @Test
+    fun theLevelCanBeChangedWhileAShotIsOnItsWay() {
+        slow(mapOf("commands" to { later(playing) }))
+        tap(WidgetTap.SEND).create()
+        until("on its way") { asked.size == 1 && shown().running }
+        repeat(2) { tap(WidgetTap.MORE).create() }
+        until("the level") { store.getForWidget(7)!!.shot!!.intensity == 30 }
+        assertTrue(shown().running)
+        arrives.countDown()
+        until("the answer") { !shown().running }
+        assertEquals(30, shown().shot!!.intensity)
+        assertEquals(listOf("commands"), asked)
     }
 
     @Test

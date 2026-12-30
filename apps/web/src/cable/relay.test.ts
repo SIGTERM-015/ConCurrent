@@ -150,7 +150,7 @@ it('drops a pulse that the network held back, whatever the clock of the server s
   await pass(0);
   socket.say(pulse(3, 23, now() - 2500));
   await pass(0);
-  expect(socket.said).toEqual([{ n: 1, ok: true }, { n: 2, ok: true }, { n: 3, ok: false }]);
+  expect(socket.said).toEqual([{ n: 1, ok: true }, { n: 2, ok: true }, { n: 3, ok: false, why: 'late' }]);
   expect(sent).toEqual([vibrate(420, 21), vibrate(420, 22)]);
 });
 
@@ -159,7 +159,7 @@ it('the first pulse on a socket can be too late as well', async () => {
   const ordered = Date.now();
   await pass(12_000);
   socket.say(pulse(1, 30, ordered));
-  expect(socket.said).toEqual([{ n: 1, ok: false }]);
+  expect(socket.said).toEqual([{ n: 1, ok: false, why: 'late' }]);
   expect(sent).toEqual([]);
 });
 
@@ -170,7 +170,7 @@ it('a socket that took long to open asks for the clock again, and goes on when t
   await pass(1700);
   socket.say({ type: 'clock', at });
   socket.say(pulse(1, 30));
-  expect(socket.said).toEqual([{ type: 'clock' }, { n: 1, ok: false }]);
+  expect(socket.said).toEqual([{ type: 'clock' }, { n: 1, ok: false, why: 'late' }]);
   await pass(300);
   socket.say({ type: 'clock', at: Date.now() });
   socket.say(pulse(2, 40));
@@ -178,7 +178,7 @@ it('a socket that took long to open asks for the clock again, and goes on when t
   // One that waited in the network meanwhile is still too late.
   socket.say(pulse(3, 50, at));
   await pass(0);
-  expect(socket.said.slice(2)).toEqual([{ n: 2, ok: true }, { n: 3, ok: false }]);
+  expect(socket.said.slice(2)).toEqual([{ n: 2, ok: true }, { n: 3, ok: false, why: 'late' }]);
   expect(sent).toEqual([vibrate(420, 40)]);
   expect(sockets).toHaveLength(1);
 });
@@ -187,7 +187,7 @@ it('takes no pulse before the server says its clock, and opens another socket wh
   behind = null;
   const first = await connected(collar);
   first.say(pulse(1, 30));
-  expect(first.said).toEqual([{ n: 1, ok: false }]);
+  expect(first.said).toEqual([{ n: 1, ok: false, why: 'late' }]);
   let at = Date.now();
   await pass(2000);
   first.say({ type: 'clock', at });

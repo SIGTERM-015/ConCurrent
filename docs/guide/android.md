@@ -34,7 +34,7 @@ On the home screen:
 - Tap a mode button on the widget to switch modes (if your permission allows more than one). A short widget hides the mode row.
 - Tap **−** and **+** to move the level in steps of 5, up to your limit. Changing the mode or level sends nothing.
 - Tap the main button (such as `Shock 30% · 1 s`) to send once. One tap is one request, with no retries and no offline queue.
-- During a shot of 3 seconds or more, the main button turns into **Stop**.
+- The main button is **Stop** while a shot is on its way, and during a shot of 3 seconds or more. It also stops a shot that is slow to arrive.
 - Tap the status line (`Idle`, `Running · 20%`, `Busy`, `Offline`) to refresh it. Tap anywhere else on the widget to open ConCurrent.
 - The widget follows your phone's light or dark theme and the **Language** and **Colours** chosen in **Your account**, where **Colours** is in **Accessibility**.
 
@@ -66,7 +66,7 @@ A hub with OpenShock can also get its Wi-Fi here, and then work without the phon
 
 The people you share the device with keep using ConCurrent as before. Your phone receives what they send from the server and passes it to the hub, inside the same limits.
 
-- The notification has a button to stop the device and another to turn USB off. You can also turn it off from any browser: open the device in **Devices**, tap **Connection** and **Remove**.
+- The notification has a button to stop the device and another to turn USB off. It says `Not confirmed` when the hub was told to stop but the server did not answer, until it does. You can also turn it off from any browser: open the device in **Devices**, tap **Connection** and **Remove**.
 - USB stays turned on when you unplug the hub or the phone loses its connection. Meanwhile ConCurrent uses Wi-Fi, if the device has it.
 - The limits you set on PiShock's own website do not apply over USB. The ones in ConCurrent do.
 - A PiShock hub with its own firmware takes about 45 seconds to start, and needs its Wi-Fi to do it. With OpenShock it is ready in a few seconds, without Wi-Fi.

@@ -76,7 +76,7 @@ object WornNotice {
         val until = state.pausedUntil?.takeIf { state.paused && it > System.currentTimeMillis() }
         val paused = state.paused && (state.pausedUntil == null || until != null)
         val says = if (paused) "paused:${until ?: ""}" else SAYS_WORN
-        if (until != null) WornWorker.runAt(context, until)
+        if (until != null) WornWorker.runAt(context, key.deviceId, until)
         if (store.dismissed(key.deviceId) == says && !failed) return
         store.dismiss(key.deviceId, null)
 

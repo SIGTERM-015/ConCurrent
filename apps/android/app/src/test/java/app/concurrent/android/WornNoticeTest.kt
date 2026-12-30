@@ -7,12 +7,15 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.worn.WornDelegationService
 import app.concurrent.android.worn.WornKey
 import app.concurrent.android.worn.WornKeyStore
 import app.concurrent.android.worn.WornNotice
 import app.concurrent.android.worn.WornTap
+import app.concurrent.android.worn.WornWorker
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -169,6 +172,25 @@ class WornNoticeTest {
     }
 
     @Test
+    fun eachPausedDeviceIsReadAgainAtTheEndOfItsOwnPause() {
+        val other = WornKey("dev-2", "ck_" + "b".repeat(43), key.server).also(store::save)
+        val works = WorkManager.getInstance(context)
+        works.cancelAllWork().result.get()
+        val now = System.currentTimeMillis()
+        fun pause(which: WornKey, minutes: Int) {
+            answer(paused = true, until = now + minutes * 60_000)
+            runBlocking { WornNotice.refresh(context, which) }
+        }
+        fun ends() = works.getWorkInfosByTag(WornWorker::class.java.name).get().filter { it.state == WorkInfo.State.ENQUEUED }.map { it.initialDelayMillis / 60_000 }.sorted()
+        pause(key, 10)
+        pause(other, 30)
+        assertEquals(listOf(10L, 30L), ends())
+        // A longer pause takes the place of the one before, only for its device.
+        pause(key, 20)
+        assertEquals(listOf(20L, 30L), ends())
+    }
+
+    @Test
     fun aTapThatDoesNotArriveIsTriedTwiceAndSaysSo() {
         answer()
         refresh()
@@ -234,6 +256,19 @@ class WornNoticeTest {
     fun readsTheKeysThatAnInstalledAppHas() {
         File(context.noBackupFilesDir, "worn_keys.enc").writeText("""{"dev-7":{"secret":"ck_7","server":"https://concurrent.sigterm.vodka"}}""")
         assertEquals(listOf(WornKey("dev-7", "ck_7", "https://concurrent.sigterm.vodka")), WornKeyStore(context).all())
+    }
+
+    @Test
+    fun aKeystoreThatFailsForAMomentCostsNoKeys() {
+        val fickle = FickleCipher()
+        val store = WornKeyStore(context, fickle)
+        val (first, second) = listOf("dev-1", "dev-2").map { WornKey(it, "ck_$it") }
+        // What the other cipher wrote is lost to this one.
+        store.save(first)
+        fickle.blinks = 1
+        store.save(second)
+        assertEquals(listOf(first, second), store.all())
+        store.all().forEach(store::remove)
     }
 
     @Test

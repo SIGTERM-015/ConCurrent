@@ -135,6 +135,15 @@ class RelayTest {
         }
         throw AssertionError("$what: not in $seconds s. Asked $asked, sent $sent")
     }
+    /** The same for what takes many seconds, with the clock of the app ten times as fast. */
+    private fun untilLater(what: String, true_: () -> Boolean) {
+        repeat(600) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            if (true_()) return
+            Thread.sleep(10)
+        }
+        throw AssertionError("$what: not in a minute. Asked $asked, sent $sent")
+    }
     private fun pass(ms: Long) {
         repeat((ms / 100).toInt()) {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
@@ -157,6 +166,7 @@ class RelayTest {
     private fun clock(behind: Long = 0) = """{"type":"clock","at":${SystemClock.elapsedRealtime() - behind}}"""
     private fun pulse(n: Int, level: Int, at: Long = SystemClock.elapsedRealtime(), ms: Int = 1000) = """{"type":"pulse","n":$n,"mode":"vibrate","intensity":$level,"ms":$ms,"at":$at}"""
     private fun vibrate(id: Int, level: Int) = """{"cmd":"operate","value":{"id":$id,"op":"vibrate","duration":1000,"intensity":$level}}"""
+    private fun late(n: Int) = """{"n":$n,"ok":false,"why":"late"}"""
     private fun end(id: Int) = """{"cmd":"operate","value":{"id":$id,"op":"end","duration":0}}"""
 
     @Test
@@ -232,13 +242,13 @@ class RelayTest {
             for (message in List(messages.length(), messages::getJSONObject)) {
                 val answered = n
                 if (message.getString("type") != "radio") message.put("n", ++n)
-                if (message.has("at")) message.put("at", SystemClock.elapsedRealtime())
+                if (message.has("at")) message.put("at", SystemClock.elapsedRealtime() - if (message.getString("at") == "late") 2_000 else 0)
                 phone.socket.send(message.toString())
                 // One after the other: a pulse waits for the one before, and a newer one would take its place.
                 if (n > answered) until("$name: answer $n") { phone.said.size == n }
             }
             val answers = case.getJSONArray("answers")
-            assertEquals(name, List(answers.length()) { """{"n":${it + 1},"ok":${answers.getBoolean(it)}}""" }, phone.said)
+            assertEquals(name, List(answers.length()) { if (answers.get(it) == "late") late(it + 1) else """{"n":${it + 1},"ok":${answers.getBoolean(it)}}""" }, phone.said)
             val expected = case.getJSONArray("sent")
             assertEquals(name, List(expected.length(), expected::getString), sent)
         }
@@ -256,7 +266,7 @@ class RelayTest {
         until("the second") { phone.said.size == 2 }
         phone.socket.send(pulse(3, 23, now - 2_500))
         until("the third") { phone.said.size == 3 }
-        assertEquals(listOf("""{"n":1,"ok":true}""", """{"n":2,"ok":true}""", """{"n":3,"ok":false}"""), phone.said)
+        assertEquals(listOf("""{"n":1,"ok":true}""", """{"n":2,"ok":true}""", late(3)), phone.said)
         assertEquals(listOf(vibrate(420, 21), vibrate(420, 22)), sent)
     }
 
@@ -268,8 +278,19 @@ class RelayTest {
         pass(12_000)
         phone.socket.send(pulse(1, 30, ordered))
         until("the answer") { phone.said.size == 1 }
-        assertEquals(listOf("""{"n":1,"ok":false}"""), phone.said)
+        assertEquals(listOf(late(1)), phone.said)
         assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test
+    fun `after a stop here a pulse that comes late is refused, so that it does not go over the other way`() {
+        connected(420)
+        val phone = phoneOf("dev-1")
+        refusals["dev-1/stop"] = 502
+        relay.stop()
+        phone.socket.send(pulse(1, 30, SystemClock.elapsedRealtime() - 2_500))
+        until("the answer") { phone.said.size == 1 }
+        assertEquals(listOf("""{"n":1,"ok":false}"""), phone.said)
     }
 
     @Test
@@ -279,7 +300,7 @@ class RelayTest {
         val first = phoneOf("dev-1")
         first.socket.send(pulse(1, 30))
         until("the answer") { first.said.size == 1 }
-        assertEquals(listOf("""{"n":1,"ok":false}"""), first.said)
+        assertEquals(listOf(late(1)), first.said)
         val now = clock()
         pass(2_000)
         behind = 0
@@ -366,6 +387,8 @@ class RelayTest {
         phone.socket.send(pulse(2, 31))
         until("refused") { phone.said.size == 2 }
         assertEquals("""{"n":2,"ok":false}""", phone.said.last())
+        until("tried again") { relay.stopUnconfirmed }
+        assertEquals(3, asked.count { it == "POST dev-1/stop" })
         pass(5_000)
         phone.socket.send(pulse(3, 32))
         until("taken") { phone.said.size == 3 }
@@ -373,11 +396,30 @@ class RelayTest {
 
         refusals.clear()
         relay.stop()
-        until("told again") { asked.count { it == "POST dev-1/stop" } == 2 }
-        pass(300)
+        until("confirmed") { !relay.stopUnconfirmed }
+        assertEquals(4, asked.count { it == "POST dev-1/stop" })
         phone.socket.send(pulse(4, 33))
         until("taken again") { phone.said.size == 4 }
         assertEquals("""{"n":4,"ok":true}""", phone.said.last())
+    }
+
+    @Test
+    fun `a stop that nobody confirmed is over once the server says that nothing is on`() {
+        connected(420)
+        refusals["dev-1/stop"] = 503
+        refusals["dev-1/state"] = 503
+        relay.stop()
+        until("not confirmed") { relay.stopUnconfirmed }
+        untilLater("asked how it is") { "GET dev-1/state" in asked }
+        // Over Wi-Fi it goes on.
+        views.getValue("dev-1").put("mode", "vibrate")
+        refusals.clear()
+        asked.clear()
+        untilLater("asked again") { asked.count { it == "GET dev-1/state" } >= 2 }
+        assertTrue(relay.stopUnconfirmed)
+        views.getValue("dev-1").put("mode", JSONObject.NULL)
+        untilLater("over") { !relay.stopUnconfirmed }
+        assertEquals(emptyList<String>(), asked.filter { it.endsWith("/stop") })
     }
 
     @Test

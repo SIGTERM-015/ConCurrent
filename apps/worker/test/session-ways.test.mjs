@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cableKey, GONE, onlyUsb, phone, plugged } from './cable.mjs';
+import { cableKey, GONE, LATE, onlyUsb, phone, plugged } from './cable.mjs';
 import { grant, setup, sleep, until } from './faults.mjs';
 
 // USB and Wi-Fi are two ways to the same hub: which one a command takes, and what happens when it fails.
@@ -70,6 +70,49 @@ it('what the phone refuses while it stays there does not go over Wi-Fi', async (
   expect(await send(f, { durationMs: 2000 }, 502)).toEqual(NOT_TAKEN);
   await sleep(1200);
   expect([cable.pulses().length, b.outputs().length]).toEqual([1, 0]);
+});
+
+it('a pulse that came too late to the phone goes over Wi-Fi with the time that is left, and the phone stays', async () => {
+  const { f, cable } = await plugged(b.w, async (o) => o.type === 'stop' || (await sleep(200), LATE));
+  expect(await send(f, { durationMs: 900 })).toMatchObject({ way: 'wifi', acknowledgedLevel: 20 });
+  const [taken, ...more] = b.outputs();
+  expect(more).toEqual([]);
+  expect(taken).toMatchObject({ mode: 'vibrate', intensity: 20 });
+  expect(taken.ms).toBeLessThanOrEqual(700);
+  await quiet(f);
+  expect(cable.pulses()).toHaveLength(1);
+  expect(cable.closed()).toBeUndefined();
+});
+
+it('a phone that takes longer than the server waits is given up on, whatever it says then', async () => {
+  const { f, cable } = await plugged(b.w, async (o) => o.type === 'stop' || (await sleep(1700), LATE));
+  expect(await send(f, { durationMs: 3000 })).toMatchObject({ way: 'wifi', acknowledgedLevel: 20 });
+  expect(cable.closed()).toBe(1011);
+  await b.w.json(f.device + '/stop', b.w.owner, 'POST');
+});
+
+it('a hold goes on over Wi-Fi after a pulse that came too late', async () => {
+  let late = false;
+  const { f, cable } = await plugged(b.w, (o) => o.type === 'stop' || !late || LATE);
+  const s = await b.w.live(f);
+  s.hold(20);
+  await until(() => cable.pulses().length === 2);
+  late = true;
+  await until(() => b.outputs().length === 2);
+  expect(s.last()).toMatchObject({ mode: 'vibrate', way: 'wifi' });
+  expect(s.errors()).toEqual([]);
+  expect(cable.pulses()).toHaveLength(3);
+  s.lift();
+  s.close();
+});
+
+it('a pulse that came too late ends the output when it may not go another way, or there is none', async () => {
+  const { f, cable } = await plugged(b.w, (o) => o.type === 'stop' || LATE);
+  expect(await send(f, { durationMs: 2000, failover: false }, 502)).toEqual(NOT_TAKEN);
+  const g = await onlyUsb(b.w, (o) => o.type === 'stop' || LATE);
+  expect(await send(g.f, { durationMs: 2000 }, 502)).toEqual(NOT_TAKEN);
+  await sleep(1200);
+  expect([cable.pulses().length, g.cable.pulses().length, b.outputs().length]).toEqual([1, 1, 0]);
 });
 
 it('a stop on the phone ends the hold of somebody else, also when the server never hears of it', async () => {

@@ -469,4 +469,27 @@ class WifiTest : SimulatedCable() {
         assertTrue(yes.isFinishing)
         assertTrue(setUp(yes))
     }
+
+    @Test
+    fun `the set-up opens after a yes also when the question covered what asked it`() {
+        attach(openShock(), allowed = false)
+        val asking = Robolectric.buildActivity(PlugActivity::class.java, Intent(Intent.ACTION_VIEW)).setup().pause().stop()
+        assertFalse(asking.get().isFinishing)
+        attach(openShock(), allowed = true)
+        Usb.question!!.send()
+        shadowOf(Looper.getMainLooper()).idle()
+        asking.restart().start().resume()
+        until("OpenShock") { CableService.hub != null }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertTrue(asking.get().isFinishing)
+        assertTrue(setUp(asking.get()))
+    }
+
+    @Test
+    fun `out of sight without a question it leaves`() {
+        plug(Firmware { null })
+        val waiting = Robolectric.buildActivity(PlugActivity::class.java, Intent(Intent.ACTION_VIEW)).setup()
+        assertFalse(waiting.get().isFinishing)
+        assertTrue(waiting.pause().stop().get().isFinishing)
+    }
 }

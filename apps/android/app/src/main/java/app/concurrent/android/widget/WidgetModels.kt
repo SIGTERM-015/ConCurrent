@@ -34,10 +34,10 @@ data class WidgetDisplayState(
     val shot: WidgetShot?,
     val feedbackKind: WidgetFeedbackKind = WidgetFeedbackKind.NONE,
     val feedbackText: String? = null,
-    /** What was tapped is on its way. */
-    val waiting: Boolean = false,
-    /** A long shot is playing, so the button stops it. */
+    /** A shot is on its way or a long one is playing, so the button stops it. */
     val running: Boolean = false,
+    /** A stop is on its way. */
+    val stopping: Boolean = false,
     /** Those of [AppColours]. */
     val colours: String = AppColours.NORMAL,
 )

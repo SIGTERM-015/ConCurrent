@@ -3,6 +3,8 @@ import { base } from './worker.mjs';
 
 /** What a phone answers when its hub goes away with an order: no, and its socket closes with it. */
 export const GONE = 'gone';
+/** What it answers when the network held a pulse back for too long, and nothing went to the hub. */
+export const LATE = 'late';
 /** A phone or a computer that has the hub on its cable. `answer` says how each order goes, and with null the phone says nothing. */
 export async function phone(w, f, secret, answer = () => true, token = { Authorization: 'Bearer ' + secret }) {
   const response = await w.mf.dispatchFetch(base + f.device + '/cable', { headers: { Upgrade: 'websocket', ...token } });
@@ -20,8 +22,9 @@ export async function phone(w, f, secret, answer = () => true, token = { Authori
     if (order.type === 'radio') return radios.push(order);
     orders.push({ ...order, came: Date.now() });
     const ok = await answer(order);
-    if (ok === null || closed) return;
-    ws.send(JSON.stringify({ n: order.n, ok: ok === true }));
+    // An order may still come right after this side closed.
+    if (ok === null || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({ n: order.n, ok: ok === true, ...(ok === LATE && { why: LATE }) }));
     if (ok === GONE) ws.close(1000);
   });
   ws.addEventListener('close', (e) => (closed = { code: e.code, at: Date.now() }));

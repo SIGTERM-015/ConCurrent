@@ -14,6 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import app.concurrent.android.data.AndroidKeystoreCipher
 import app.concurrent.android.data.WidgetKeyStore
 import app.concurrent.android.data.WidgetShot
 import app.concurrent.android.widget.DeviceWidgetReceiver
@@ -22,12 +23,14 @@ import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.security.KeyStore
 import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
@@ -52,6 +55,23 @@ class WidgetInstrumentedTest {
     fun tearDown() {
         store.clearAll()
         server.shutdown()
+    }
+
+    /** With the keystore of the phone, which the other tests do without. */
+    @Test
+    fun aKeyThatWorksIsNotReplaced() {
+        val cipher = AndroidKeystoreCipher("concurrent_test")
+        val kept = cipher.encrypt("a".toByteArray())
+        cipher.renew()
+        assertEquals("a", String(cipher.decrypt(kept)))
+        assertEquals("b", String(AndroidKeystoreCipher("concurrent_test").decrypt(cipher.encrypt("b".toByteArray()))))
+    }
+
+    @Test
+    fun readingMakesNoKey() {
+        val sealed = AndroidKeystoreCipher("concurrent_test").encrypt("a".toByteArray())
+        assertTrue(runCatching { AndroidKeystoreCipher("concurrent_test_missing").decrypt(sealed) }.isFailure)
+        assertFalse(KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias("concurrent_test_missing"))
     }
 
     private fun saveScreenshot(name: String) {

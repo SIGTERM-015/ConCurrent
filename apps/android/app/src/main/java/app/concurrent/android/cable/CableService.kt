@@ -290,6 +290,7 @@ class CableService : Service() {
         return listOf(
             names.ifEmpty { if (hub != null) "${hub.firmware} ${hub.name}" else words.getString(R.string.app_name) },
             when {
+                relay.stopUnconfirmed -> words.getString(R.string.state_unconfirmed)
                 !on || pipe != null -> if (hub != null) words.getString(R.string.state_unconfigured) else "USB"
                 !isHub -> words.getString(R.string.cable_out)
                 hub != null && !relay.hub.ready -> words.getString(R.string.cable_starting)

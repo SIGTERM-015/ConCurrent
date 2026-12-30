@@ -1,6 +1,14 @@
 package app.concurrent.android.cable
 
 import android.os.Handler
+import app.concurrent.android.data.ApiResult
+import app.concurrent.android.data.DeviceApiClient
+import app.concurrent.android.data.isConfirmed
+import app.concurrent.android.data.isStill
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -47,6 +55,10 @@ class Relay(
     private val links = mutableMapOf<String, Link>()
     /** Until when the pulses for a shocker are dropped, after a stop on this phone. */
     private val muted = mutableMapOf<Address, Long>()
+    /** The last stop of each key on this phone. */
+    private val stops = mutableMapOf<String, Any>()
+    /** The keys whose last stop the server did not confirm. What is on may be going over Wi-Fi, past this phone. */
+    private val unconfirmed = mutableSetOf<String>()
     private var panel: Panel? = null
     /** The panel can be touched. Only then may it send. */
     private var front = false
@@ -55,6 +67,8 @@ class Relay(
 
     /** Whether the server reaches every device that this hub has. */
     val connected get() = keys.filter(::ready).let { all -> all.isNotEmpty() && all.all { links[it.secret]?.open == true } }
+
+    val stopUnconfirmed get() = keys.any { it.secret in unconfirmed }
 
     /** The devices of this hub, or all of them when there is no hub. */
     val these get() = if (hub.info == null) keys else keys.filter(::here)
@@ -105,7 +119,45 @@ class Relay(
             hub.stop(key.address) {}
             val until = clock() + MUTE_MS
             muted[key.address] = until
-            call(key.request("/stop").post("".toRequestBody()).build()) { status, _ -> if (status == 200) muted.remove(key.address, until) }
+            val mine = Any()
+            stops[key.secret] = mine
+            api({ sendStop(key.server, key.device, key.secret) }) { result ->
+                if (result.isConfirmed) muted.remove(key.address, until)
+                when {
+                    // The one that was tapped after it says how it is.
+                    stops[key.secret] !== mine -> {}
+                    result.isConfirmed -> confirmed(key.secret)
+                    else -> {
+                        unconfirmed += key.secret
+                        onChange()
+                        lookLater(key, mine)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun confirmed(secret: String) {
+        if (unconfirmed.remove(secret)) onChange()
+    }
+
+    /** Reads the device until nothing is on. It is not stopped again: by then somebody may have sent something else. */
+    private fun lookLater(key: CableKey, stop: Any): Unit = later(LONGEST_WAIT_MS) {
+        val waits = { stops[key.secret] === stop && key.secret in unconfirmed && keys.any { it.secret == key.secret } }
+        if (waits()) api({ fetchState(key.server, key.device, key.secret) }) { state ->
+            when {
+                !waits() -> {}
+                state.isStill -> confirmed(key.secret)
+                state is ApiResult.Refused && state.statusCode == 401 -> ended(key.secret)
+                else -> lookLater(key, stop)
+            }
+        }
+    }
+
+    private fun <T> api(what: suspend DeviceApiClient.() -> T, then: (T) -> Unit) {
+        scope.launch {
+            val result = API.what()
+            handler.post { then(result) }
         }
     }
 
@@ -122,13 +174,18 @@ class Relay(
     }
 
     /** What the server and the panel send: a `CableOrder` of packages/core. */
-    private fun obey(shocker: Address, order: JSONObject, refused: Boolean, answer: (JSONObject) -> Unit) {
+    private fun obey(shocker: Address, order: JSONObject, refused: Boolean, late: Boolean = false, answer: (JSONObject) -> Unit) {
         val n = order.getLong("n")
         val done = { ok: Boolean -> answer(JSONObject().put("n", n).put("ok", ok)) }
         if (order.getString("type") == "stop") return hub.stop(shocker, done)
         val pulse = Pulse(order.getString("mode"), order.getInt("intensity"), order.getInt("ms"))
         val valid = order.getString("type") == "pulse" && pulse.mode in MODES && pulse.level in 0..100 && pulse.ms <= Hub.PULSE_MS
-        if (!valid || refused || clock() < (muted[shocker] ?: 0)) done(false) else hub.pulse(shocker, pulse, done)
+        when {
+            // Also one that came late: what was stopped here must not go on over the other way.
+            !valid || refused || clock() < (muted[shocker] ?: 0) -> done(false)
+            late -> answer(JSONObject().put("n", n).put("ok", false).put("why", "late"))
+            else -> hub.pulse(shocker, pulse, done)
+        }
     }
 
     // The offline panel
@@ -347,8 +404,8 @@ class Relay(
                     // The offline panel begins with what the server last said.
                     "access" -> sync(secret) { onChange() }
                     "radio" -> called(order)
-                    // One that does not say when it left may be of any age. A stop has no age.
-                    else -> obey(shocker, order, !order.has("at") || isLate(order.getLong("at"))) { webSocket.send(it.toString()) }
+                    // Every pulse says when it left. A stop has no age.
+                    else -> obey(shocker, order, !order.has("at"), order.has("at") && isLate(order.getLong("at"))) { webSocket.send(it.toString()) }
                 }
             } catch (_: JSONException) {
                 // Without an answer the server closes, and nothing goes on.
@@ -412,6 +469,10 @@ class Relay(
         private const val QUIET_MS = 3_000L
         private val MODES = setOf("vibrate", "sound", "shock")
         val JSON = "application/json".toMediaType()
+        private val API by lazy { DeviceApiClient() }
+
+        /** Outlives the service: ending it must not cut a stop short. */
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
         /** The pings find out that a network went away without a word, and keep the way open through a router. */
         val HTTP: OkHttpClient by lazy {

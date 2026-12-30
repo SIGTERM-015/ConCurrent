@@ -132,6 +132,57 @@ class WidgetConfigAndRoutingTest {
         assertEquals(listOf(9 to "c"), store.gone().map { it.appWidgetId to it.secret })
     }
 
+    // A file that cannot be read
+
+    private val fickle = FickleCipher()
+    private fun saved(widget: Int, secret: String) = WidgetKeyStore(context, fickle).saveForWidget(widget, "https://concurrent.sigterm.vodka", "dev-$widget", "Collar", secret, WidgetShot("vibrate", 20, 1000, maxIntensity = 30))
+    private fun widgets() = WidgetKeyStore(context, fickle).listEntries().map { it.appWidgetId }.sorted()
+
+    @Test
+    fun aKeystoreThatFailsForAMomentCostsNoKeys() {
+        saved(7, "a")
+        saved(7, "b")
+        saved(8, "c")
+        fickle.blinks = 1
+        saved(9, "d")
+        assertEquals(listOf(7, 8, 9), widgets())
+        val flickering = WidgetKeyStore(context, fickle)
+        val gone = flickering.gone().single()
+        val file = File(context.noBackupFilesDir, "widget_keys.enc")
+        val before = file.readText()
+        // For longer, and only for reading: nothing that is already there may be written then.
+        for (what in listOf<WidgetKeyStore.() -> Unit>({ forget(gone) }, { removeWidget(7) }, { changeShot(7) { it.stepped(5) } })) {
+            fickle.blinks = 100
+            flickering.what()
+            assertEquals(before, file.readText())
+        }
+        fickle.blinks = 0
+        fickle.away = true
+        assertTrue(runCatching { saved(10, "e") }.isFailure)
+        assertNull(flickering.getForWidget(7))
+        fickle.away = false
+        assertEquals(listOf(7, 8, 9), widgets())
+        fickle.blinks = 1
+        flickering.removeWidget(7)
+        assertEquals(listOf(8, 9), widgets())
+        assertEquals(listOf("a", "b"), flickering.gone().map { it.secret })
+    }
+
+    @Test
+    fun aPhoneThatLostTheKeyOfItsKeystoreCanSetItsWidgetsUpAgain() {
+        saved(7, "a")
+        fickle.loseKey()
+        assertEquals(emptyList<Int>(), widgets())
+        saved(7, "b")
+        assertEquals(listOf(7), widgets())
+        // The key is there, and cannot be used any more.
+        fickle.broken = true
+        assertEquals(emptyList<Int>(), widgets())
+        saved(7, "c")
+        saved(8, "d")
+        assertEquals(listOf(7, 8), widgets())
+    }
+
     /** Each tap makes a store of its own, and so do the workers. */
     @Test
     fun whatTwoStoresChangeAtOnceAllCounts() {

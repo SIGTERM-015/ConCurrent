@@ -38,8 +38,8 @@ class WornWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
         fun runNow(context: Context) = run(context, NOW, 0)
 
-        /** In case the push that says a pause is over does not arrive. */
-        fun runAt(context: Context, at: Long) = run(context, PAUSE_END, at - System.currentTimeMillis() + 2_000)
+        /** In case the push that says a pause is over does not arrive. Each device has its own, and the newest end is the one that counts. */
+        fun runAt(context: Context, deviceId: String, at: Long) = run(context, "$PAUSE_END:$deviceId", at - System.currentTimeMillis() + 2_000)
 
         private fun run(context: Context, name: String, delayMs: Long) {
             val request = OneTimeWorkRequestBuilder<WornWorker>().setConstraints(online).setInitialDelay(delayMs, TimeUnit.MILLISECONDS).build()

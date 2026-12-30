@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { AccountSchema, CableOrderSchema, ConnectionInputSchema, DeviceKeyInputSchema, DeviceLinkSchema, grantOn, InvitationSchema, LiveFrameSchema, radioFrom, radioId, WornChangeSchema } from './index.ts';
+import { AccountSchema, CableAnswerSchema, CableOrderSchema, ConnectionInputSchema, DeviceKeyInputSchema, DeviceLinkSchema, grantOn, InvitationSchema, LiveFrameSchema, radioFrom, radioId, WornChangeSchema } from './index.ts';
 
 it('asks for account credentials only, never for a shocker, nor for a server of PiShock', () => {
   const account = { kind: 'pishock', username: 'ada', apiKey: 'k' };
@@ -40,6 +40,12 @@ it('a key sends a shot, or is for a notification or for a cable', () => {
   const shot = { mode: 'vibrate', intensity: 20, durationMs: 500 };
   expect(DeviceKeyInputSchema.safeParse({ name: 'Pixel', cable: { shocker: 420 } }).success).toBe(true);
   expect(DeviceKeyInputSchema.safeParse({ name: 'Pixel', cable: { shocker: 420 }, shot }).success).toBe(false);
+});
+
+it('a no from a cable may say that it was late, and nothing else says why', () => {
+  const taken = (answer: unknown) => CableAnswerSchema.safeParse(answer).success;
+  expect([{ n: 1, ok: true }, { n: 1, ok: false }, { n: 1, ok: false, why: 'late' }].map(taken)).toEqual([true, true, true]);
+  expect([{ n: 1, ok: true, why: 'late' }, { n: 1, ok: false, why: 'stop' }, { n: 1 }].map(taken)).toEqual([false, false, false]);
 });
 
 it('no pulse on a cable lasts longer than a second', () => {
