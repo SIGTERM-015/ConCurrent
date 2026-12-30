@@ -9,7 +9,7 @@ Open **Access** to choose who can use your devices and how far each person may g
 Tap **Invite** and follow the steps:
 
 1. **Who it is for.**
-   - **One person.** Creates a personal link and a 12-character code. The first person to open it and sign in with their account keeps it and appears in the list. They do not need a device of their own.
+   - **One person.** Creates a personal link and a 12-character code. It says who invites and what they may use. The first person to sign in with their account and tap **Accept** keeps it and appears in the list. They do not need a device of their own.
    - **Public link.** Creates a link that works without an account. Anyone who has it can open **Control**, and people with the link use a device one at a time.
 2. **Devices.** Mark one, several or **All**. With a single device this step is skipped.
 3. **Name.** The name of the person, or an optional one for a public link. If you have not set **Your name** yet, it is asked here too, so that they know who invited them.

@@ -1,8 +1,10 @@
 import { expect, it } from 'vitest';
-import { DESKTOP, PHONE, w, open, shot, linked, until, holds, holding, fingers, centre, modesOf, stamp, lent, fits } from './harness.mjs';
+import { DESKTOP, PHONE, w, open, shot, linked, until, holds, holding, fingers, centre, modesOf, stamp, lent, fits, twice } from './harness.mjs';
 import { chooseKind, goOn, inviteUrl, linkAt, openDevice, openPerson, unfold } from './people.mjs';
 
 const VERA = lent({ sound: true, maxIntensity: 55, maxDuration: 12, cooldown: 3, games: true, schedule: [{ day: 5, start: '19:00', end: '22:30' }] });
+/** On the page of a link, for whoever is signed in. */
+const accept = (page) => page.getByRole('button', { name: 'Aceptar', exact: true });
 
 it('shows real grants and saves only what was changed', async () => {
   const { space, device } = w.seed();
@@ -117,6 +119,7 @@ it('invites someone without a device for good: who invites, sign in, and straigh
   await shot(out, 'invites-you-phone');
 
   const vera = await open(PHONE, { user: 'vera', path });
+  await accept(vera).tap();
   await linked(vera);
   await vera.getByText('De Ada', { exact: true }).waitFor();
   expect(new URL(vera.url()).pathname).toBe('/');
@@ -189,7 +192,58 @@ it('someone new types the code they were sent, or pastes its link', async () => 
   await page.getByText('Ese código no es válido.').waitFor();
   await page.getByLabel('Código de invitación').fill(path.slice(3).toLowerCase());
   await page.getByRole('button', { name: 'Usar código' }).tap();
+  await accept(page).tap();
   await linked(page);
+});
+
+const accepts = () => w.hits('POST', /accept$/);
+for (const [size, options] of [['phone', PHONE], ['desktop', DESKTOP], ['320', { ...PHONE, viewport: { width: 320, height: 568 } }], ['phone-dark', { ...PHONE, colorScheme: 'dark' }]])
+  it(`a link says who invites and for what, and nothing is accepted before the tap (${size})`, async () => {
+    const { device } = w.seed();
+    w.devices.push({ ...device, id: 'cuff', name: 'Pulsera' });
+    w.invitations.set('AAAA-BBBB-CCCC', { kind: 'member', name: 'Vera', grant: { ...VERA }, own: { cuff: { ...VERA, sound: false, maxIntensity: 20 } }, devices: [device.id, 'cuff'] });
+    const page = await open(options, { user: 'vera', path: '/g/AAAA-BBBB-CCCC' });
+    await page.getByRole('heading', { name: 'Ada te invita' }).waitFor();
+    await page.getByText('Collar. Vibración y sonido, hasta 55 %').waitFor();
+    await page.getByText('Pulsera. Vibración, hasta 20 %').waitFor();
+    await fits(page);
+    await shot(page, `accept-${size}`);
+    // Neither by staying, nor by loading it again, nor by leaving.
+    await page.waitForTimeout(400);
+    await page.reload();
+    await accept(page).waitFor();
+    await page.getByRole('link', { name: 'Ahora no' }).click();
+    await page.getByText('¿Qué vas a controlar?').waitFor();
+    expect([accepts(), w.members.map((m) => m.userId)]).toEqual([[], ['ada']]);
+    // The link is still good.
+    await page.goto(w.origin + '/g/AAAA-BBBB-CCCC');
+    await twice(accept(page));
+    await linked(page);
+    expect(accepts()).toHaveLength(1);
+    expect(w.members.map((m) => m.userId)).toEqual(['ada', 'vera']);
+    // It was theirs already, so there is nothing to accept.
+    await page.goto(w.origin + '/g/AAAA-BBBB-CCCC');
+    await linked(page);
+    expect(w.members).toHaveLength(2);
+  });
+
+it('says why a link cannot be accepted, and keeps the page when only the network failed', async () => {
+  const { device } = w.seed();
+  const link = { kind: 'member', name: 'Vera', grant: { ...VERA }, devices: [device.id] };
+  w.invitations.set('AAAA-BBBB-CCCC', link);
+  const own = await open(PHONE, { path: '/g/AAAA-BBBB-CCCC' });
+  await accept(own).tap();
+  await own.getByText('La invitación es tuya').waitFor();
+  const page = await open(PHONE, { user: 'vera', path: '/g/AAAA-BBBB-CCCC' });
+  await page.route('**/accept', (route) => route.abort());
+  await accept(page).tap();
+  await page.getByRole('alert').getByText('No hay conexión con el servidor').waitFor();
+  await shot(page, 'accept-offline-phone');
+  await page.unroute('**/accept');
+  // Somebody was faster.
+  link.usedBy = 'leo';
+  await accept(page).tap();
+  await page.getByText('Enlace ya usado').waitFor();
 });
 
 it('a member sees who shared with them, and nothing of the owner', async () => {

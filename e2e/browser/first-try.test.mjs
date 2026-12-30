@@ -173,6 +173,7 @@ test('a first try: sign in, link a PiShock, hold, stop, invite someone and take 
 		await vera.goto(link);
 		await vera.getByText('Vibración, hasta 20 %').waitFor();
 		await vera.getByRole('button', { name: 'Entrar' }).tap();
+		await vera.getByRole('button', { name: 'Aceptar' }).tap();
 		await linked(vera);
 		const before = world.sent().length;
 		const veraTouch = await fingers(vera);

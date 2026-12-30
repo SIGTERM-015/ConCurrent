@@ -6,7 +6,7 @@ Open [concurrent.sigterm.vodka](https://concurrent.sigterm.vodka) (or install th
 
 You do not need a device of your own to use ConCurrent:
 
-- If someone sent you a link, open it. For a personal link, sign in with your account and the device appears in your list. For a public link, you get straight to **Control** with no account.
+- If someone sent you a link, open it. For a personal link, sign in with your account and tap **Accept**, and the device appears in your list. For a public link, you get straight to **Control** with no account.
 - If someone sent you a 12-character code (such as `K7QF-2M0P-91BC`), tap **I have an invitation code** on the welcome screen, enter it and tap **Use code**. Once signed in, it is in **Devices**, **Add**, **Invitation**.
 - To try every screen without an account or a device, tap **Try it without an account** (or open `/?demo`).
 

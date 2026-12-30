@@ -9,6 +9,7 @@ import { demoAuth, guestAuth, invitationIn, offlineAuth, type Auth } from './aut
 import { startClerk } from './auth/clerk';
 import { App } from './App';
 import { canSetUp, noteApp, tellLooks, whereItWaits } from './control/notice';
+import { Accept } from './screens/Accept';
 import { Legal, legalPage } from './screens/Legal';
 import { Authorize } from './screens/Authorize';
 import { Cable, cableRequest } from './screens/Cable';
@@ -47,7 +48,7 @@ function fail(error: unknown) {
   render(<Failed title={t('ConCurrent no ha cargado', 'ConCurrent did not load')} error={error} retry={start} />, root);
 }
 
-/** A public link opens at once. The other kind needs an account, and shows who invites until there is one. */
+/** A public link opens at once. The other kind needs an account and a tap, and shows who invites until then. */
 async function join(code: string) {
   try {
     const invitation = await loadInvitation(code);
@@ -55,13 +56,23 @@ async function join(code: string) {
     const auth = await account();
     if (!auth) return;
     if (!auth.signedIn()) return render(<SignIn auth={auth} invitation={invitation} />, root);
-    const [device] = await new HttpClient(auth.token).acceptInvitation(code);
-    history.replaceState(null, '', '/');
-    open(auth, device);
+    const accept = async () => {
+      const [device] = await new HttpClient(auth.token).acceptInvitation(code);
+      history.replaceState(null, '', '/');
+      open(auth, device);
+    };
+    // Whoever took it before comes back to it, and nothing changes for them. Nobody else can.
+    if (invitation.used) return await accept();
+    render(<Accept invitation={invitation} onAccept={() => accept().catch((error) => { if (!refused(error)) throw error; })} />, root);
   } catch (error) {
-    if (!(error instanceof ApiError) || !(error.code in REFUSED)) return fail(error);
-    render(<Entry title={REFUSED[error.code]} text={explain(error)} home />, root);
+    if (!refused(error)) fail(error);
   }
+}
+/** Says why a link is of no use. False for anything else, which may go well on another try. */
+function refused(error: unknown) {
+  if (!(error instanceof ApiError) || !(error.code in REFUSED)) return false;
+  render(<Entry title={REFUSED[error.code]} text={explain(error)} home />, root);
+  return true;
 }
 const REFUSED: Record<string, string> = {
   invitation_not_found: t('Invitación terminada', 'Invitation over'),

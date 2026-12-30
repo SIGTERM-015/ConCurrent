@@ -36,6 +36,8 @@ A person has a general permission in a space (`members.policy`) and a row in `gr
 - Whoever has every device paused by itself counts as held back everywhere when they get another one, or when one that had ended is renewed, so that one does not let them in either. One that has ended does not count.
 - A public link or a key has no row in `grants`. Its invitation says what each device allows, and `grantOn()` picks it.
 
+**A link for one person is only accepted with a tap.** The page says who invites and for what, also to somebody who is signed in, because another app or page can open that address in their session. Whoever accepted it before goes straight in. A public link opens at once and changes no account.
+
 **Accepting a link never changes a limit that the person already has.** The first link that somebody accepts sets their general permission. On a later one:
 
 - A device that they can use stays as it is, whatever the link says, unless its permission has ended. Then it gets what the link says.
