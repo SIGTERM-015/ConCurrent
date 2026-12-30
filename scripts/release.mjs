@@ -72,6 +72,9 @@ const isStable = (version) => parseVersion(version).pre.length === 0;
 const runOf = (nightly) => Number(parseVersion(nightly).pre[2]);
 const last = (list) => list[list.length - 1] ?? null;
 
+/** The names of the Durable Objects that a cloudflare.config.ts exports. */
+export const objectsIn = (config) => [...config.matchAll(/(\w+): exports\.durableObject\(/g)].map(([, name]) => name);
+
 /** Released versions, oldest first. */
 export function versionsOf(tags) {
 	return tags
@@ -158,12 +161,50 @@ function release({ version, sha, channel, prevTag, io }) {
 	};
 }
 
-function nightly({ sha, now, run, io }) {
+/** The last of these runs of the workflow that took the nightly server back, by the name that the workflow gives to them. */
+export function backIn(runs) {
+	const backs = runs.flatMap(({ title, run }) => {
+		const version = /^release nightly back to v?(\S+)$/.exec(title)?.[1];
+		return version ? [{ version, run }] : [];
+	});
+	return backs.reduce((newest, one) => (newest && newest.run > one.run ? newest : one), null);
+}
+
+/**
+ * The run that took the nightly server back, or null when a nightly came out after it. What made somebody go back is still
+ * in `main`, and only a person knows when it no longer is. It holds whichever release is the latest: whoever goes back may
+ * also delete the bad one, and then the one on the server is.
+ */
+function wentBack(nightlies, io) {
+	const back = nightlies.length > 0 ? backIn(io.runs()) : null;
+	return back && back.run > runOf(last(nightlies)) ? back : null;
+}
+
+/** Puts a release that is out already on the server of its channel. */
+function backTo({ target, channel, version, run, io }) {
+	if (version) throw new Error('Going back publishes nothing. Leave version empty.');
+	const wanted = target.startsWith(TAG_PREFIX) ? target.slice(TAG_PREFIX.length) : target;
+	const versions = versionsOf(io.tags()).filter(channel === 'stable' ? isStable : isNightly);
+	if (!versions.includes(wanted)) throw new Error(`${target} is no ${channel} release.`);
+	const latest = last(versions);
+	// This run again, days later. It would not count as the last word on what the server has.
+	if (channel === 'nightly' && runOf(latest) > Number(run)) throw new Error(`${TAG_PREFIX}${latest} came out after this run. Start a new one.`);
+	const has = io.objectsOf(TAG_PREFIX + wanted);
+	const lacks = io.objectsOf(TAG_PREFIX + latest).filter((name) => !has.includes(name));
+	if (lacks.length > 0) throw new Error(`${TAG_PREFIX}${wanted} is from before ${lacks.join(' and ')}, and Cloudflare takes no Worker without a Durable Object that the server has. Choose a later one.`);
+	return { releases: [], deploys: [published(wanted, io)], skipped: [`${TAG_PREFIX}${wanted} goes to the ${channel} server again.`] };
+}
+
+function nightly({ byItself, sha, now, run, io }) {
 	const versions = versionsOf(io.tags());
 	const nightlies = versions.filter(isNightly);
 	const own = nightlies.find((version) => runOf(version) === Number(run));
-	// The whole run again, after it published. What may be left is to deploy it, unless there is a newer one by now.
-	if (own) return { releases: [], ...(own === last(nightlies) && { deploys: [published(own, io)] }), skipped: [`This run published ${TAG_PREFIX}${own} already.`] };
+	const back = wentBack(nightlies, io);
+	// The whole run again, after it published. What may be left is to deploy it, unless the server has another one by now.
+	if (own) return { releases: [], ...(own === last(nightlies) && !back && { deploys: [published(own, io)] }), skipped: [`This run published ${TAG_PREFIX}${own} already.`] };
+	if (byItself && back) {
+		return { releases: [], skipped: [`Run ${back.run} took the server back to ${TAG_PREFIX}${back.version}, so no nightly comes out by itself. When main is good again, publish one by hand.`] };
+	}
 	const status = io.ciStatus(sha);
 	if (status !== 'success') {
 		return { releases: [], skipped: [`ci-ok is ${status} on ${sha.slice(0, 7)}, so no nightly tonight.`] };
@@ -185,6 +226,8 @@ function promotion({ version, io }) {
 	const versions = versionsOf(io.tags());
 	const nightlyVersion = last(versions.filter(isNightly));
 	if (!nightlyVersion) throw new Error('There is no nightly yet, so there is nothing to promote.');
+	const back = wentBack(versions.filter(isNightly), io);
+	if (back && back.version !== nightlyVersion) throw new Error(`Run ${back.run} took the nightly server back from ${TAG_PREFIX}${nightlyVersion}. Publish a good nightly first.`);
 	const latest = last(versions.filter(isStable));
 	if (latest && compareVersions(nightlyVersion, latest) < 0) {
 		throw new Error(`${TAG_PREFIX}${latest} already ships ${TAG_PREFIX}${nightlyVersion}. Wait for the next nightly.`);
@@ -220,19 +263,24 @@ function fix({ refName, version, sha, io }) {
 /**
  * Everything the workflow publishes for one run. A scheduled run and a `nightly` dispatch publish a nightly from
  * `main`. A `stable` dispatch from `main` promotes the latest nightly, commit unchanged; from a `release-X.Y` branch
- * it publishes that branch's head as the next patch of X.Y. `deploys` is there when what goes to a server is not what
- * it publishes.
+ * it publishes that branch's head as the next patch of X.Y. With `target`, a tag, it publishes nothing and takes the
+ * server of that channel back to it. `deploys` is there when what goes to a server is not what it publishes.
  */
-export function plan({ event, refName, sha, channel, version, actor, now, run, io }) {
+export function plan({ event, refName, sha, channel, version, target = '', actor, now, run, io }) {
 	if (event === 'schedule' || channel === 'nightly') {
 		if (refName !== 'main') throw new Error(`Nightlies come from main, not ${refName}.`);
+		if (target) return backTo({ target, channel, version, run, io });
 		if (version) throw new Error('A nightly takes its version from the last stable release. Leave version empty.');
-		return nightly({ sha, now, run, io });
+		return nightly({ byItself: event === 'schedule', sha, now, run, io });
 	}
 	if (channel !== 'stable') throw new Error(`channel is ${channel}, want nightly or stable.`);
 	const role = io.roleOf(actor);
 	if (!MAINTAINER_ROLES.includes(role)) {
 		throw new Error(`A stable release takes the admin or maintain role on the repository, and ${actor} has ${role}.`);
+	}
+	if (target) {
+		if (refName !== 'main') throw new Error(`Go back from main, not from ${refName}.`);
+		return backTo({ target, channel, version, run, io });
 	}
 	if (refName === 'main') return { releases: [promotion({ version, io })], skipped: [] };
 	if (RELEASE_BRANCH.test(refName)) return { releases: [fix({ refName, version, sha, io })], skipped: [] };
@@ -261,6 +309,17 @@ export const gitIo = {
 		git(['log', '--format=%s', `${from}..${to}`, '--', ...paths], cwd)
 			.split('\n')
 			.filter(Boolean),
+	objectsOf: (tag, cwd) => objectsIn(git(['show', `${tag}:apps/worker/cloudflare.config.ts`], cwd)),
+	/** The last runs of the workflow that somebody started and that ended well. */
+	runs: () =>
+		JSON.parse(
+			gh(
+				'api',
+				`repos/${process.env.GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?event=workflow_dispatch&branch=main&status=success&per_page=100`,
+				'--jq',
+				'[.workflow_runs[] | {title: .display_title, run: .run_number}]',
+			),
+		),
 	roleOf: (actor) =>
 		gh(
 			'api',
@@ -287,13 +346,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 			sha: env.GITHUB_SHA,
 			channel: env.CHANNEL || 'nightly',
 			version: env.VERSION || '',
+			target: env.BACK_TO || '',
 			actor: env.ACTOR,
 			now: new Date(),
 			run: env.RUN,
 			io: gitIo,
 		});
 		for (const line of skipped) console.log(`::notice::${line}`);
-		for (const r of releases) console.log(`${r.tag} from ${r.sha}\n  ${r.asset}`);
+		for (const r of [...releases, ...deploys.filter((one) => !releases.includes(one))]) console.log(`${r.tag} from ${r.sha}\n  ${r.asset}`);
 		if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `releases=${JSON.stringify(releases)}\ndeploys=${JSON.stringify(deploys)}\n`);
 	} catch (error) {
 		console.error(`::error::${error.message}`);

@@ -27,6 +27,7 @@ A shared remote for PiShock and OpenShock devices, on one Cloudflare Worker. To 
 - **The description of a PR is what people read about it.** [What is new](docs/developers/releases.md#what-is-new) in the app and in the release notes is written from there, so say what changes for them and what stops working.
 - **Squash merge** PRs into `main`. Nobody tags by hand: the `release` workflow does.
 - **A piece of the screen comes from `apps/web/src/ui`.** `ui/pieces.test.ts` says which one when a screen writes it by hand.
+- **A migration leaves the Worker of before working.** It runs on the new schema in every deploy and after going back. [Migrations](docs/developers/releases.md#migrations) says how, and a quick test asks for a note.
 - **Every command passes one grant check** before it reaches a device, whatever its origin.
 - **Identity is Clerk.** Guests are whoever has the code of a public link, not Clerk users.
 - **A rule that two programs need is written once,** in `packages/core`. What the web and the Android app each have to write is held together by the cases in `packages/core/test/cases`, which both run.

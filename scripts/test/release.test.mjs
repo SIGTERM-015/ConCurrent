@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { APP_PATHS, compareVersions, gitIo, nextBase, notesFor, PATHS, plan, versionsOf } from '../release.mjs';
+import { APP_PATHS, backIn, compareVersions, gitIo, nextBase, notesFor, objectsIn, PATHS, plan, versionsOf } from '../release.mjs';
 
 const NOW = new Date('2026-12-13T03:17:00Z');
 
-function io({ tags = [], ci = 'success', role = 'admin', changed = true, commits = {}, revisions = {} } = {}) {
+function io({ tags = [], ci = 'success', role = 'admin', changed = true, commits = {}, revisions = {}, runs = [], objects = {} } = {}) {
 	return {
 		tags: () => tags,
 		commitOf: (tag) => commits[tag] ?? `sha-of-${tag}`,
@@ -17,6 +17,8 @@ function io({ tags = [], ci = 'success', role = 'admin', changed = true, commits
 		roleOf: () => role,
 		countOf: (sha) => revisions[sha] ?? 12,
 		ciStatus: () => ci,
+		runs: () => runs,
+		objectsOf: (tag) => objects[tag] ?? ['DeviceSession', 'HubSession'],
 	};
 }
 
@@ -116,6 +118,66 @@ test('the whole run again, after it published, only deploys', () => {
 	assert.deepEqual([late.releases, late.deploys], [[], undefined]);
 	const fix = { ...base, event: 'workflow_dispatch', channel: 'stable', refName: 'release-0.3' };
 	assert.throws(() => plan({ ...fix, io: io({ tags: ['v0.3.0', 'v0.3.1'], commits: { 'v0.3.1': base.sha } }) }), /v0\.3\.1 already ships this commit/);
+});
+
+const OUT = ['v0.1.0-nightly.20261201.3', 'v0.1.0-nightly.20261205.5', 'v0.1.0', 'v0.2.0', 'v0.3.0-nightly.20261212.6'];
+
+test('going back publishes nothing and deploys the release that is out, to the server of its channel', () => {
+	const back = { ...base, event: 'workflow_dispatch' };
+	const nightly = plan({ ...back, target: 'v0.1.0-nightly.20261205.5', io: io({ tags: OUT, ci: 'failure', commits: { 'v0.1.0-nightly.20261205.5': 'old-sha' } }) });
+	assert.deepEqual(nightly.releases, []);
+	assert.deepEqual(nightly.deploys, [{ channel: 'nightly', version: '0.1.0-nightly.20261205.5', tag: 'v0.1.0-nightly.20261205.5', sha: 'old-sha', asset: 'concurrent-0.1.0-nightly.20261205.5.tar.gz' }]);
+	const stable = plan({ ...back, channel: 'stable', target: 'v0.1.0', io: io({ tags: OUT }) });
+	assert.deepEqual(stable.deploys.map(({ channel, tag }) => [channel, tag]), [['stable', 'v0.1.0']]);
+});
+
+test('going back takes only a release of that channel that the server can have', () => {
+	const back = { ...base, event: 'workflow_dispatch', io: io({ tags: OUT }) };
+	assert.throws(() => plan({ ...back, target: 'v0.1.0' }), /v0\.1\.0 is no nightly release/);
+	assert.throws(() => plan({ ...back, channel: 'stable', target: 'v0.1.0-nightly.20261205.5' }), /is no stable release/);
+	for (const target of ['v0.9.0', 'main', '$(id)', 'v', '0.v1.0', ' v0.1.0']) assert.throws(() => plan({ ...back, channel: 'stable', target }), /is no stable release/, target);
+	assert.throws(() => plan({ ...back, channel: 'stable', target: 'v0.1.0', io: io({ tags: OUT, role: 'write' }) }), /admin or maintain role/);
+	assert.throws(() => plan({ ...back, channel: 'stable', target: 'v0.1.0', refName: 'release-0.1' }), /Go back from main/);
+	assert.throws(() => plan({ ...back, target: 'v0.1.0-nightly.20261205.5', version: '1.0.0' }), /Leave version empty/);
+	assert.throws(() => plan({ ...back, target: 'v0.1.0-nightly.20261205.5', run: 4 }), /v0\.3\.0-nightly\.20261212\.6 came out after this run/);
+	assert.throws(
+		() => plan({ ...back, target: 'v0.1.0-nightly.20261205.5', io: io({ tags: OUT, objects: { 'v0.1.0-nightly.20261205.5': ['DeviceSession'] } }) }),
+		/v0\.1\.0-nightly\.20261205\.5 is from before HubSession/,
+	);
+});
+
+test('after going back no nightly comes out by itself, nor is the bad one promoted, until somebody publishes one', () => {
+	const runs = [{ title: 'release nightly back to v0.1.0-nightly.20261205.5', run: 7 }, { title: 'release nightly', run: 6 }];
+	const evening = { ...base, run: 8 };
+	const byHand = { ...evening, event: 'workflow_dispatch' };
+	const held = plan({ ...evening, io: io({ tags: OUT, runs }) });
+	assert.deepEqual([held.releases, held.deploys], [[], undefined]);
+	assert.match(held.skipped[0], /Run 7 took the server back to v0\.1\.0-nightly\.20261205\.5/);
+	assert.throws(() => plan({ ...byHand, channel: 'stable', io: io({ tags: OUT, runs }) }), /back from v0\.3\.0-nightly\.20261212\.6/);
+	// The run of the bad one, again.
+	assert.equal(plan({ ...byHand, run: 6, io: io({ tags: OUT, runs }) }).deploys, undefined);
+	// Whoever went back also deleted the bad one, so the one on the server is the latest.
+	const without = OUT.filter((tag) => !tag.endsWith('.6'));
+	assert.deepEqual(plan({ ...evening, io: io({ tags: without, runs }) }).releases, []);
+
+	assert.equal(plan({ ...byHand, io: io({ tags: OUT, runs }) }).releases[0].version, '0.3.0-nightly.20261213.8');
+	const later = plan({ ...evening, run: 9, io: io({ tags: [...OUT, 'v0.3.0-nightly.20261213.8'], runs }) });
+	assert.equal(later.releases[0].version, '0.3.0-nightly.20261213.9');
+	// Somebody put the latest one there again, so it can be promoted.
+	const forward = [{ title: 'release nightly back to v0.3.0-nightly.20261212.6', run: 8 }, ...runs];
+	assert.equal(plan({ ...byHand, channel: 'stable', io: io({ tags: OUT, runs: forward }) }).releases[0].version, '0.3.0');
+});
+
+test('a run that went back is known by its name', () => {
+	assert.equal(backIn([]), null);
+	assert.equal(backIn([{ title: 'release nightly', run: 9 }, { title: 'release stable back to v0.1.0', run: 8 }, { title: 'release', run: 1 }]), null);
+	assert.deepEqual(backIn([{ title: 'release nightly back to 0.2.0-nightly.1.2', run: 4 }, { title: 'release nightly back to v0.2.0-nightly.1.1', run: 5 }]), { version: '0.2.0-nightly.1.1', run: 5 });
+	assert.match(readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8'), /^run-name: release \$\{\{ inputs\.channel \|\| 'nightly' \}\}\$\{\{ inputs\.back_to && format\(' back to \{0\}', inputs\.back_to\) \}\}$/m);
+});
+
+test('the Durable Objects of the Worker are found in its configuration', () => {
+	const found = objectsIn(readFileSync(new URL('../../apps/worker/cloudflare.config.ts', import.meta.url), 'utf8'));
+	for (const name of ['DeviceSession', 'HubSession']) assert.ok(found.includes(name), name);
 });
 
 test('nightlies come only from main', () => {

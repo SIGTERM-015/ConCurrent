@@ -1,6 +1,6 @@
 name: release
-# deploy-docs reads it, to run only after a stable one.
-run-name: release ${{ inputs.channel || 'nightly' }}
+# deploy-docs reads it, to run only after a stable one, and the plan, to know whether the nightly server went back.
+run-name: release ${{ inputs.channel || 'nightly' }}${{ inputs.back_to && format(' back to {0}', inputs.back_to) }}
 
 # Publishes ConCurrent and deploys it. One Worker bundle, two channels and one plan, scripts/release.mjs:
 #
@@ -8,6 +8,8 @@ run-name: release ${{ inputs.channel || 'nightly' }}
 #   nightly and the commit passed `ci-ok`, it publishes `X.Y.0-nightly.<date>.<run>` as a GitHub pre-release.
 # - Stable from `main`: promotes the commit of the latest nightly, unchanged, to `X.Y.0` (or the version you type).
 # - Stable from `release-X.Y`: a fix, published as the next patch of X.Y.
+#
+# With `back_to` it publishes nothing, and puts a release that is out already on the server of its channel again.
 #
 # What it publishes goes to the server of its channel, with the variables and the token of the GitHub environment of the
 # same name. An environment without D1_ID, as in a fork, deploys nothing.
@@ -29,6 +31,10 @@ on:
         description: "Stable from main only: the version to publish, such as 1.0.0. Empty takes X.Y.0 from the nightly"
         type: string
         default: ""
+      back_to:
+        description: "Go back: the tag of a release of that channel, such as v0.3.0, to put on its server again. It publishes nothing"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -44,6 +50,8 @@ jobs:
     permissions:
       contents: read
       checks: read
+      # The runs that went back.
+      actions: read
     outputs:
       releases: ${{ steps.plan.outputs.releases }}
       deploys: ${{ steps.plan.outputs.deploys }}
@@ -61,6 +69,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           CHANNEL: ${{ inputs.channel }}
           VERSION: ${{ inputs.version }}
+          BACK_TO: ${{ inputs.back_to }}
           ACTOR: ${{ github.actor }}
           RUN: ${{ github.run_number }}
         run: node scripts/release.mjs plan
@@ -243,6 +252,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      attestations: read
     strategy:
       matrix:
         release: ${{ fromJSON(needs.plan.outputs.deploys) }}
@@ -267,11 +277,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ matrix.release.tag }}
           ASSET: ${{ matrix.release.asset }}
+          VERSION: ${{ matrix.release.version }}
         run: |
           mkdir release
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D release -p "$ASSET" -p SHA256SUMS
           (cd release && sha256sum -c --ignore-missing SHA256SUMS)
+          # The checksums are beside the bundle, so whoever could change one could change both. Only this workflow can sign, and
+          # only from these branches is it the one that was reviewed.
+          gh attestation verify "release/$ASSET" -R "$GITHUB_REPOSITORY" \
+            --cert-identity-regex "^https://github\.com/$GITHUB_REPOSITORY/\.github/workflows/release\.yml@refs/heads/(main|release-[0-9]+\.[0-9]+)$"
           tar -xzf "release/$ASSET" -C apps/worker
+          built="$(jq -r .env.VERSION.value apps/worker/.cloudflare/output/v1/workers/default/worker.config.json)"
+          [ "$built" = "$VERSION" ] || { echo "::error::$ASSET has $built in it"; exit 1; }
       - name: Migrate the database and deploy
         if: env.D1_ID
         env:

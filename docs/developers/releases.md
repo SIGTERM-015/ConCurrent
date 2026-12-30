@@ -61,9 +61,9 @@ To correct the lines on GitHub, edit the release. The ones in the app are part o
 | Accounts and data | Its own | Its own |
 | Docs | [docs.concurrent.sigterm.vodka](https://docs.concurrent.sigterm.vodka), from the latest stable tag | [docs.concurrent.sigterm.vodka/nightly](https://docs.concurrent.sigterm.vodka/nightly/), from `main` |
 
-The `deploy` job of the `release` workflow puts each release on the server of its channel: it downloads the published bundle, checks its checksum, applies the migrations, deploys with `scripts/deploy.mjs` and waits for `/healthz` to answer with the version. A fix for an older line is published and not deployed.
+The `deploy` job of the `release` workflow puts each release on the server of its channel: it downloads the published bundle, checks its checksum, that this workflow signed it and that it has that version in it, applies [the migrations](#migrations), deploys with `scripts/deploy.mjs` and waits for `/healthz` to answer with the version. A fix for an older line is published and not deployed.
 
-Each channel is a GitHub environment, `nightly` or `stable`, with the variables `WORKER_NAME`, `HOST`, `DOMAINS` (when there are more than `HOST`), `D1_ID`, `CLOUDFLARE_ACCOUNT_ID`, `ANDROID_CERT_SHA256` and `CONTACT`, and the secret `CLOUDFLARE_API_TOKEN`. The secrets of the Worker are set once, on the first deploy ([Deploy](../guide/deploy.md)), and later ones keep them. To deploy a release again, run its `deploy` job again.
+Each channel is a GitHub environment, `nightly` or `stable`, with the variables `WORKER_NAME`, `HOST`, `DOMAINS` (when there are more than `HOST`), `D1_ID`, `CLOUDFLARE_ACCOUNT_ID`, `ANDROID_CERT_SHA256` and `CONTACT`, and the secret `CLOUDFLARE_API_TOKEN`. The secrets of the Worker are set once, on the first deploy ([Deploy](../guide/deploy.md)), and later ones keep them. To deploy the latest release again, run its `deploy` job again. For an earlier one, [go back to it](#go-back-to-a-release): the plan does not see a `deploy` job that ran again, so the next nightly would undo it.
 
 A nightly shows a dusk sky in the header, a badge and another icon. The Worker adds them when its version is not a stable one, so the bundle that is promoted does not change.
 
@@ -102,11 +102,7 @@ Nothing to do. To publish one now:
 gh workflow run release --ref main -f channel=nightly
 ```
 
-It publishes nothing when `ci-ok` has not passed on the head of `main` or when nothing shipped (`apps/worker`, `apps/web`, `apps/android`, `packages/*`, root workspace manifests, excluding tests and Markdown docs) changed since the last nightly. To pull a bad nightly, delete its release and tag:
-
-```sh
-gh release delete v0.3.0-nightly.20261126.57 --cleanup-tag --yes
-```
+It publishes nothing when `ci-ok` has not passed on the head of `main` or when nothing shipped (`apps/worker`, `apps/web`, `apps/android`, `packages/*`, root workspace manifests, excluding tests and Markdown docs) changed since the last nightly. After somebody [went back](#go-back-to-a-release), only a nightly that is published by hand comes out.
 
 ## Publish a stable release
 
@@ -118,7 +114,46 @@ gh release delete v0.3.0-nightly.20261126.57 --cleanup-tag --yes
    ```
 
    Only someone with the admin or maintain role can run it. The plan checks who started the run via the GitHub collaborators permission API.
+   GitHub says that the token of a run cannot tag a commit whose workflows are not the ones of `main`. We have not seen it happen, but when a file in `.github/workflows` changed after the latest nightly, publish another nightly first.
 3. Check that the GitHub Release exists and that `/healthz` of a deployment answers with the version.
+
+## Go back to a release
+
+When a release is bad, put an earlier one of the same channel on its server again:
+
+```sh
+gh workflow run release --ref main -f channel=nightly -f back_to=v0.3.0-nightly.20261125.56
+```
+
+For stable, `-f channel=stable -f back_to=v0.3.0`, which takes the admin or maintain role. It publishes nothing and builds nothing: it takes the bundle that was published through the same `deploy` job, with the scripts of its own commit. It waits for a release that is under way.
+
+The plan refuses a tag of the other channel. It also refuses a release from before a Durable Object that the latest one of the channel has, because Cloudflare rejects a Worker without a class that the server has. So nothing before `v0.1.0-nightly.20261229.41`, the first with `HubSession`, can go back on the server.
+
+**After going back, no nightly comes out by itself.** What was bad is still in `main`, and only a person knows when it no longer is. Meanwhile the evening run ends with a notice that says so, and the bad nightly cannot be promoted. When `main` is good again, [publish a nightly by hand](#publish-a-nightly), and the evening ones go on from there. If the release was not bad after all, go to it with `back_to` too, and the next nightly by hand does the rest.
+
+The plan knows it by the name of the run, `release nightly back to v…`, in the list of runs of the workflow: the last one that ended well, when no nightly came out after it. A run that failed does not count, so run it again until it ends well. Deleting that run on GitHub forgets it.
+
+What going back does not undo:
+
+- **The database.** D1 keeps its new schema and everything that was written or deleted. That is why [a migration](#migrations) has to leave the Worker of before working. D1 can go back to a moment too (`cf d1 time-travel`), but that loses all that people did since, and nobody has tried it here.
+- **The Android app.** It is a file apart that people installed. It stays, and the app goes on telling others about the newest one while its release is on GitHub.
+- **The docs.** The site shows the ones of the latest stable release, not of the one that is on the server.
+- **The release on GitHub.** Whoever has a server of their own can still download it. To take it away from them, delete it after going back, with `gh release delete <tag> --cleanup-tag --yes`. That alone changes nothing on our servers. And without going back first, the next nightly publishes the same commit again, because the tag was what said that it was out.
+
+Going back has only been tried without a server: the plan, the checks of the bundle and a dry run of the deploy.
+
+## Migrations
+
+They are in `apps/worker/migrations`, and `deploy` applies them before the new Worker goes up. So **the Worker of before runs on the new schema**: for some seconds in every deploy, and for as long as it takes after going back.
+
+- Adding is safe: a table, or a column that may be null or has a default.
+- What takes away or changes goes in two releases. The first stops using it, and a later one, once nobody would go back to before the first, has the `DROP`, the `RENAME` or the `DELETE`.
+- When the Worker of before can live with it, say why in the migration, in a line that begins with `-- Old Worker: `. For example, `-- Old Worker: it reads revoked keys as ended, so it refuses them too`.
+- A new unique index, or a value that the old code does not know, can break it as well.
+
+`scripts/test/migrations.test.mjs` fails when a migration from `0026` on has a `DROP`, a `RENAME`, a `DELETE`, an `UPDATE` or a `REPLACE` without that line. It only sees that the line is there, not that it is true.
+
+There is no second step of migrations after `/healthz` answers. The later release is that step, and one in the same deploy would still leave the Worker of before without its data after going back.
 
 ## Fix a stable release
 
