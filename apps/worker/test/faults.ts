@@ -1,4 +1,5 @@
 import worker, { DeviceSession as Base, HubSession as HubBase } from '../src/index';
+export { AccountBudget } from '../src/index';
 // The real Worker, plus a way to slow down or fail the database and storage of a device session, or restart it. Also of the
 // object of a hub: `hubDelay` slows down how it opens a socket, `lookFail` fails when it is asked whether its hub is there, and
 // `tellFail` when it tells the devices. `tokenDelay` holds back the answer when it reads the token, and `tokenFail` fails it. `endFail` fails when
