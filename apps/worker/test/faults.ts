@@ -1,10 +1,9 @@
-import worker, { DeviceSession as Base, HubSession as HubBase } from '../src/index';
-export { AccountBudget } from '../src/index';
+import worker, { AccountBudget as CountBase, DeviceSession as Base, HubSession as HubBase } from '../src/index';
 // The real Worker, plus a way to slow down or fail the database and storage of a device session, or restart it. Also of the
 // object of a hub: `hubDelay` slows down how it opens a socket, `lookFail` fails when it is asked whether its hub is there, and
 // `tellFail` when it tells the devices. `tokenDelay` holds back the answer when it reads the token, and `tokenFail` fails it. `endFail` fails when
-// it is told that its token ended.
-const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, hubDelay: 0, lookFail: 0, tellFail: 0, tokenDelay: 0, tokenFail: 0, endFail: 0, arrivals: [] as any[] });
+// it is told that its token ended. `countDelay` and `countFail` are for whoever counts the requests of an account.
+const p = ((globalThis as any).__faults ??= { dbDelay: 0, dbFail: 0, putFail: 0, hubDelay: 0, lookFail: 0, tellFail: 0, tokenDelay: 0, tokenFail: 0, endFail: 0, countDelay: 0, countFail: false, arrivals: [] as any[] });
 const gate = async (sql: string) => {
   if (p.dbDelay) await new Promise((r) => setTimeout(r, p.dbDelay));
   if (p.dbFail > 0 && !sql.includes('audit_log')) {
@@ -97,6 +96,13 @@ export class HubSession extends HubBase {
   }
   crash() {
     (this as any).ctx.abort('injected restart');
+  }
+}
+export class AccountBudget extends CountBase {
+  async spend(...a: [string, number, boolean]) {
+    if (p.countDelay) await new Promise((r) => setTimeout(r, p.countDelay));
+    if (p.countFail) throw new Error('injected');
+    return super.spend(...a) as any;
   }
 }
 export default {

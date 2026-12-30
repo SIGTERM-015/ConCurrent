@@ -22,7 +22,7 @@ export const OPENSHOCK_BASE_URL = 'https://api.openshock.app';
  */
 export const OPENSHOCK_TIMING: PulseTiming = { minMs: 300, pulseMs: 1200, renewMs: 1200, changeMs: 600 };
 const MAX_MS = 65_535;
-/** For both requests together: everyone who lists their devices waits for it. */
+/** For both requests together: whoever reads a device waits for it. */
 const STATUS_MS = 3000;
 
 type OpenShockAccount = Extract<Account, { kind: 'openshock' }>;
@@ -52,7 +52,8 @@ const http = ({ apiToken, server }: Partial<OpenShockAccount>, { baseUrl = OPENS
     'OpenShock',
     server ?? baseUrl,
     apiToken === undefined ? {} : { 'Open-Shock-Token': apiToken },
-    { refusals: { 403: 'token lacks the permission to use shockers', 412: 'shocker is paused' } },
+    // Its limiter has no queue, and gives requests back every 10 seconds.
+    { refusals: { 403: 'token lacks the permission to use shockers', 412: 'shocker is paused' }, limited: true },
     { fetch: guarded((input, init) => ask(input, init), limit) },
   );
 

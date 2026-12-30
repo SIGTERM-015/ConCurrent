@@ -49,6 +49,8 @@ export async function startWorker(extraBindings = {}) {
     gateway: 200,
     /** How often that was asked. */
     looks: 0,
+    /** When each request reached OpenShock, whatever it was for: all of them count for its limit. */
+    requests: [],
     jwksReads: 0,
     /** Pushes that reached a browser's service, what it answers, and where it sends whoever asks. */
     pushes: [],
@@ -63,7 +65,7 @@ export async function startWorker(extraBindings = {}) {
     brokers: new Set(),
     reset() {
       for (const socket of provider.brokers) socket.close();
-      Object.assign(provider, { pushes: [], pushStatus: 201, pushTo: null, broker: 'down', gateway: 200, shares: [], looks: 0, calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
+      Object.assign(provider, { pushes: [], pushStatus: 201, pushTo: null, broker: 'down', gateway: 200, shares: [], looks: 0, requests: [], calls: [], delay: 0, delayOf: null, jwksDown: false, refuse: () => undefined });
     },
     modes: () => provider.calls.map((c) => c.mode),
   };
@@ -108,6 +110,7 @@ export async function startWorker(extraBindings = {}) {
       return provider.documents[request.url]?.(request) ?? new WorkerResponse(null, { status: 404 });
     }
     let call;
+    if (url.host === 'api.openshock.app') provider.requests.push(Date.now());
     if (url.host === 'api.pishock.com' && request.method === 'POST') {
       const body = await request.json();
       const stop = body.Operation === 1 && body.Intensity === 0;
@@ -196,10 +199,10 @@ export async function startWorker(extraBindings = {}) {
     const device = await json('/spaces/' + space.id + '/devices', owner, 'POST', { name: 'Test', kind }, 201);
     return { space: '/spaces/' + space.id, device: '/devices/' + device.id, id: device.id, kind };
   }
-  /** A device linked to a provider account. */
-  async function linked(kind = 'pishock') {
+  /** A device linked to a provider account. Those of OpenShock with the same `apiToken` share its limit of requests. */
+  async function linked(kind = 'pishock', apiToken = 'token') {
     const f = await fixture(kind);
-    const account = kind === 'pishock' ? { kind, username: 'ada', apiKey: 'key' } : { kind, apiToken: 'token' };
+    const account = kind === 'pishock' ? { kind, username: 'ada', apiKey: 'key' } : { kind, apiToken };
     const connection = await json(f.space + '/connections', owner, 'POST', { label: 'House', account }, 201);
     const remoteId = kind === 'pishock' ? 'shocker:1001' : uuid;
     await json(f.device + '/link', owner, 'PUT', { connectionId: connection.id, remoteId });

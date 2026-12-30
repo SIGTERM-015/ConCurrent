@@ -27,7 +27,7 @@ import {
 import { z } from 'zod';
 import { driverOf, linkDevice, radioFor, setRadio, shockerOf, waysOf, type Ways } from './connections';
 import { endHubs, hubsIn } from './hubs';
-import { forgetDevices, forgetPerson, HISTORY_MS } from './history';
+import { forgetDevices, forgetPerson, HISTORY_MS, type Client } from './history';
 import { body, changed } from './http';
 import { allowedToChange } from './keys';
 import { answerOf, counting, follow, hold, holdPerson, ownerNameOf, peopleOf, readGrant, setGeneral, setOwn, untold, type Told } from './permissions';
@@ -194,21 +194,28 @@ async function usesOf(db: D1Database, deviceId: string, before: number, limit: n
   return rows.results.map(({ at, command, ...use }) => UseViewSchema.parse({ ...use, at: new Date(at).toISOString(), durationMs: null, ...JSON.parse(command) }));
 }
 type Visible = { device: DeviceRow; grant: Grant; owner: boolean } & ReturnType<typeof answerOf>;
-/** The ways to the hub of a device and whether each is online, USB first. One that cannot be read must not hide the device. */
-async function waysView(env: Env, id: string, { cables, account }: Ways): Promise<DeviceView['ways']> {
+/**
+ * The ways to the hub of a device and whether each is online, USB first. One that cannot be read must not hide the device.
+ * OpenShock counts every question, so only the session asks it, and only with `ask`.
+ */
+async function waysView(env: Env, client: Client, { cables, account }: Ways, ask: boolean): Promise<DeviceView['ways']> {
+  const { device } = client;
+  const session = sessionOf(env, device);
   const offline = () => false;
-  const [usb, wifi] = await Promise.all([
-    cables.length ? sessionOf(env, id).plugged(cables).catch(offline) : undefined,
-    account ? driverOf(env, id, account).then(async (driver) => (await driver.status()).online).catch(offline) : undefined,
-  ]);
+  const online = async (account: NonNullable<Ways['account']>) => {
+    const driver = await driverOf(env, device, account);
+    return driver.quota ? session.reachable(client, account.link, ask).catch(() => null) : (await driver.status()).online;
+  };
+  const [usb, wifi] = await Promise.all([cables.length ? session.plugged(cables).catch(offline) : undefined, account ? online(account).catch(offline) : undefined]);
   return [...(usb === undefined ? [] : [{ way: 'usb' as const, online: usb }]), ...(wifi === undefined ? [] : [{ way: 'wifi' as const, online: wifi, ...(account!.hub && { hub: true }) }])];
 }
-async function deviceView(c: Context<AppEnv>, { device, grant, owner, told, takes }: Visible): Promise<DeviceView> {
+/** One of several is told with what is known already of its hub. */
+async function deviceView(c: Context<AppEnv>, { device, grant, owner, told, takes }: Visible, several = false): Promise<DeviceView> {
   const [ownerName, known, [lastUse = null]] = await Promise.all([ownerNameOf(c.env.DB, device.spaceId), waysOf(c.env.DB, device.id), owner ? usesOf(c.env.DB, device.id, Number.MAX_SAFE_INTEGER, 1) : []]);
   const { id, name, spaceId, kind } = device;
   const paused = isPaused(device);
   const [ways, linkedShocker] = await Promise.all([
-    waysView(c.env, id, known),
+    waysView(c.env, { device: id, actor: c.get('actor'), socket: null }, known, !several),
     // Unreadable credentials must not hide the device: its owner has to be able to link it again.
     owner && known.account ? shockerOf(c.env, id, known.account).catch(() => null) : null,
   ]);
@@ -230,7 +237,7 @@ async function oneDevice(c: Context<AppEnv>, who: 'owner' | 'viewer'): Promise<V
 resources.get('/devices', async (c) => {
   const spaces = await visibleSpaces(c);
   const visible = (await Promise.all(spaces.map((space) => visibleDevices(c, space)))).flat();
-  return c.json(await Promise.all(visible.map((row) => deviceView(c, row))));
+  return c.json(await Promise.all(visible.map((row) => deviceView(c, row, true))));
 });
 resources.post('/spaces/:spaceId/devices', async (c) => {
   const space = await spaceFor(c, true);
@@ -343,7 +350,7 @@ resources.patch('/spaces/:spaceId/worn', async (c) => {
   const was = new Map(before.results.map(({ id, worn }) => [id, worn]));
   const devices = ids.flatMap((id) => after.results.filter((device) => device.id === id));
   await announce(c, devices.map((device) => ({ device, worn: device.worn === 1, before: was.get(device.id)! })));
-  return c.json(await Promise.all(devices.map((device) => deviceView(c, { device, grant: OWNER_GRANT, owner: true, ...untold }))));
+  return c.json(await Promise.all(devices.map((device) => deviceView(c, { device, grant: OWNER_GRANT, owner: true, ...untold }, true))));
 });
 resources.delete('/devices/:deviceId', async (c) => {
   const { device } = await oneDevice(c, 'owner');

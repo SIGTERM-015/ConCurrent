@@ -69,6 +69,7 @@ it('sends no nudge to a hub with OpenShock', async () => {
 
 it('a hub that OpenShock says is offline counts as failed, and is tried again when it is back', async () => {
   const { w } = b;
+  w.provider.gateway = 404;
   const { f, cable } = await plugged(w, undefined, OPEN);
   w.provider.gateway = 404;
   expect(await w.json(f.device)).toMatchObject({ online: true, ways: [{ way: 'usb', online: true }, { way: 'wifi', online: false }] });
@@ -86,6 +87,7 @@ it('a hub that OpenShock says is offline counts as failed, and is tried again wh
 /** A device with both ways, whose hub was offline for OpenShock the last time that it was asked. */
 async function offline() {
   const { w } = b;
+  w.provider.gateway = 404;
   const both = await plugged(w, undefined, OPEN);
   w.provider.gateway = 404;
   expect(await send(both.f, 300, 502, { way: 'wifi', failover: false })).toMatchObject({ detail: 'OpenShock hub is offline' });
@@ -126,6 +128,7 @@ it('Wi-Fi takes over from USB also when its hub was offline the last time and is
 
 it('Wi-Fi takes over from a hub that goes away with an order, also when its own was offline the last time', async () => {
   const { w } = b;
+  w.provider.gateway = 404;
   const { f } = await plugged(w, () => GONE, OPEN);
   w.provider.gateway = 404;
   expect(await send(f, 300, 502, { way: 'wifi', failover: false })).toMatchObject({ detail: 'OpenShock hub is offline' });

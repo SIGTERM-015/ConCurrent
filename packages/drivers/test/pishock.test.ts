@@ -70,6 +70,7 @@ describe('PiShock', () => {
     [410, 'PiShock share is locked (HTTP 410)', { refused: true }],
     [412, 'PiShock intensity is above the limit set in PiShock (HTTP 412)', { refused: true }],
     [416, 'PiShock duration is above the limit set in PiShock (HTTP 416)', { refused: true }],
+    // Nobody knows how long this one lasts, so it is a failure like any other.
     [429, 'PiShock rate limited (HTTP 429)', {}],
     // It may have got there all the same.
     [500, 'PiShock server error (HTTP 500)', { unsure: true }],

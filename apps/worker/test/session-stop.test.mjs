@@ -136,6 +136,20 @@ it('retries a refused stop, and says so when none is accepted', async () => {
   s.close();
 });
 
+it('asks PiShock three times to stop when it limits the requests', async () => {
+  const f = await w.linked();
+  const s = await w.live(f);
+  s.hold(20);
+  await until(() => s.last()?.acknowledgedLevel === 20);
+  let refusals = 2;
+  w.provider.refuse = (c) => (c.mode === 'stop' && refusals-- > 0 ? 429 : undefined);
+  s.lift();
+  await until(() => stops().length === 3);
+  await until(() => s.last().acknowledgedLevel === 0 && !s.last().stopUnconfirmed);
+  expect(stops().map((c) => c.refused)).toEqual([429, 429, undefined]);
+  s.close();
+});
+
 it('passes the provider reason on when a pulse is refused, and stops', async () => {
   const f = await w.linked();
   w.provider.refuse = (c) => (c.mode === 'stop' ? undefined : 401);

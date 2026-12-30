@@ -55,6 +55,8 @@ If you have access to more than one device, tap its name at the top of **Control
 
 They all follow the first device with the same mode. The level is a share of what each one allows: at 50%, a device with a limit of 100 gets 50, and one with a limit of 40 gets 20. The screen shows what each one gets. The first touch starts at 20% of each limit at most.
 
+OpenShock.app takes a limited number of orders a minute for all the devices of an account. With several of them at once, a change of level can take a second or two to reach each one, and a rhythm goes slower. A stop goes at once.
+
 If one device is paused, not worn, busy or refuses the mode, it drops out with a note while the rest keep going until your next touch.
 
 ## Another device, or another connection

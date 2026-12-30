@@ -49,7 +49,7 @@ describe('OpenShock', () => {
     [401, 'OpenShock authentication failed (HTTP 401)', {}],
     [403, 'OpenShock token lacks the permission to use shockers (HTTP 403)', { refused: true }],
     [412, 'OpenShock shocker is paused (HTTP 412)', { refused: true }],
-    [429, 'OpenShock rate limited (HTTP 429)', {}],
+    [429, 'OpenShock rate limited (HTTP 429)', { limited: true }],
   ])('explains HTTP %i without leaking the token, and says whether somebody refused it', async (status, error, more) => {
     const server = createFakeServer(() => new Response('os-secret-token', { status }));
     expect(await createDriver(account, id, server).send({ mode: 'shock', intensity: 1, durationMs: 300 })).toEqual({ ok: false, error, ...more });

@@ -50,7 +50,8 @@ Source: the [PiShock Public API v1 specification](https://api.pishock.com/swagge
 Source: the [OpenShock API specification](https://api.openshock.app/openapi.json) and its [rate limiter](https://github.com/OpenShock/API/blob/develop/Common/Utils/RateLimitPartitions.cs).
 
 - Commands go to `POST /2/shockers/control`. Duration is 300 to 65535 ms. `Stop` is a real command.
-- A user has 120 requests per minute across every app, and stops count. `timing` uses 50 of them, and up to 100 while the level keeps changing.
+- A user has 120 requests per minute across every app, and stops count. `timing` uses 50 of them, and up to 100 while the level keeps changing. Several devices of one account [share them](architecture.md#the-requests-of-an-account).
+- The minute is a sliding window of six parts, and there is no queue: over the limit it answers 429 at once. So another try a moment later gets the same (read in the code of the limiter, December 2026).
 - The token needs the `shockers.use` permission.
 - It accepts a command for a hub that is offline as if it had arrived. `status()` says whether the hub is there, for an own shocker.
 - An account with a `server` sends everything there. `greetOpenShock()` asks an address whether it is OpenShock (`GET /1`), without a token. No redirect is followed, and an answer has 3 seconds and 256 KiB.
