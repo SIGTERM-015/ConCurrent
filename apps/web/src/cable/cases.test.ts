@@ -57,7 +57,7 @@ describe('a hub', () => {
 
 describe('what comes down the socket', () => {
   it.each(messages)('$name', async ({ hub, messages, answers, sent }) => {
-    const key: CableKey = { id: 'k1', device: 'd1', secret: 'ck_1', ...(hub === 'pishock' ? { shocker: 420 } : { shocker: 9, model: 'caixianlin' }) };
+    const key: CableKey = { id: 'k1', device: 'd1', ...(hub === 'pishock' ? { shocker: 420 } : { shocker: 9, model: 'caixianlin' }) };
     const lines: string[] = [], said: unknown[] = [];
     let to!: CableHandlers;
     const say = (line: string) => relay.hub.heard(bytes(line + '\n'));

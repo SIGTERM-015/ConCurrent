@@ -13,7 +13,7 @@ import {
   type DeviceKeyView,
   type Grant,
 } from '@concurrent/core';
-import { access, personOf, refreshAll, type AppEnv } from './access';
+import { access, personOf, refreshAll, sessionOf, type AppEnv } from './access';
 import type { Actor } from './auth';
 import { hashSecret, newSecret } from './bytes';
 import { saveCableKey } from './connections';
@@ -187,6 +187,25 @@ deviceKeys.post(listPath, async (c) => {
   } else await save().run();
   c.header('Cache-Control', 'no-store');
   return c.json({ ...view(row), secret } satisfies DeviceKeyCreated, 201);
+});
+
+/**
+ * Another secret for the key of a cable, which ends the one before. A computer keeps none, so it asks for one each time that its page
+ * opens. The key stays the same: nothing is left behind, also when the answer never comes, and no provider has to say its number again.
+ */
+deviceKeys.post(onePath + '/secret', async (c) => {
+  const { actor, deviceId } = await memberDeviceAccess(c);
+  const secret = newSecret(KEY_PREFIX);
+  const row = await c.env.DB.prepare(
+    `UPDATE device_keys SET secretHash=? WHERE id=? AND deviceId=? AND userId=? AND cable IS NOT NULL
+    RETURNING id, deviceId, userId, name, shot, widget, notice, cable, createdAt`,
+  )
+    .bind(await hashSecret(secret), c.req.param('keyId')!, deviceId, actor.id)
+    .first<Parameters<typeof view>[0]>();
+  if (!row) throw new HTTPException(404, { message: 'key_not_found' });
+  await sessionOf(c.env, deviceId).unplugKey(row.id);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ ...view(row), secret } satisfies DeviceKeyCreated);
 });
 
 /** A phone uses the key of a widget or a notification every quarter of an hour, and the first time as soon as it has it. */

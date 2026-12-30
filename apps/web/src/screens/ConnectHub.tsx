@@ -43,7 +43,7 @@ function connectHere(run: SetUpRun, work: Work): Promise<string[]> {
     const choices = work.choices.filter((one) => !isHere(one));
     // What this browser had for the same device, or for the same shocker, comes first: each has one key here.
     await computer.turnOff(computer.keys.filter((key) => choices.some(({ device, shocker, model }) => key.device === device || (key.shocker === shocker && key.model === model))));
-    return run.connect({ ...work, choices }, { give: (pair, key) => computer.pair({ ...pair, ...key }) });
+    return run.connect({ ...work, choices }, { give: (pair, { id, secret }) => computer.pair({ ...pair, id }, secret) });
   });
   turn = mine.catch(() => {});
   return mine;

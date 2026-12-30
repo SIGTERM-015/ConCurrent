@@ -336,6 +336,10 @@ export class HttpClient {
   async revokeKey(deviceId: string, keyId: string) {
     await this.request('DELETE', `/devices/${enc(deviceId)}/keys/${enc(keyId)}`);
   }
+  /** Another secret for the key of a cable that this person made. The one before ends. */
+  renewKey(deviceId: string, keyId: string) {
+    return this.read(DeviceKeyCreatedSchema, 'POST', `/devices/${enc(deviceId)}/keys/${enc(keyId)}/secret`);
+  }
   /** How a hub with OpenShock calls the shocker of this device. Null when nobody says it. */
   async radio(deviceId: string) {
     return (await this.read(RadioViewSchema, 'GET', `/devices/${enc(deviceId)}/radio`)).radio;

@@ -4,8 +4,8 @@ import type { CableKey } from './keys';
 import { Relay, type CableHandlers } from './relay';
 
 const START = new Date('2026-12-28T20:15:00Z').getTime();
-const collar: CableKey = { id: 'k1', device: 'd1', secret: 'ck_1', shocker: 420 };
-const band: CableKey = { id: 'k2', device: 'd2', secret: 'ck_2', shocker: 421 };
+const collar: CableKey = { id: 'k1', device: 'd1', shocker: 420 };
+const band: CableKey = { id: 'k2', device: 'd2', shocker: 421 };
 
 /** The end of the server of each socket that was opened. */
 class Socket {
@@ -95,7 +95,7 @@ it('passes an order on to its shocker, and says that the hub took it', async () 
 });
 
 it('speaks OpenShock with the number and the model of the shocker, and only to a hub that has it', async () => {
-  const shock: CableKey = { id: 'k3', device: 'd3', secret: 'ck_3', shocker: 12345, model: 'caixianlin' };
+  const shock: CableKey = { id: 'k3', device: 'd3', shocker: 12345, model: 'caixianlin' };
   relay.use([collar, shock]);
   say('  Board:    Pishock-2023');
   await pass(0);

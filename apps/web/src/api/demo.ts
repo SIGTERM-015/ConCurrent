@@ -290,6 +290,9 @@ export class DemoClient implements ApiClient {
     return [];
   }
   async revokeKey() {}
+  async renewKey(): Promise<DeviceKeyCreated> {
+    throw new ApiError(404, 'key_not_found');
+  }
   async setRadio(): Promise<never> {
     throw new ApiError(409, 'no_cable');
   }

@@ -1,14 +1,13 @@
-// The keys of the devices whose hub is on the USB of this computer. They stay in this browser, apart for each account.
-// And the number of a shocker while its device has none.
+// The keys of the devices whose hub is on the USB of this computer. They stay in this browser, apart for each account, and without
+// their secrets: whoever copies what a browser keeps gets none (src/cable/server.ts). And the number of a shocker while its device has none.
 import { ShockerModelSchema } from '@concurrent/core';
 import { z } from 'zod';
-import { storedJson } from '../ui/stored';
+import { storedJson, storedText } from '../ui/stored';
 
 const CableKeySchema = z.object({
   id: z.string(),
   /** The one of the server. */
   device: z.string(),
-  secret: z.string(),
   /** How the hub calls it. */
   shocker: z.int(),
   /** Only with OpenShock. */
@@ -34,6 +33,9 @@ export const keyStore = {
     all.write(saved.keys.length || saved.off.length || saved.no.length ? { ...others, [userId]: saved } : others);
   },
 };
+// The versions until 2026-12-30 kept the secrets here too, of every account. Reading leaves them out. Each one ends when its owner opens
+// the page and gets another.
+if (storedText(KEYS_KEY).read()?.includes('"secret"')) all.write(all.read());
 
 const BetweenSchema = z.record(z.string(), CableKeySchema.pick({ shocker: true, model: true }));
 /** How a hub calls the shocker of a device. */

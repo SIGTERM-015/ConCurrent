@@ -936,6 +936,10 @@ export class DeviceSession extends DurableObject<Env> {
   async plugged(links: string[]) {
     return this.cables.phones.some((ws) => links.includes(phoneOn(ws).link));
   }
+  /** This key has another secret now, so whoever is here with the one before has to open its socket again. */
+  async unplugKey(link: string) {
+    for (const ws of this.cables.phones) if (phoneOn(ws).link === link) await this.unplug(ws, 1000, 'Another secret');
+  }
   /** One of them has the hub ready. Its last socket is the one that counts. */
   private plug({ device, actor }: Client, kind: DriverKind, radio: Radio | null): WebSocket {
     const cable = this.cables.of(actor.id, kind);

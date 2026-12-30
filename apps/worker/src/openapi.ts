@@ -225,6 +225,7 @@ function document() {
   route('put', '/push', 'Take notifications in this browser', 204, undefined, PushSubscriptionSchema);
   route('delete', '/push', 'Stop taking notifications in this browser', 204, undefined, PushSubscriptionSchema.pick({ endpoint: true }));
   route('get', '/push-key', 'Read the public key a browser needs to take pushes from this server', 200, PushKeyViewSchema);
+  route('post', devices + '/keys/{keyId}/secret', 'Give the key of a cable another secret, returned once, which ends the one before. Only for whoever made it', 200, DeviceKeyCreatedSchema);
   route('delete', devices + '/keys/{keyId}', 'Revoke a per-device key', 204);
   route('delete', devices + '/keys/self', 'Revoke the per-device key that asks', 204, undefined, undefined, false, true);
   route(

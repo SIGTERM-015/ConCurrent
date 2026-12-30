@@ -699,6 +699,14 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         changedOn(id);
         return ok(RadioViewSchema, { radio });
       }
+      case 'POST devices/:id/keys/:id/secret': {
+        const key = w.keys.find((k) => k.id === subId && k.deviceId === id && k.userId === actor.id && k.cable);
+        if (!key) return fail(404, 'key_not_found');
+        key.secret = 'ck_' + randomUUID().replaceAll('-', '').padEnd(43, 'x');
+        for (const cable of [...w.cables]) if (cable.key.id === key.id) w.cables.delete(cable), cable.ws.close(1000, 'Another secret'), changedOn(id);
+        const { shocker: _, model: __, push: ___, ...view } = key;
+        return ok(DeviceKeyCreatedSchema, view);
+      }
       case 'DELETE devices/:id/keys/:id': {
         const key = w.keys.find((k) => k.id === subId && k.deviceId === id && (access.owner || k.userId === actor.id));
         if (!key) return fail(404, 'key_not_found');
