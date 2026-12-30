@@ -90,6 +90,7 @@ How the app looks and speaks, and why. The code is in `apps/web/src`: `screens` 
 ### Screens
 
 - Something with steps, or with a list of its own, is a screen with an address and a way back. A sheet over the screen is for one short choice or to confirm something that cannot be undone.
+- A screen that Control does not draw goes in `apps/web/src/screens/later.ts`, so that the page opens without it. What Control needs of such a screen goes in a file of its own, or the whole screen comes along. Something that would be lost if the page loaded again says so with `useStay` ([why](developers/architecture.md#what-the-page-loads-and-new-versions)).
 - Few things at once. What is seldom used goes one level down, folded or on its own screen, and a symbol is enough for what everybody knows.
 - What cannot be undone is not beside what is done every day, nor looks like it. **Sign out** is at the end of **Your account**, and **Delete account** is in its **Profile**, in crimson.
 - What works for one device works for several: inviting, permissions, and one finger on the print, where the level is relative to the maximum of each.
@@ -116,9 +117,25 @@ They are variables in `apps/web/src/styles.css`, light and dark.
 
 **Your account** has **Colours**, in **Accessibility**, for who sees them differently. `cvd` keeps shock apart from the rest for protanopia, deuteranopia and tritanopia, whole or partial. One palette does it for the three, so there is one choice. `achroma` is for who sees no colour, and there the print of a shock is also torn. Only the inks of Control change. `apps/web/src/ui/sight.test.ts` measures every pair of colours as each of those eyes sees it, in light and dark, and `apps/web/browser/sight.test.mjs` does it on the print as it is drawn. These are simulations: nobody who is colour-blind has tried them yet.
 
+### The print
+
+`apps/web/src/ui/ink.ts` draws it, on the same thread that reads the finger, so what it costs is felt.
+
+- It is worked out once, a few rows at a time while the page waits for the server, and each ink is painted when nothing else happens. Without that, the first drawing on a slow phone takes most of a second.
+- Each line of it moves on its own, so a frame is a strip for every three pixels. Only what will have ink is drawn, and the edge where the ink fades is an image made once: a gradient on each frame cost as much as all the strips.
+- Putting the pixels together in JavaScript was tried. In Chromium it wins a little without a graphics card, and takes about five times longer with one that is emulated. None of this was measured on a phone.
+- Before changing it, draw the same states with the old file and the new one, in light and dark and with Shock, and compare the pixels.
+
+### The sky of a nightly
+
+A nightly has a sky in its header. The drawings are in `apps/web/art`, and `apps/web/scripts/icons.mjs` and `apps/web/scripts/aurora.mjs` make the pictures of them.
+
+- A picture takes 4 bytes of memory for each pixel, whatever its file weighs, so each sky is there in the sizes in which it is drawn (`apps/web/scripts/skies.mjs`): a phone, a phone on its side, and the rest by how dense the screen is. `apps/web/browser/sky.test.mjs` fails when one has more pixels than it shows, or fewer.
+- The aurora is not downloaded until somebody chose it or touches the moon.
+
 ### For everybody
 
-- `apps/web/browser/a11y.test.mjs` opens every main screen on a phone and on a desktop, with the WCAG 2.2 AA rules of axe. A new screen goes in its tour.
+- `apps/web/browser/a11y.test.mjs` opens every main screen on a phone and on a desktop, with the WCAG 2.2 AA rules of axe. A new screen goes in one of its chapters. Each chapter begins from nothing, and a screen that does not open is noted and does not hide the ones after it.
 - The keyboard does what the finger does: Space and Enter hold the print, and the arrows move the level.
 - With `prefers-reduced-motion` nothing moves that does not have to.
 

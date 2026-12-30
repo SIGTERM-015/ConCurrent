@@ -147,4 +147,18 @@ A heart-rate band can drive the print (`control/heart.ts`). The page reads the s
 
 `/?button` is the same page without the app. It ends in the address `/b/<key>`, where a `POST` sends the fixed shot of the key, or a stop when it has none. It is meant for Apple's Shortcuts, since there is no native iOS app. Other methods get `405`, so a link preview cannot press it.
 
-Without a network the installed app still opens, says so, and loads by itself when the server answers again. Nothing is queued to be sent later. `browser/a11y.test.mjs` runs the WCAG 2.2 AA rules of axe on every main screen, on a phone and on a desktop.
+### What the page loads, and new versions
+
+The page opens with what Control and signing in need. The other screens are files of their own (`screens/later.ts`), which come one at a time once the page is quiet, never under a finger, or when somebody opens one before that. Zod carries a generator of JSON Schema that only MCP uses, and `vite.config.ts` leaves it out.
+
+The names of the files say what is in them, and the page has an import map from the names in the code to those of the files. So a file that changes does not change the names inside the others, and a new version is only what changed. For browsers without import maps, each name in the code is also a small file that leads to the real one, and refuses to load in a page of another version.
+
+A tab may stay open for weeks, and a server only has the files of its last version. For any other it answers with the page.
+
+- `sw.js` has one cache for each version. It copies what did not change from the one before. A tab holds a lock with the name of its version, and its cache stays until the last of those tabs is gone, so an old tab still opens screens that it never had, also without a network. The Spanish of the sign-in form is kept from the first time that somebody needs it.
+- The page looks for a new version when it comes back after 10 minutes, when the network does, and every hour (`control/version.ts`). `data-build` in the page says which version it is.
+- It goes to the new one by itself only when nothing is lost: on the first screen of a page, with nothing sent or being typed, no sheet open, no game begun and no band connected, a minute after the last touch, or 10 seconds when it is hidden. The first visit does not load again.
+- Loading again unplugs the hub on the USB of a computer for a moment, and its keys get other secrets. So there it waits for a minute without a pulse, and does not do it out of sight: if the page did not come back, because the person has to sign in again, nobody would know that the hub is out.
+- Until then a strip offers it. A tab without a service worker that asks for a file that is gone goes to the new version then, with the same care for the hub.
+
+Without a network the installed app still opens, says so, and loads by itself when the server answers again. Nothing is queued to be sent later. `browser/update.test.mjs` has what an old tab, a new version and no network do together.

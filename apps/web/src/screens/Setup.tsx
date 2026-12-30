@@ -8,6 +8,7 @@ import { ApiError, type ApiClient, type Device } from '../api/client';
 import { explain } from '../api/errors';
 import { leave, NewDevices, ownSpace } from '../api/made';
 import { between } from '../cable/keys';
+import { readMine } from '../cable/connect';
 import { freeName, has } from '../cable/match';
 import { CheckRow } from '../ui/check';
 import { Field, NAMED } from '../ui/field';
@@ -21,7 +22,6 @@ import { useSaving } from '../ui/saving';
 import { type Back, hrefTo, Under } from '../ui/screen';
 import { useShell } from '../ui/shell';
 import { storedJson } from '../ui/stored';
-import { readMine } from './Cable';
 
 /** What is already chosen. The step is in the address. */
 const DraftSchema = z.object({

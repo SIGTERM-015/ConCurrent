@@ -3,6 +3,7 @@
 // writes public/nightly/aurora: node scripts/aurora.mjs
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { cut, SHARP, SOFT } from './skies.mjs';
 
 const out = new URL('../public/nightly/aurora/', import.meta.url);
 // The same 1800 by 150 as the dusk, with the moon at 1452, 34. A phone shows from 960 to 1600, a computer all of it.
@@ -117,14 +118,16 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 const glow = curtains(4 / 3);
 for (const [theme, colours] of Object.entries(THEMES))
-  for (const [name, { w, h, pixels }] of [['night', night(colours, 2)], ['lights', lights(colours, glow)]]) {
-    const data = await page.evaluate(([raw, w, h]) => {
+  for (const [name, { w, h, pixels }, sizes] of [['night', night(colours, 2), SHARP], ['lights', lights(colours, glow), SOFT]]) {
+    const whole = await page.evaluate(([raw, w, h]) => {
       const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
       canvas.getContext('2d').putImageData(new ImageData(Uint8ClampedArray.from(atob(raw), (c) => c.charCodeAt(0)), w, h), 0, 0);
-      return canvas.toDataURL('image/webp', 0.67).split(',')[1];
+      return canvas.toDataURL('image/png');
     }, [pixels.toString('base64'), w, h]);
-    const file = Buffer.from(data, 'base64');
-    await writeFile(new URL(`${name}-${theme}.webp`, out), file);
-    console.log(`${name}-${theme}.webp ${file.length}`);
+    for (const [size, how] of Object.entries(sizes)) {
+      const file = Buffer.from(await page.evaluate(cut, [whole, how, 0.67]), 'base64');
+      await writeFile(new URL(`${name}-${theme}-${size}.webp`, out), file);
+      console.log(`${name}-${theme}-${size}.webp ${file.length}`);
+    }
   }
 await browser.close();

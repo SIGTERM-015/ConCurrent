@@ -88,8 +88,17 @@ h1, h2, h3 { font-weight: normal; font-family: var(--serif); }
 /* A nightly has a sky in the header: the air, the moon and, in front of it, clouds, or the northern lights. It is gone before it reaches the page. */
 [data-channel='nightly'] .top { border-color: transparent; }
 [data-channel='nightly'] .top .account { color: var(--ink); }
-.sky { --h: 92px; --right: calc(5vw - 143px); --set: 0; --layer: url(/nightly/sky-light.webp); --clouds: url(/nightly/clouds-light.webp); --moon: #fffbf0; --halo: #ffeed6; --night: url(/nightly/aurora/night-light.webp); --lights: url(/nightly/aurora/lights-light.webp); }
-[data-theme='dark'] .sky { --layer: url(/nightly/sky-dark.webp); --clouds: url(/nightly/clouds-dark.webp); --moon: #f7e3c8; --halo: #e8a27c; --night: url(/nightly/aurora/night-dark.webp); --lights: url(/nightly/aurora/lights-dark.webp); }
+.sky { --h: 92px; --right: calc(5vw - 143px); --set: 0; --layer: url(/nightly/sky-light-1x.webp); --clouds: url(/nightly/clouds-light-1x.webp); --moon: #fffbf0; --halo: #ffeed6; --night: url(/nightly/aurora/night-light-1x.webp); --lights: url(/nightly/aurora/lights-light-1x.webp); }
+[data-theme='dark'] .sky { --layer: url(/nightly/sky-dark-1x.webp); --clouds: url(/nightly/clouds-dark-1x.webp); --moon: #f7e3c8; --halo: #e8a27c; --night: url(/nightly/aurora/night-dark-1x.webp); --lights: url(/nightly/aurora/lights-dark-1x.webp); }
+@media (min-resolution: 1.1dppx) {
+  .sky { --layer: url(/nightly/sky-light-2x.webp); --clouds: url(/nightly/clouds-light-2x.webp); --night: url(/nightly/aurora/night-light-2x.webp); --lights: url(/nightly/aurora/lights-light-2x.webp); }
+  [data-theme='dark'] .sky { --layer: url(/nightly/sky-dark-2x.webp); --clouds: url(/nightly/clouds-dark-2x.webp); --night: url(/nightly/aurora/night-dark-2x.webp); --lights: url(/nightly/aurora/lights-dark-2x.webp); }
+}
+/* A phone only shows the part around the moon, which ends 119px before the whole one, and 203px on its side: scripts/skies.mjs. */
+@media (max-width: 480px) {
+  .sky { --right: calc(5vw - 24px); --layer: url(/nightly/sky-light-phone.webp); --clouds: url(/nightly/clouds-light-phone.webp); --night: url(/nightly/aurora/night-light-phone.webp); --lights: url(/nightly/aurora/lights-light-phone.webp); }
+  [data-theme='dark'] .sky { --layer: url(/nightly/sky-dark-phone.webp); --clouds: url(/nightly/clouds-dark-phone.webp); --night: url(/nightly/aurora/night-dark-phone.webp); --lights: url(/nightly/aurora/lights-dark-phone.webp); }
+}
 .sky, .sky * { position: absolute; }
 .sky { z-index: -1; inset: 0; pointer-events: none; }
 .sky :is(.dusk, .aurora) { inset: 0 0 auto; height: var(--h); overflow: hidden; mask: linear-gradient(#000 50%, rgb(0 0 0 / 0.62) 66%, rgb(0 0 0 / 0.2) 82%, rgb(0 0 0 / 0.04) 93%, transparent) top / 100% var(--h) no-repeat; }
@@ -632,6 +641,10 @@ input[type='range'] { height: 44px; max-width: 45%; accent-color: var(--ink); }
   .side .rows, .side .row { max-width: 760px; }
   .row { padding: 18px 0; }
   .toast { bottom: 22px; }
+}
+@media (min-width: 800px) and (max-width: 960px) and (min-resolution: 1.1dppx) {
+  .sky { --right: calc(5vw - 48px); --layer: url(/nightly/sky-light-side.webp); --clouds: url(/nightly/clouds-light-side.webp); --night: url(/nightly/aurora/night-light-side.webp); --lights: url(/nightly/aurora/lights-light-side.webp); }
+  [data-theme='dark'] .sky { --layer: url(/nightly/sky-dark-side.webp); --clouds: url(/nightly/clouds-dark-side.webp); --night: url(/nightly/aurora/night-dark-side.webp); --lights: url(/nightly/aurora/lights-dark-side.webp); }
 }
 
 @media (prefers-reduced-motion: reduce) {

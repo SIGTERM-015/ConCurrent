@@ -1,5 +1,6 @@
 // The pressed fingerprint, generated once into an offscreen canvas, plus the paper grain.
 import { clamp } from '../control/gesture';
+import { whenIdle } from './idle';
 import { color, onTheme, vision } from './theme';
 
 export const PRINT_W = 510;
@@ -13,10 +14,6 @@ function hash(x: number, y: number) {
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
-function noise(x: number, y: number) {
-  const a = Math.floor(x), b = Math.floor(y), u = smooth(x - a), v = smooth(y - b);
-  return (hash(a, b) * (1 - u) + hash(a + 1, b) * u) * (1 - v) + (hash(a, b + 1) * (1 - u) + hash(a + 1, b + 1) * u) * v;
-}
 
 /** One way to press the finger: how thick the ridges are, how much ink they carry, where more than 1 leaves no paper through, and how much there is in the valleys. */
 type Press = { thick: number; ridge: number; valley: number };
@@ -28,54 +25,97 @@ const PRESSES: Press[] = [
   ...Array.from({ length: STEPS + 1 }, (_, i) => i / STEPS).map((s) => ({ thick: 0.05 + 0.75 * s, ridge: 0.45 + 0.8 * s, valley: 0.05 + 0.5 * s ** 1.6 })),
 ];
 const DRY = 0, PLAIN = 1, WET = 2;
-let masters: HTMLCanvasElement[] | null = null;
 let url = '', tornUrl = '';
 
-/** The print at full resolution. */
-export const printCanvas = () => prints()[PLAIN]!;
+// The screen waits for the first print, on the thread that reads the finger. So what repeats along a row or a column is worked
+// out once for each, and not for every pixel.
 
-/** One for each way to press. Built on first use and cached. */
-function prints(): HTMLCanvasElement[] {
-  if (masters) return masters;
-  const all = PRESSES.map(() => new ImageData(PRINT_W, PRINT_H));
-  for (let j = 0; j < PRINT_H; j++) {
+/** From the middle of the print, as a part of its size. */
+const across = (i: number) => (i - PRINT_W * 0.51) / (PRINT_W * 0.389), down = (j: number) => (j - PRINT_H * 0.49) / (PRINT_H * 0.435);
+const columns = (at: (i: number) => number) => Float64Array.from({ length: PRINT_W }, (_, i) => at(i));
+/** The print leans a little: `x` and `y` of the drawing are these parts of the column and of the row. */
+const X = [0.985, 0.235] as const, Y = [-0.16, 0.985] as const;
+
+/** `sin(ax * x + ay * y + from)` along each row. */
+function wave(ax: number, ay: number, from = 0) {
+  const u = ax * X[0] + ay * Y[0], v = ax * X[1] + ay * Y[1];
+  const sin = columns((i) => Math.sin(u * across(i))), cos = columns((i) => Math.cos(u * across(i))), row = new Float64Array(PRINT_W);
+  return (j: number) => {
+    const s = Math.sin(v * down(j) + from), c = Math.cos(v * down(j) + from);
+    for (let i = 0; i < PRINT_W; i++) row[i] = sin[i]! * c + cos[i]! * s;
+    return row;
+  };
+}
+/** Soft noise along each row, with a new value every `1 / scale` pixels. */
+function noise(scale: number) {
+  const cell = columns((i) => Math.floor(i * scale)), part = columns((i) => smooth(i * scale - Math.floor(i * scale)));
+  const line = new Float64Array(cell[PRINT_W - 1]! + 2), row = new Float64Array(PRINT_W);
+  return (j: number) => {
+    const b = Math.floor(j * scale), v = smooth(j * scale - b);
+    for (let a = 0; a < line.length; a++) line[a] = hash(a, b) * (1 - v) + hash(a, b + 1) * v;
+    for (let i = 0; i < PRINT_W; i++) row[i] = line[cell[i]!]! * (1 - part[i]!) + line[cell[i]! + 1]! * part[i]!;
+    return row;
+  };
+}
+/** A soft line of this width. Further away there is nothing that an image can keep. */
+const crease = (far: number, width: number) => (Math.abs(far) < 5 * width ? Math.exp(-((far / width) ** 2)) : 0);
+
+/** How much ink each way to press leaves on each pixel, the colour that it varies in, and from where to where there is any in each row. */
+type Made = { alphas: Uint8ClampedArray[]; colours: Uint32Array; spans: Uint16Array };
+/** Row by row, so that it can be done a little at a time. */
+function making() {
+  const alphas = PRESSES.map(() => new Uint8ClampedArray(PRINT_W * PRINT_H)), colours = new Uint32Array(PRINT_W * PRINT_H), spans = new Uint16Array(2 * PRINT_H);
+  const waves = { rim: wave(4, -4), lean: wave(0, 3, 0.6), sway: wave(5, -2), roll: wave(5, 0), arch: wave(3, 0.7, Math.PI / 2), drift: wave(7, 13), fold1: wave(4, 0), fold2: wave(7, 0) };
+  const wide = noise(0.016), close = noise(0.08);
+  const row = (j: number) => {
+    const [rim, lean, sway, roll, arch, drift, fold1, fold2] = [waves.rim(j), waves.lean(j), waves.sway(j), waves.roll(j), waves.arch(j), waves.drift(j), waves.fold1(j), waves.fold2(j)];
+    const broads = wide(j), fines = close(j), v = down(j);
+    let first = PRINT_W, last = 0;
     for (let i = 0; i < PRINT_W; i++) {
-      const u = (i - PRINT_W * 0.51) / (PRINT_W * 0.389), v = (j - PRINT_H * 0.49) / (PRINT_H * 0.435);
-      const x = u * 0.985 + v * 0.235, y = v * 0.985 - u * 0.16;
-      const outline = Math.hypot(x * (1 + 0.07 * y), y) + 0.02 * Math.sin(4 * x - 4 * y);
+      const u = across(i), x = u * X[0] + v * X[1], y = u * Y[0] + v * Y[1];
+      const side = x * (1 + 0.07 * y), outline = Math.sqrt(side * side + y * y) + 0.02 * rim[i]!;
       if (outline > 1.06) continue;
       // A tilted loop rises over a lower field of arches. Where they meet forms the delta.
-      const bend = x - 0.1 + 0.2 * Math.sin(3 * y + 0.6) + 0.06 * Math.sin(5 * x - 2 * y);
-      const yy = y + 0.17 + 0.055 * Math.sin(x * 5);
-      const loop = Math.hypot(bend * 0.94, yy * 0.7) + 0.12 * yy;
-      const arches = 1.38 - 0.63 * y + 0.13 * x + 0.16 * Math.cos(3 * x + 0.7 * y);
-      const d = loop - arches, field = Math.min(loop, arches) - 0.06 * Math.exp(-Math.abs(d) / 0.065);
-      const broad = noise(i * 0.016, j * 0.016), fine = noise(i * 0.08, j * 0.08), speck = hash(i, j);
-      const swirl = Math.atan2(yy * 0.7, bend * 0.94);
-      const phase = field * 143 + swirl + 1.6 * broad + 0.55 * fine + 0.7 * Math.sin(13 * y + 7 * x);
-      const crest = Math.sin(phase), edge = clamp((1.008 - outline + (broad - 0.5) * 0.11) * 14);
-      const crease1 = Math.abs(y - 0.27 - 0.34 * x - 0.09 * Math.sin(x * 4));
-      const crease2 = Math.abs(y + 0.56 + 0.35 * x + 0.05 * Math.sin(x * 7));
-      const cracks = 1 - 0.7 * Math.exp(-((crease1 / 0.017) ** 2)) * (0.5 + broad * 0.5) - 0.45 * Math.exp(-((crease2 / 0.011) ** 2));
+      const bend = 0.94 * (x - 0.1 + 0.2 * lean[i]! + 0.06 * sway[i]!);
+      const yy = y + 0.17 + 0.055 * roll[i]!, rise = yy * 0.7;
+      const loop = Math.sqrt(bend * bend + rise * rise) + 0.12 * yy;
+      const arches = 1.38 - 0.63 * y + 0.13 * x + 0.16 * arch[i]!;
+      const field = Math.min(loop, arches) - 0.06 * Math.exp(-Math.abs(loop - arches) / 0.065);
+      const broad = broads[i]!, fine = fines[i]!, speck = hash(i, j);
+      const crest = Math.sin(field * 143 + Math.atan2(rise, bend) + 1.6 * broad + 0.55 * fine + 0.7 * drift[i]!);
+      const edge = clamp((1.008 - outline + (broad - 0.5) * 0.11) * 14);
+      const cracks = 1 - 0.7 * crease(y - 0.27 - 0.34 * x - 0.09 * fold1[i]!, 0.017) * (0.5 + broad * 0.5) - 0.45 * crease(y + 0.56 + 0.35 * x + 0.05 * fold2[i]!, 0.011);
       const pore = clamp((fine - 0.14) * 4.4 + 0.21);
       const ridge = crest + (broad - 0.5) * 0.7 + (speck - 0.5) * 0.38;
-      const pad = edge * clamp((1.15 - outline) * 2.9, 0.26, 1), kept = cracks * pore * (0.65 + 0.35 * speck);
-      const id = 4 * (i + j * PRINT_W);
-      all.forEach(({ data }, n) => {
+      const pad = 255 * edge * clamp((1.15 - outline) * 2.9, 0.26, 1), kept = cracks * pore * (0.65 + 0.35 * speck);
+      if (pad === 0) continue;
+      first = Math.min(first, i);
+      last = i + 1;
+      const id = i + j * PRINT_W;
+      // Red, green and blue as they are in an image.
+      colours[id] = Math.round(68 + 23 * broad) | (Math.round(24 + 22 * broad) << 8) | (Math.round(52 + 20 * broad) << 16);
+      for (let n = 0; n < PRESSES.length; n++) {
         const { thick, ridge: full, valley } = PRESSES[n]!;
-        data[id] = 68 + 23 * broad;
-        data[id + 1] = 24 + 22 * broad;
-        data[id + 2] = 52 + 20 * broad;
-        data[id + 3] = 255 * pad * (valley + (1 - valley) * clamp(full * kept * clamp((ridge - 0.3 + 1.5 * thick) * 2.1)));
-      });
+        alphas[n]![id] = pad * (valley + (1 - valley) * clamp(full * kept * clamp((ridge - 0.3 + 1.5 * thick) * 2.1)));
+      }
     }
-  }
-  return (masters = all.map((px) => {
-    const print = canvas();
-    print.getContext('2d')!.putImageData(px, 0, 0);
-    return print;
-  }));
+    spans.set([Math.min(first, last), last], 2 * j);
+  };
+  const made: Made = { alphas, colours, spans };
+  return { made, row, done: 0 };
 }
+let print: ReturnType<typeof making> | null = null;
+/** Goes on with it for some rows. */
+function press(rows: number) {
+  print ??= making();
+  for (const end = Math.min(PRINT_H, print.done + rows); print.done < end; print.done++) print.row(print.done);
+  return print;
+}
+/** Built on first use, but for what was done before, and kept. */
+const pressed = () => press(PRINT_H).made;
+
+/** The print at full resolution. */
+export const printCanvas = () => inkOf(MADE_WITH).as(PLAIN);
 
 /** The print as an image URL, for small static uses (people rows). */
 export function printURL(): string {
@@ -83,7 +123,7 @@ export function printURL(): string {
 }
 /** The one of Shock for who sees no colour. */
 export function tornURL(): string {
-  return (tornUrl ||= tint('#000000', true)[PLAIN]!.toDataURL());
+  return (tornUrl ||= inkOf('#000000', true).as(PLAIN).toDataURL());
 }
 
 /** How far a tear pulls each band of the print to a side, from -1 to 1. Some bands stay. */
@@ -95,23 +135,55 @@ const tear = (y: number) => {
 /** How far, in print pixels, for who can only tell Shock by its shape. */
 const TORN = 24;
 
-/** The same print in another ink, for every way to press. */
-function tint(color: string, torn = false): HTMLCanvasElement[] {
-  if (color === MADE_WITH) return prints();
-  return prints().map((print) => {
-    const tinted = canvas();
-    const ctx = tinted.getContext('2d')!;
-    for (let y = 0; y < PRINT_H; y += BAND) ctx.drawImage(print, 0, y, PRINT_W, BAND, torn ? TORN * tear(y) : 0, y, PRINT_W, BAND);
+/** The print in one ink, by the way to press. Each is painted when it is first needed. */
+type Prints = { torn: boolean; soaking: boolean; as(press: number): HTMLCanvasElement; /** Paints one more of those that the big print uses. False when all of them were there. */ more(): boolean };
+function inkOf(color: string, torn = false): Prints {
+  const painted: HTMLCanvasElement[] = [];
+  const paint = (press: number) => {
+    const { alphas, colours } = pressed(), alpha = alphas[press]!;
+    const image = new ImageData(PRINT_W, PRINT_H), pixels = new Uint32Array(image.data.buffer);
+    for (let i = 0; i < pixels.length; i++) if (alpha[i]) pixels[i] = (alpha[i]! << 24) | colours[i]!;
+    let print = canvas();
+    print.getContext('2d')!.putImageData(image, 0, 0);
+    if (torn) {
+      const whole = print;
+      print = canvas();
+      const ctx = print.getContext('2d')!;
+      for (let y = 0; y < PRINT_H; y += BAND) ctx.drawImage(whole, 0, y, PRINT_W, BAND, TORN * tear(y), y, PRINT_W, BAND);
+    }
+    if (color === MADE_WITH) return print;
+    const ctx = print.getContext('2d')!;
     ctx.globalCompositeOperation = 'source-in';
     ctx.fillStyle = color;
     ctx.fillRect(0, 0, PRINT_W, PRINT_H);
-    return tinted;
-  });
+    return print;
+  };
+  const as = (press: number) => (painted[press] ??= paint(press));
+  const more = () => {
+    const missing = PRESSES.findIndex((_, press) => press !== PLAIN && !painted[press]);
+    if (missing < 0) return false;
+    as(missing);
+    return true;
+  };
+  return { torn, soaking: false, as, more };
 }
 
 /** The everyday ink, and the one that is only of Shock, from styles.css. Kept until the colours change, since every frame needs them. */
-let inks: { plain: HTMLCanvasElement[]; shock: HTMLCanvasElement[] } | null = null;
+let inks: { plain: Prints; shock: Prints } | null = null;
 onTheme(() => void (inks = null));
+
+const SOME = 40;
+/** Works out the print while the page waits for the server, a few rows at a time, so that Control finds it made. */
+export const makeInk = () => whenIdle(() => void (press(SOME).done < PRINT_H && makeInk()));
+/** The rest of an ink in use, one print at a time while nothing else happens, so that the first touch finds them painted. */
+function soakLater(prints: Prints) {
+  if (prints.soaking) return;
+  prints.soaking = true;
+  const next = () => {
+    if ((prints === inks?.plain || prints === inks?.shock) && prints.more()) whenIdle(next);
+  };
+  whenIdle(next);
+}
 
 type Ink = {
   /** Where the ink starts, as a fraction of the print. */
@@ -139,21 +211,21 @@ let layer: HTMLCanvasElement | null = null;
 const STRIP = 3;
 
 /** The last strength that was mixed. The level rests far more than it moves. */
-let mix: { canvas: HTMLCanvasElement; of: HTMLCanvasElement[] | null; step: number } | null = null;
+let mix: { canvas: HTMLCanvasElement; of: Prints | null; step: number } | null = null;
 /** The print as wet as a strength from 0 to 1, between the two steps around it. */
-function wetAs(prints: HTMLCanvasElement[], strength: number): HTMLCanvasElement {
+function wetAs(prints: Prints, strength: number): HTMLCanvasElement {
   const step = Math.min(STEPS * strength, STEPS - 0.001), low = Math.floor(step);
   mix ??= { canvas: canvas(), of: null, step: 0 };
   if (mix.of === prints && mix.step === step) return mix.canvas;
   Object.assign(mix, { of: prints, step });
   const ctx = mix.canvas.getContext('2d')!;
-  ctx.clearRect(0, 0, PRINT_W, PRINT_H);
   // They add up. One over the other would be more ink than either.
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalCompositeOperation = 'copy';
   ctx.globalAlpha = 1 - step + low;
-  ctx.drawImage(prints[WET + low]!, 0, 0);
+  ctx.drawImage(prints.as(WET + low), 0, 0);
+  ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = step - low;
-  ctx.drawImage(prints[WET + low + 1]!, 0, 0);
+  ctx.drawImage(prints.as(WET + low + 1), 0, 0);
   return mix.canvas;
 }
 
@@ -168,49 +240,79 @@ export function drawInk(ctx: CanvasRenderingContext2D, ink: Ink) {
   const { level, press, time, mode } = ink;
   const { shown, level: next, near } = ink.before ?? { shown: mode === 'shock' ? 0 : 1, level: 0, near: 0 };
   const cx = ink.x * PRINT_W, cy = ink.y * PRINT_H;
-  const { plain, shock } = (inks ??= { plain: tint(color('print')), shock: tint(color('print-hot'), vision() === 'achroma') });
+  const { plain, shock } = (inks ??= { plain: inkOf(color('print')), shock: inkOf(color('print-hot'), vision() === 'achroma') });
   /** From the finger to the end of the print that is further away, which only the highest levels reach. */
   const most = 1.25 * Math.max(cy, PRINT_H - cy);
 
-  /** Presses the ridges onto the layer as strong as a level is, as far as the ink has spread. */
-  const soak = (prints: HTMLCanvasElement[], strength: number, spread = 1) => {
-    const print = wetAs(prints, strength);
-    wet.globalCompositeOperation = 'source-over';
-    wet.clearRect(0, 0, PRINT_W, PRINT_H);
-    for (let y = 0; y < PRINT_H; y += STRIP) {
+  /**
+   * Presses the ridges onto the print as strong as a level is, as far as the ink has spread. Each strip goes its own way, and
+   * they are most of what a frame costs, so only the part of each that will have ink is drawn.
+   */
+  const soak = (prints: Prints, strength: number, alpha: number, spread = 1) => {
+    const print = wetAs(prints, strength), { spans } = pressed(), slack = prints.torn ? TORN + 2 : 2;
+    const reach = most * (0.13 + 0.87 * strength) * spread;
+    const left = Math.max(0, Math.floor(cx - reach)), right = Math.min(PRINT_W, Math.ceil(cx + reach));
+    const top = STRIP * Math.max(0, Math.floor((cy - reach) / STRIP)), bottom = Math.min(PRINT_H, Math.ceil(cy + reach));
+    wet.save();
+    wet.beginPath();
+    wet.rect(left, top, right - left, bottom - top);
+    wet.clip();
+    wet.clearRect(left, top, right - left, bottom - top);
+    for (let y = top; y < bottom; y += STRIP) {
       const far = (y - cy) / PRINT_H;
       let swell = (0.03 + 0.12 * level) * press * Math.exp(-(far ** 2) / 0.05);
       for (const age of ink.ripples) swell += 0.07 * (1 - age) * Math.exp(-((Math.abs(far) - age) ** 2) / 0.002);
-      const w = PRINT_W * (1 + swell);
-      const x = (PRINT_W - w) * ink.x + press * (time !== null ? tremble(mode, y, time) * level : mode === 'shock' && vision() !== 'achroma' ? tear(y) * (10 + 24 * level) : 0);
-      wet.drawImage(print, 0, y, PRINT_W, STRIP, x, y, w, STRIP);
+      const wide = 1 + swell;
+      const x = (PRINT_W - PRINT_W * wide) * ink.x + press * (time !== null ? tremble(mode, y, time) * level : mode === 'shock' && vision() !== 'achroma' ? tear(y) * (10 + 24 * level) : 0);
+      const { first, last } = inked(spans, y);
+      const from = Math.max(0, first - slack, Math.floor((left - x) / wide) - 1), to = Math.min(PRINT_W, last + slack, Math.ceil((right - x) / wide) + 1);
+      if (first < last && from < to) wet.drawImage(print, from, y, to - from, STRIP, x + from * wide, y, (to - from) * wide, STRIP);
     }
     wet.globalCompositeOperation = 'destination-in';
-    const edge = wet.createRadialGradient(cx, cy, 0, cx, cy, most * (0.13 + 0.87 * strength) * spread);
-    edge.addColorStop(0, '#000');
-    edge.addColorStop(0.8, '#000');
-    edge.addColorStop(1, '#0000');
-    wet.fillStyle = edge;
-    wet.fillRect(0, 0, PRINT_W, PRINT_H);
+    wet.drawImage(edgeMask(), cx - reach, cy - reach, 2 * reach, 2 * reach);
+    wet.restore();
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(layer!, left, top, right - left, bottom - top, left, top, right - left, bottom - top);
   };
 
   ctx.clearRect(0, 0, PRINT_W, PRINT_H);
   for (const [prints, part] of [[plain, shown], [shock, 1 - shown]] as const) {
     if (part <= 0) continue;
     ctx.globalAlpha = dryness(press) * part;
-    ctx.drawImage(prints[DRY]!, 0, 0);
+    ctx.drawImage(prints.as(DRY), 0, 0);
+    soakLater(prints);
   }
-  if (level > 0 && press > 0) {
-    soak(mode === 'shock' ? shock : plain, level);
-    ctx.globalAlpha = press;
-    ctx.drawImage(layer, 0, 0);
-  }
-  if (shown > 0 && near > 0) {
-    soak(shock, next, near);
-    ctx.globalAlpha = shown;
-    ctx.drawImage(layer, 0, 0);
-  }
+  // With Shock the vibration before it needs the everyday ink too.
+  if (ink.before) soakLater(plain);
+  if (level > 0 && press > 0) soak(mode === 'shock' ? shock : plain, level, press);
+  if (shown > 0 && near > 0) soak(shock, next, shown, near);
   ctx.globalAlpha = 1;
+}
+
+const EDGE = 512;
+let edge: HTMLCanvasElement | null = null;
+/** How the ink fades where it ends. A gradient on every frame costs as much as all the strips. */
+function edgeMask() {
+  if (edge) return edge;
+  edge = Object.assign(document.createElement('canvas'), { width: EDGE, height: EDGE });
+  const ctx = edge.getContext('2d')!, fade = ctx.createRadialGradient(EDGE / 2, EDGE / 2, 0, EDGE / 2, EDGE / 2, EDGE / 2);
+  fade.addColorStop(0, '#000');
+  fade.addColorStop(0.8, '#000');
+  fade.addColorStop(1, '#0000');
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, EDGE, EDGE);
+  return edge;
+}
+
+/** From where to where there is ink in a strip. */
+function inked(spans: Uint16Array, y: number) {
+  let first = PRINT_W, last = 0;
+  for (let j = y; j < Math.min(PRINT_H, y + STRIP); j++) {
+    if (!spans[2 * j + 1]) continue;
+    first = Math.min(first, spans[2 * j]!);
+    last = Math.max(last, spans[2 * j + 1]!);
+  }
+  return { first, last };
 }
 
 /** How far a strip strays sideways at full level, in print pixels. */

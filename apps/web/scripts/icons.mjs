@@ -2,6 +2,7 @@
 // draw on a phone. Run once after changing any of them: node scripts/icons.mjs
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
+import { cut, SHARP } from './skies.mjs';
 
 const browser = await chromium.launch();
 const page = await browser.newPage();
@@ -37,7 +38,11 @@ const res = '../android/app/src/nightly/res/drawable-nodpi/';
 await mkdir(at(res), { recursive: true });
 for (const [dir, name] of [['nightly/', 'ic_sky_dusk'], ['nightly/aurora/', 'ic_sky_aurora']])
   await webp(square(await read(`public/${dir}icon.svg`)).replace(/<path[^>]*translate\(4 4\)[^>]*>/, ''), 432, 432, `${res}${name}.webp`);
-for (const paper of ['light', 'dark']) for (const layer of ['sky', 'clouds']) await webp(await read(`art/${layer}-${paper}.svg`), 3600, 300, `public/nightly/${layer}-${paper}.webp`);
+for (const paper of ['light', 'dark'])
+  for (const layer of ['sky', 'clouds']) {
+    const svg = 'data:image/svg+xml;base64,' + Buffer.from(await read(`art/${layer}-${paper}.svg`)).toString('base64');
+    for (const [size, how] of Object.entries(SHARP)) await writeFile(at(`public/nightly/${layer}-${paper}-${size}.webp`), Buffer.from(await page.evaluate(cut, [svg, how, 0.75]), 'base64'));
+  }
 // Android paints the small icon of a notification in one colour, so only the lines count.
 const [mark] = /<path[^>]*>/.exec(await read('public/icon.svg'));
 await page.setViewportSize({ width: 96, height: 96 });

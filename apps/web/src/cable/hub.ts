@@ -84,6 +84,8 @@ const nameOf = ({ shocker, model }: Target) => `${model ?? ''} ${shocker}`;
  */
 export class Hub {
   info: HubInfo | null = null;
+  /** When the last pulse came. */
+  pulsedAt = -Infinity;
   private radio = false;
   private text = '';
   private busy: Order | null = null;
@@ -121,6 +123,7 @@ export class Hub {
   /** The newest pulse of a shocker takes the place of the one that waits, which counts as taken. */
   pulse(to: Target, pulse: Pulse, done: Done) {
     this.expire();
+    this.pulsedAt = performance.now();
     const { info } = this;
     if (!info || !this.ready || !this.has(to)) return done(false);
     if (pulse.ms < CABLE_TIMING[info.firmware].minMs) return done(false);

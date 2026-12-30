@@ -2,6 +2,7 @@ import { longestMs, type DeviceKeyCreated, type DeviceKeyShot } from '@concurren
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { allowedModes, defaultMode, type ApiClient, type Device, type Mode } from '../api/client';
 import { explain } from '../api/errors';
+import type { WidgetRequest } from '../control/asked';
 import { appIntent } from '../control/notice';
 import { steps, timeStops } from '../control/stops';
 import { Dial } from '../ui/dial';
@@ -17,15 +18,6 @@ import { useSaving } from '../ui/saving';
 import { Select } from '../ui/select';
 import { onTheme, vision } from '../ui/theme';
 import { OwnWarn } from '../ui/warn';
-
-/** What the Android app asks for: a key for this widget, and a word that proves the answer is to its question. */
-type WidgetRequest = { widget: string; state: string; nightly: boolean };
-
-export function widgetRequest(search: string): WidgetRequest | null {
-  const query = new URLSearchParams(search);
-  const widget = query.get('widget') ?? '', state = query.get('state') ?? '';
-  return /^[1-9]\d{0,9}$/.test(widget) && /^[\w-]{16,128}$/.test(state) ? { widget, state, nightly: query.get('app') === 'nightly' } : null;
-}
 
 /** The way back into the app, with the key on board. Only our own app can take it. */
 export function returnIntent({ widget, state, nightly }: WidgetRequest, server: string, device: Pick<Device, 'id' | 'name'>, key: DeviceKeyCreated, start: number) {

@@ -38,6 +38,8 @@ const LOCK = 'concurrent-usb';
 const ASK_MS = 2000;
 /** What says nothing for this long is no hub, and one that was unplugged is waited for without looking. */
 const LOOK_MS = 30_000;
+/** With no pulse for this long, nobody is in the middle of something. */
+const REST_MS = 60_000;
 
 /** Where the hub of this computer is. */
 export type At =
@@ -170,6 +172,14 @@ export class Computer {
     if (this.saved.keys.length) this.resume();
     else if (!this.settingUp && !this.held) this.end();
     this.tell();
+  }
+
+  /**
+   * Whether this page can be loaded again, which unplugs the hub for a moment. Not while others are sending, and only with somebody
+   * in front: if the page did not come back, because they have to sign in again, nobody would know that the hub is out.
+   */
+  canRest() {
+    return !this.port || (!document.hidden && !this.held && performance.now() - this.relay.hub.pulsedAt > REST_MS);
   }
 
   // Which tab has the port

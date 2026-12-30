@@ -16,7 +16,8 @@ import { ConfirmSheet } from '../ui/sheet';
 import { useShell } from '../ui/shell';
 import { Switch } from '../ui/switch';
 import { ruleOf } from '../ui/warn';
-import { devicesText, Editor, GENERAL, GENERAL_TITLE, heldText, mayUse, samePermission, SAVED, summary, type Level } from './Permissions';
+import { devicesText, Editor, GENERAL, GENERAL_TITLE, heldText, mayUse, samePermission, SAVED, type Level } from './Permissions';
+import { summary } from './summary';
 
 export type Kind = InvitationView['kind'];
 /** `at` is its place in the addresses of this page: enough to find it, and far from enough to know its code, which is what opens it. An address stays in the history of a browser. */

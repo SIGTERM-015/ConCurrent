@@ -77,6 +77,7 @@ What each firmware takes and answers is in [Hubs on a cable](drivers.md). With P
 
 Without internet, and with USB turned on here, the app opens Control by itself (`OfflineActivity`), with either firmware. It is the same web app, copied from `apps/web/dist` into the APK, in a WebView at `https://appassets.androidplatform.net/` that can reach no other address. The rules run in the page, and it gives its orders to the app through `window.concurrentHub`.
 
+- It has a few files, as [on the server](architecture.md#what-the-page-loads-and-new-versions), and all of them are in the APK. There is no service worker and it looks for no new version.
 - It opens in the language, the theme and the colours last chosen in the web app, as far as the app knows them.
 - While it is open the sockets are closed. When it goes out of sight, everything is stopped.
 - What is changed there (worn, paused) is kept on the phone. The server is told only what holds others back: that the device was taken off, or a longer pause than the one it has. Putting it on or ending a pause offline counts on that phone alone, because the server may hear of it much later. It is told as soon as there is a network, with or without the hub, and always before a socket opens.

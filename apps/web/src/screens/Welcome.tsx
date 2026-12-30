@@ -1,6 +1,7 @@
 // What an account shows while there is nothing to control. Nobody needs a device of their own to be here.
 import { useState } from 'preact/hooks';
 import { invitationPath } from '../auth';
+import { useStay } from '../control/version';
 import { Field } from '../ui/field';
 import { printURL } from '../ui/ink';
 import { t } from '../ui/language';
@@ -27,6 +28,7 @@ export function Welcome() {
 export function CodeForm() {
   const [typed, setTyped] = useState('');
   const [error, setError] = useState('');
+  useStay(typed !== '');
   return (
     <form
       onSubmit={(e) => {

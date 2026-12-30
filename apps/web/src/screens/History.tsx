@@ -3,12 +3,10 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ApiClient, Device } from '../api/client';
 import { explain } from '../api/errors';
 import { useKept } from '../api/kept';
-import { dayText, kindLabel, lengthText, modeLabel, NO_NAME, percent, shortTime } from '../ui/format';
+import { dayText, HISTORY, kindLabel, lengthText, modeLabel, NO_NAME, percent, shortTime } from '../ui/format';
 import { t } from '../ui/language';
 import { AGAIN, Failure, Loading } from '../ui/notice';
 import { CONTROL, Under } from '../ui/screen';
-
-export const HISTORY = t('Historial', 'History');
 
 const UNNAMED = { owner: t('Tú', 'You'), member: NO_NAME, guest: kindLabel.guest, key: kindLabel.key };
 function whoText({ who, name, app }: UseView) {

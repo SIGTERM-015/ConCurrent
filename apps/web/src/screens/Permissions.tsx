@@ -1,5 +1,5 @@
 // What somebody may do with a device: how it is said, how it is changed, and the screen that changes it.
-import { endOf, GrantSchema, isOver, MODES, type Grant, type InvitationPreview } from '@concurrent/core';
+import { endOf, GrantSchema, isOver, MODES, type Grant } from '@concurrent/core';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { allowedModes, type Device, type Mode } from '../api/client';
@@ -17,6 +17,7 @@ import { Toggle } from '../ui/switch';
 import { fromText, oftenText, OPTIONAL, REQUIRED, WarnRow, type Rule } from '../ui/warn';
 import { clockText, DayPick, TimePick } from '../ui/when';
 import { toLocal, toUtc, type Window } from '../ui/zone';
+import { FULL, isFull, summary } from './summary';
 
 /** Where a new permission starts: they can look, and nothing else. */
 export const NO_ACCESS: Grant = {
@@ -31,23 +32,8 @@ export const NO_ACCESS: Grant = {
   webhooks: false,
 };
 
-/** Everything, always. When it ends, whether it is paused and what goes before a shock are other questions. */
-const FULL: Grant = {
-  view: true,
-  vibrate: true,
-  sound: true,
-  shock: true,
-  maxIntensity: 100,
-  maxDuration: null,
-  cooldown: 0,
-  games: true,
-  webhooks: false,
-};
 /** What an integration did not ask for stays off, even without limits. */
 const fullFor = (asked: readonly Mode[]): Grant => ({ ...FULL, games: false, vibrate: asked.includes('vibrate'), sound: asked.includes('sound'), shock: asked.includes('shock') });
-const isFull = ({ webhooks: _, expiresAt: __, paused: ___, warn: ____, schedule, ...grant }: Grant, full = FULL) =>
-  !schedule && (Object.keys(grant) as (keyof typeof grant)[]).every((key) => grant[key] === full[key]);
-
 const EXPIRES = t('Caduca', 'Expires');
 export const GENERAL = t('Generales', 'General');
 export const GENERAL_TITLE = t('Permisos generales', 'General permissions');
@@ -55,31 +41,11 @@ export const BAD_SCHEDULE = t('En el horario, el inicio y el fin no pueden ser i
 export const SAVED = t('Permiso guardado', 'Permission saved');
 const FOLLOW = t('Usar los generales', 'Use the general ones');
 
-export function summary({ grant }: { grant: Grant | null }): string {
-  if (!grant) return t('Sin permiso', 'No permission');
-  if (isOver(grant)) return t('Permiso caducado', 'Permission expired');
-  if (grant.paused) return PAUSED;
-  if (isFull(grant)) return t('Todo, sin límites', 'Everything, no limits');
-  const modes = allowedModes({ grant, owner: false }).map((mode) => modeLabel[mode].toLowerCase());
-  if (!modes.length) return grant.view ? t('Solo mirar', 'View only') : t('Nada', 'Nothing');
-  const list = listText(modes);
-  return `${list.charAt(0).toUpperCase()}${list.slice(1)}, ${t('hasta', 'up to')} ${percent(grant.maxIntensity)}`;
-}
 /** The same, and when it is held back also what it allows once it is not. `follows` is one that is the general one. */
 export function heldText(grant: Grant, follows = false) {
   const says = follows && !isOver(grant) ? GENERAL : summary({ grant: { ...grant, paused: undefined } });
   return grant.paused ? `${PAUSED} · ${says}` : says;
 }
-/** What an invitation offers, a line for the devices with the general permission and one for each of the others. */
-export function offers({ devices, grant, own }: Pick<InvitationPreview, 'devices' | 'grant' | 'own'>) {
-  const general = [...devices];
-  // Two may have the same name, and each one of these is about one of them.
-  for (const { device } of own) general.splice(general.indexOf(device), 1);
-  return [...(general.length ? [{ names: general, grant }] : []), ...own.map(({ device, grant }) => ({ names: [device], grant }))].map(
-    ({ names, grant }) => `${listText(names)}. ${summary({ grant })}.`,
-  );
-}
-
 const NAMES = 3;
 /** Some of the devices of an owner, by name. `All` is all that there are now. */
 export function devicesText(some: readonly Device[], all: readonly Device[]) {

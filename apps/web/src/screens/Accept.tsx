@@ -3,7 +3,7 @@ import { Brand } from '../ui/icons';
 import { t } from '../ui/language';
 import { Failure } from '../ui/notice';
 import { useSaving } from '../ui/saving';
-import { offers } from './Permissions';
+import { offers } from './summary';
 
 /** Who invites, and what each device allows. */
 export function Offer({ invitation }: { invitation: InvitationPreview }) {
