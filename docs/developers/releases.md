@@ -127,7 +127,7 @@ gh workflow run release --ref main -f channel=nightly -f back_to=v0.3.0-nightly.
 
 For stable, `-f channel=stable -f back_to=v0.3.0`, which takes the admin or maintain role. It publishes nothing and builds nothing: it takes the bundle that was published through the same `deploy` job, with the scripts of its own commit. It waits for a release that is under way.
 
-The plan refuses a tag of the other channel. It also refuses a release from before a Durable Object that the latest one of the channel has, because Cloudflare rejects a Worker without a class that the server has. So nothing before `v0.1.0-nightly.20261229.41`, the first with `HubSession`, can go back on the server.
+The plan refuses a tag of the other channel. It also refuses a release from before a Durable Object that the latest one of the channel has, because Cloudflare rejects a Worker without a class that the server has. So each new one moves the limit: with `HubSession` it is `v0.1.0-nightly.20261229.41`, the first that has it.
 
 **After going back, no nightly comes out by itself.** What was bad is still in `main`, and only a person knows when it no longer is. Meanwhile the evening run ends with a notice that says so, and the bad nightly cannot be promoted. When `main` is good again, [publish a nightly by hand](#publish-a-nightly), and the evening ones go on from there. If the release was not bad after all, go to it with `back_to` too, and the next nightly by hand does the rest.
 
