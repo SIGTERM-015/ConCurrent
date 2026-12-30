@@ -52,7 +52,8 @@ export async function start(w, secret, answers = () => true) {
     heard.push(said.mode ?? said.type);
     if (said.type === 'order') orders.push({ ...said, came: Date.now() });
     else pings++;
-    if (said.type === 'ping' && answers(orders.at(-1)) && !closed) ws.send(PONG);
+    // A ping may still come right after this side closed.
+    if (said.type === 'ping' && answers(orders.at(-1)) && ws.readyState === WebSocket.OPEN) ws.send(PONG);
   });
   ws.addEventListener('close', ({ code }) => (closed = code));
   ws.accept();
