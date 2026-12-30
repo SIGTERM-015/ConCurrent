@@ -13,6 +13,8 @@ export default defineConfig({
     compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public'],
     entrypoint,
     triggers: [triggers.scheduled({ schedule: '17 4 * * *' })],
+    // The address of a link has its code, so Cloudflare must not keep the requests, also when somebody turns the logs on here.
+    observability: { logs: { enabled: false, invocationLogs: false } },
     exports: { DeviceSession: exports.durableObject({ storage: 'sqlite' }), HubSession: exports.durableObject({ storage: 'sqlite' }), AccountBudget: exports.durableObject({ storage: 'sqlite' }) },
     // Hostnames on zones of the same Cloudflare account. DNS and certificates are created on deploy.
     domains: process.env.CONCURRENT_DOMAINS?.split(','),
