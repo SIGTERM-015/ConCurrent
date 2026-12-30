@@ -51,42 +51,51 @@ export async function guestInvitation(db: D1Database, actor: Extract<Actor, { ki
   return invitation.kind !== 'member' && invitation.devices.some((device) => !isOver(grantOn(invitation, device))) ? invitation : null;
 }
 
-export async function access(db: D1Database, actor: Actor, device: string): Promise<Access | null> {
-  if (actor.expires <= Date.now()) return null;
+export const access = async (db: D1Database, actor: Actor, device: string) => (await readAccess(db, actor, device))();
+/** What `access()` says from what the database has now, whenever it is asked: an end, of a pause too, counts from its moment on. */
+export async function readAccess(db: D1Database, actor: Actor, device: string): Promise<() => Access | null> {
+  const nothing = () => null;
+  const over = () => actor.expires <= Date.now();
+  if (over()) return nothing;
   const space = await db
     .prepare('SELECT s.*, d.kind, d.worn, d.paused, d.pausedUntil, d.warn FROM spaces s JOIN devices d ON s.id=d.spaceId WHERE d.id=?')
     .bind(device)
     .first<Space & Pick<Device, 'kind'> & Held>();
-  if (!space) return null;
+  if (!space) return nothing;
   const here = { kind: space.kind, spaceId: space.id, worn: space.worn === 1 };
   const lent = (grant: Grant): Access => ({ ...here, owner: false, grant: held(grant, space) });
   if (actor.kind === 'guest') {
-    if (actor.space !== space.id) return null;
+    if (actor.space !== space.id) return nothing;
     const invitation = await guestInvitation(db, actor);
     const grant = invitation?.devices.includes(device) ? grantOn(invitation, device) : null;
-    return grant && !isOver(grant) ? lent(grant) : null;
+    return () => (grant && !over() && !isOver(grant) ? lent(grant) : null);
   }
   if (actor.kind === 'device_key') {
-    if (actor.deviceId !== device) return null;
+    if (actor.deviceId !== device) return nothing;
     const exists = await db
       .prepare('SELECT 1 FROM device_keys WHERE id=? AND deviceId=? AND userId=?')
       .bind(actor.id, device, actor.userId)
       .first();
-    if (!exists) return null;
-    return access(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device);
+    if (!exists) return nothing;
+    return readAccess(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device);
   }
   if (actor.kind === 'integration') {
     const policy = await db
       .prepare('SELECT g.policy FROM oauth_tokens t JOIN oauth_grants g ON g.authorizationId=t.authorizationId WHERE t.id=? AND g.deviceId=?')
       .bind(actor.session, device)
       .first<string>('policy');
-    const person = policy && (await access(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device));
-    // Never the owner, even when the owner authorised it: it has limits, and a pause holds it back.
-    return person ? lent(meet(person.grant, readGrant(policy))) : null;
+    if (!policy) return nothing;
+    const limits = readGrant(policy);
+    const personNow = await readAccess(db, { kind: 'member', id: actor.userId, expires: actor.expires }, device);
+    return () => {
+      const person = personNow();
+      // Never the owner, even when the owner authorised it: it has limits, and a pause holds it back.
+      return person && lent(meet(person.grant, limits));
+    };
   }
-  if (space.ownerId === actor.id) return { ...here, owner: true, grant: OWNER_GRANT };
+  if (space.ownerId === actor.id) return () => (over() ? null : { ...here, owner: true, grant: OWNER_GRANT });
   const grant = await grantOf(db, device, actor.id);
-  return grant && lent(grant);
+  return () => (grant && !over() ? lent(grant) : null);
 }
 /** A grant with what the owner has set on the device for everyone else: the pause, and the vibration before a shock. */
 export function held(grant: Grant, device: Held): Grant {

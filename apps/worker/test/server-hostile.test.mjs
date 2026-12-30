@@ -26,9 +26,10 @@ it.each([['never answers', never], ['never ends its answer', endless]])('a serve
   const again = Date.now();
   expect(await w.json(f.device + '/stop', w.owner, 'POST')).toMatchObject({ stopUnconfirmed: false });
   expect(Date.now() - again).toBeLessThan(1500);
+  // The list does not ask that server: its hub was there when the session last heard of it.
   const listed = Date.now();
-  expect((await w.json('/devices')).find(({ id }) => id === f.id)).toMatchObject({ ways: [{ way: 'usb', online: true }, { way: 'wifi', online: null }] });
-  expect(Date.now() - listed).toBeLessThan(4000);
+  expect((await w.json('/devices')).find(({ id }) => id === f.id)).toMatchObject({ ways: [{ way: 'usb', online: true }, { way: 'wifi', online: true }] });
+  expect(Date.now() - listed).toBeLessThan(1000);
   s.close();
 });
 

@@ -3,6 +3,7 @@ import { createDriver, greetOpenShock, listShockers, numberOf, radioOf, timingFo
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { refreshAll, spaceFor, stopFirst, type AppEnv, type Env } from './access';
+import { hashSecret } from './bytes';
 import { seal, unseal } from './credentials';
 import { body } from './http';
 import { endHubs, HUB_OFFLINE, hubDriver } from './hubs';
@@ -159,25 +160,30 @@ async function askAbout<T>(env: Env, deviceId: string, linked: Linked, ask: (acc
 export const radioFor = async (env: Env, deviceId: string, linked: Linked) => (linked.hub ? radioFrom(await remoteIdOf(env, deviceId, linked)) : askAbout(env, deviceId, linked, radioOf));
 
 /** A driver that is one of the ways to the hub of a device. The simulator, for a device without any, has no `way`. */
-export type Lane = Omit<DeviceDriver, 'send'> & {
+export type Lane = Omit<DeviceDriver, 'send' | 'stop'> & {
   send(command: DriverCommand): Promise<SendResult>;
+  stop(): Promise<SendResult>;
   readonly way: Way | null;
   /** Another one leads somewhere else. */
   readonly link: string;
   /** Why nothing can go this way now, or null when it may. */
   readonly down: Failure | null;
+  /** Whose limit of requests it uses, which its other devices use too. Undefined when there is no such limit. */
+  readonly quota?: string;
 };
 export type AccountLane = Lane & {
   way: 'wifi';
   down: Failure | null;
   sealedAccount: string;
-  /** Finds out whether its hub is there, which `down` says from then on. Null when there is nothing to ask. */
-  look(): Promise<void> | null;
+  /** Finds out whether its hub is there, which `down` says from then on. Null when there is nothing to ask, also while it was there less than `holdsMs` ago. */
+  look(holdsMs: number): Promise<void> | null;
   /** Somebody else knows whether its hub is there. Null when nobody does. */
   found(online: boolean | null): void;
+  /** What was found out in the last minute. Null when nobody could say. */
+  said(): boolean | null;
 };
-/** How long it holds that a hub is there. That it is not is asked again every time. */
-const THERE_MS = 20_000;
+/** For how long the list of devices repeats what was said of a hub. */
+const SAID_MS = 60_000;
 
 /**
  * The provider driver of a linked device. `known` is returned again while the link and the account are the same,
@@ -188,16 +194,20 @@ export async function driverOf(env: Env, deviceId: string, linked: Linked, known
   if (known?.link === link && known.sealedAccount === ciphertext) return known;
   const [account, remoteId] = await Promise.all([hub ? null : accountOf(env, linked), remoteIdOf(env, deviceId, linked)]);
   const driver = account ? createDriver(account, remoteId, deps(env, account.kind)) : hubDriver(env, linked.id, radioFrom(remoteId)!);
+  // One that somebody linked twice, in two spaces or as two connections, is still one for OpenShock.
+  const quota = account?.kind === 'openshock' ? await hashSecret(JSON.stringify([account.server, account.apiToken])) : undefined;
   let askedAt = -Infinity;
+  let answer: boolean | null = null;
   let asking: Promise<void> | null = null;
   const lane: AccountLane = Object.assign(driver, {
     way: 'wifi' as const,
     link,
     down: null,
+    quota,
     sealedAccount: ciphertext,
     // OpenShock takes an order for a hub that is offline as if it had arrived. PiShock cannot say.
-    look() {
-      if (driver.kind === 'pishock' || (!lane.down && Date.now() - askedAt < THERE_MS)) return null;
+    look(holdsMs: number) {
+      if (driver.kind === 'pishock' || (!lane.down && Date.now() - askedAt < holdsMs)) return null;
       return (asking ??= driver
         .status()
         .then(({ online }) => lane.found(online))
@@ -208,8 +218,10 @@ export async function driverOf(env: Env, deviceId: string, linked: Linked, known
     },
     found(online: boolean | null) {
       askedAt = Date.now();
+      answer = online;
       lane.down = online === false ? { error: 'send_failed', detail: hub ? HUB_OFFLINE : 'OpenShock hub is offline' } : null;
     },
+    said: () => (Date.now() - askedAt < SAID_MS ? answer : null),
   });
   return lane;
 }

@@ -25,13 +25,14 @@ import {
   type StateFrame,
   type Way,
 } from '@concurrent/core';
-import { access, canView, type Access, type Env } from './access';
-import { createVerifier } from './auth';
+import { access, canView, readAccess, type Access, type Env } from './access';
+import { createVerifier, type Actor } from './auth';
 import { Budget } from './budget';
 import type { SendFailure, SendResult } from '@concurrent/drivers';
 import { CABLE, Cables, phoneOn, type Phone } from './cable';
 import { driverOf, unreadable, waysOf, type AccountLane, type Failure, type Lane, type Ways } from './connections';
 import { History, who, type Client, type Use } from './history';
+import { Allowance, type Debt } from './limits';
 import { TOKEN_PREFIX, verifyIntegration } from './oauth';
 import { phonesOf, wake } from './push';
 import { simulator } from './simulator';
@@ -81,6 +82,8 @@ type Output = {
 };
 /** A start waiting for its permission check. Removing it from `starting` cancels it. */
 type Start = { client: Client; mode: DriverCommand['mode']; intensity: number; durationMs: number; warn?: number } & Choice;
+/** What the next pulse is checked against, read from the database at `at` for this actor. Another `turn` means that something changed since. */
+type Known = { actor: Actor; turn: number; at: number; read: Promise<[() => Access | null, Ways]> };
 type Saved = {
   output: Output | null;
   shown: Omit<StateFrame, 'type' | 'simulated' | 'busy' | 'warning'>;
@@ -101,8 +104,16 @@ const NUDGE_EVERY_MS = 20_000;
 const AWAKE_MS = 12 * 3_600_000;
 /** How long an order waits to hear whether the hub is there. */
 const LOOK_MS = 600;
-/** Whose warnings count together. A public link is one, whoever opens it, so there are never more than the owner made. */
-const warnedAs = (client: Client) => (client.actor.kind === 'guest' ? 'guest:' + client.actor.id : who(client));
+/** How long it holds that a hub is there. That it is not is asked again with every order. */
+const THERE_MS = 20_000;
+/** How long before a pulse its permission and its ways are read, so that it does not wait for the database. */
+const AHEAD_MS = 500;
+/** What was read longer ago is read again when its pulse begins, whatever held it up. */
+const FRESH_MS = 1000;
+/** For how long a stop that was confirmed can answer the ones that somebody goes on sending. */
+const CONFIRMED_MS = 10_000;
+/** Who counts as one for the warnings and for what has a limit. A public link is one, whoever opens it, so there are never more than the owner made. */
+const countedAs = (client: Client) => (client.actor.kind === 'guest' ? 'guest:' + client.actor.id : who(client));
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -137,11 +148,29 @@ export class DeviceSession extends DurableObject<Env> {
   private hardware: AccountLane | null = null;
   /** What the device felt, for its owner. */
   private readonly history = new History(this.env, (work) => this.ctx.waitUntil(work), () => this.simulated);
-  private readonly budget = new Budget();
+  private readonly budget = new Budget(async (quota, requests, inUse) => {
+    const { ACCOUNTS } = this.env;
+    return ACCOUNTS.get(ACCOUNTS.idFromName(quota)).spend(this.ctx.id.toString(), requests, inUse);
+  });
   private readonly cables = new Cables(this.ctx, (phone) => this.ctx.waitUntil(this.unplug(phone, 1011, 'No answer')));
   /** The ways to the hub when they were last read. */
   private lanes: Lane[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** What was read for the next pulse, and the timer that reads it. */
+  private ahead: Known | null = null;
+  private reader: ReturnType<typeof setTimeout> | undefined;
+  /** Grows with every change of who may do what here, and of the ways. */
+  private turn = 0;
+  /** When the last stop was confirmed. Null once anything goes out, and when there is a way that it did not go to. */
+  private confirmedAt: number | null = null;
+  /** What the ways lead to, as they were last read. */
+  private links = '';
+  /** The last question to the provider whether the hub is there, and when people were told of the answer. */
+  private looking: { asked: Promise<void>; told: Promise<void> } | null = null;
+  /** The requests to the provider that each person makes without sending anything: stops of what is stopped already, and whether a hub that was gone is back. */
+  private readonly idle = this.allowance('idle', 5, 10_000);
+  /** The rows in the log of each person for what nobody felt. */
+  private readonly rows = this.allowance('rows', 20, 60_000);
   /** Stops whose sender is still being checked. No pulse leaves meanwhile. */
   private readonly asked = new Set<Promise<unknown>>();
   /** People whose last stop was refused. Their stops no longer hold pulses back. */
@@ -156,12 +185,16 @@ export class DeviceSession extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     void ctx.blockConcurrencyWhile(async () => {
-      const [saved, pause, awake, warned] = await Promise.all([
+      const [saved, pause, awake, warned, idle, rows] = await Promise.all([
         ctx.storage.get<Saved>('state'),
         ctx.storage.get<typeof this.pause>('pause'),
         ctx.storage.get<typeof this.awake>('awake'),
         ctx.storage.get<typeof this.warned>('warned'),
+        ctx.storage.get<Map<string, Debt>>('idle'),
+        ctx.storage.get<Map<string, Debt>>('rows'),
       ]);
+      this.idle.restore(idle);
+      this.rows.restore(rows);
       this.pause = pause ?? null;
       this.awake = awake ?? null;
       if (warned) this.warned = warned;
@@ -198,7 +231,10 @@ export class DeviceSession extends DurableObject<Env> {
     return failure ? { ok: false, ...failure } : { ok: true, state: this.frame(client) };
   }
 
-  /** Stops everyone. A linked device is told to stop even when nothing seems to be running. */
+  /**
+   * Stops everyone. A linked device is told to stop even when nothing seems to be running, because another app may be using it.
+   * Only somebody who goes on stopping what is stopped already gets the confirmation that is there.
+   */
   private async stopAll(client: Client): Promise<Reply> {
     const asked = access(this.env.DB, client.actor, client.device).catch(() => undefined);
     if (!this.refused.has(who(client))) this.asked.add(asked);
@@ -217,12 +253,34 @@ export class DeviceSession extends DurableObject<Env> {
       }
     }
     this.refused.delete(who(client));
+    // Also while the one before is on its way: its answer comes after this was asked. After one that was not confirmed all of them go.
+    const nothing = this.output === null;
+    const repeated = this.isStill() || (this.stopping !== null && nothing && !this.shown.stopUnconfirmed);
+    if (repeated && !this.idle.take('stop ' + countedAs(client))) {
+      this.cancel();
+      await this.stopping;
+      if (this.isStill()) return { ok: true, state: this.frame(client) };
+    }
     const stopped = await this.cut(client.device);
-    await this.history.log(client, permission?.spaceId ?? '', { mode: 'stop' }, stopped.ok ? 'stopped' : 'stop_failed');
+    const row = [client, permission?.spaceId ?? '', { mode: 'stop' }, stopped.ok ? 'stopped' : 'stop_failed'] as const;
+    await (nothing ? this.logIdle(...row) : this.history.log(...row));
     await this.broadcast(client.device);
     return stopped.ok
       ? { ok: true, state: this.frame(client) }
       : { ok: false, error: 'stop_failed', detail: stopped.error };
+  }
+
+  /** Whether nothing runs, and that was confirmed a moment ago. A command that is still being checked sent nothing yet. */
+  private isStill() {
+    return !this.output && !this.shown.stopUnconfirmed && this.confirmedAt !== null && Date.now() - this.confirmedAt < CONFIRMED_MS;
+  }
+  private allowance(key: string, burst: number, everyMs: number) {
+    // Forgetting it in a restart only means a few more, so no stop waits until it is on disk.
+    return new Allowance(burst, everyMs, (used) => void this.ctx.storage.put(key, used, { allowUnconfirmed: true }).catch((error) => console.error(key, error)));
+  }
+  /** Writes what nobody felt: a command that came to nothing, or a stop with nothing to stop. Not all of them when somebody goes on and on. */
+  private async logIdle(...row: Parameters<History['log']>) {
+    if (this.rows.take(countedAs(row[0]))) await this.history.log(...row);
   }
 
   /**
@@ -250,6 +308,9 @@ export class DeviceSession extends DurableObject<Env> {
    */
   async refresh(device: string) {
     const out = this.output;
+    // What was read for the next pulse may not be true any more.
+    this.turn++;
+    if (out && this.ahead) this.know(out);
     // Only the ones that are here before the database is read. A later one may have a newer key than the answer.
     const phones = this.ctx.getWebSockets(CABLE);
     const [permission, ways] = await Promise.all([
@@ -283,8 +344,12 @@ export class DeviceSession extends DurableObject<Env> {
     // After the phone, which stops the hub when its socket closes.
     const { way = null, link } = out?.lane ?? {};
     if (out && ways && way && (way === 'usb' ? !ways.cables.includes(link!) : ways.account?.link !== link)) this.hurry(out);
-    for (const ws of this.ctx.getWebSockets(LIVE)) this.push(ws, { type: 'access' });
+    this.tellAccess();
     await this.broadcast(device);
+  }
+  /** People read the device again. */
+  private tellAccess() {
+    for (const ws of this.ctx.getWebSockets(LIVE)) this.push(ws, { type: 'access' });
   }
 
   /** The hub of this server that the device is on came or went. What is running looks for another way without waiting for its next pulse. */
@@ -294,9 +359,22 @@ export class DeviceSession extends DurableObject<Env> {
       hardware.found(online);
       if (!online && output?.lane === hardware) this.hurry(output);
     }
+    if (online) this.confirmedAt = null;
     // It may have gone without hearing the last stop.
     if (online && this.shown.stopUnconfirmed) await this.release(device);
-    for (const ws of this.ctx.getWebSockets(LIVE)) this.push(ws, { type: 'access' });
+    this.tellAccess();
+  }
+
+  /**
+   * Whether the hub behind the account `link` is on its network, as far as is known here. With `ask` it finds out, when that
+   * is worth a request.
+   */
+  async reachable(client: Client, link: string, ask: boolean): Promise<boolean | null> {
+    if (ask) {
+      await this.connected(client.device);
+      await this.lookAs(client);
+    }
+    return this.hardware?.link === link ? this.hardware.said() : null;
   }
 
   /** Remembers when a pause ends. Nothing has to happen then for it to end, only to say so. */
@@ -343,10 +421,14 @@ export class DeviceSession extends DurableObject<Env> {
     if (!this.output) await this.idleAlarm();
   }
 
-  /** Cancels everything received so far, makes everyone lift, and stops the device. */
-  private cut(device: string): Promise<DriverResult> {
+  /** Cancels every start received so far, and makes everyone lift. */
+  private cancel() {
     this.starting.clear();
     for (const ws of this.ctx.getWebSockets(LIVE)) if (this.attachment(ws).pressing) this.mark(ws, { mustLift: true });
+  }
+  /** Cancels everything received so far, makes everyone lift, and stops the device. */
+  private cut(device: string): Promise<DriverResult> {
+    this.cancel();
     return this.halt(device, this.take());
   }
 
@@ -370,7 +452,7 @@ export class DeviceSession extends DurableObject<Env> {
     const check = checkCommand(permission, command, now, this.lastCommandAt);
     const refusal = !check.allowed ? check.reason : active && !mine && !permission.owner ? 'busy' : null;
     if (refusal) {
-      await this.history.log(client, permission.spaceId, command, refusal);
+      await this.logIdle(client, permission.spaceId, command, refusal);
       return { error: refusal };
     }
     if (active) {
@@ -409,7 +491,7 @@ export class DeviceSession extends DurableObject<Env> {
       this.nudgeAt = Date.now() + NUDGE_EVERY_MS;
       await this.keepAwake(client.device).catch((error) => console.error('awake', error));
     }
-    if (failure && !out.use) await this.history.log(client, permission.spaceId, check.allowed ? check.clamped : command, failure.error);
+    if (failure && !out.use) await this.logIdle(client, permission.spaceId, check.allowed ? check.clamped : command, failure.error);
     await out.logged;
     return failure;
   }
@@ -417,7 +499,12 @@ export class DeviceSession extends DurableObject<Env> {
   // Output
 
   private async look(device: string) {
-    const ways = await waysOf(this.env.DB, device);
+    return this.learn(await waysOf(this.env.DB, device));
+  }
+  private learn(ways: Ways) {
+    const links = [...ways.cables, ways.account?.link].join();
+    if (links !== this.links) this.confirmedAt = null;
+    this.links = links;
     this.simulated = isSimulated(ways);
     this.cables.keys = ways.cables;
     return ways;
@@ -459,10 +546,46 @@ export class DeviceSession extends DurableObject<Env> {
     return lanes;
   }
   private lookFor(hardware: AccountLane) {
-    const looking = hardware.look();
+    const { down } = hardware;
+    const said = hardware.said();
+    // While it is there, new levels go first. The devices of one account ask less often each, so all of them ask as often as one.
+    if (!down && this.budget.roomAt(hardware) > Date.now()) return;
+    const looking = hardware.look(THERE_MS * (1 + this.budget.others(hardware)));
+    if (!looking) return;
+    // Whoever asks meanwhile waits for the same answer.
+    if (looking === this.looking?.asked) return this.looking.told;
     // It takes two requests, and they count for the provider like any other.
-    if (looking) for (let i = 0; i < 2; i++) this.budget.spend(hardware);
-    return looking?.catch(() => undefined);
+    this.budget.spend(hardware, 2, this.output?.lane === hardware);
+    const told = looking.then(
+      () => {
+        // The list of devices said something else until now.
+        if (hardware.down ? said !== false : down) this.tellAccess();
+      },
+      () => undefined,
+    );
+    this.looking = { asked: looking, told };
+    return told;
+  }
+  /** For somebody who only looks. One that is gone is not asked for as often as they want. */
+  private async lookAs(client: Client) {
+    const { hardware } = this;
+    if (hardware && (!hardware.down || this.idle.take('look ' + countedAs(client)))) await this.lookFor(hardware);
+  }
+
+  /** What `out` is checked against: what was read for its next pulse while that is good, or else as it is now. */
+  private know({ client }: Output): Known {
+    const { ahead } = this;
+    if (ahead && this.isCurrent(ahead, client) && Date.now() - ahead.at < FRESH_MS) return ahead;
+    const known: Known = { actor: client.actor, turn: this.turn, at: Date.now(), read: Promise.all([this.standingOf(client), waysOf(this.env.DB, client.device)]) };
+    // One that fails too early is not the answer for the pulse.
+    known.read.catch(() => {
+      if (this.ahead === known) this.ahead = null;
+    });
+    return (this.ahead = known);
+  }
+  /** False when something changed since, or when they have a newer token. */
+  private isCurrent({ turn, actor }: Known, client: Client) {
+    return turn === this.turn && actor === client.actor;
   }
 
   /** Sets when `out` sends next: at `renewAt`, or sooner when what was asked for is not what is playing. */
@@ -473,6 +596,10 @@ export class DeviceSession extends DurableObject<Env> {
       const soonest = Math.max(out.sentAt + lane.timing.changeMs, this.budget.roomAt(lane));
       out.nextAt = playing ? Math.min(renewAt, soonest) : soonest;
     }
+    clearTimeout(this.reader);
+    this.reader = setTimeout(() => {
+      if (this.output === out) this.know(out);
+    }, out.nextAt - AHEAD_MS - Date.now());
     // The alarm does the same if this timer is lost or late.
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
@@ -504,15 +631,29 @@ export class DeviceSession extends DurableObject<Env> {
     if ('lane' in likely && !out.used?.has(likely.lane)) await wait(this.budget.roomAt(likely.lane) - Date.now());
     let permission: Access | null;
     let lanes: Lane[];
-    try {
-      [permission, lanes] = await Promise.all([this.permissionOf(client), this.connected(client.device).then((lanes) => this.reach(out, lanes))]);
-    } catch {
-      return this.output === out ? this.finish(out, { error: 'credentials_unavailable' }) : { error: 'cancelled' };
+    // Another turn when something changed meanwhile.
+    while (true) {
+      const known = this.know(out);
+      let standing: () => Access | null;
+      let ways: Ways;
+      try {
+        [standing, ways] = await known.read;
+        if (this.output !== out) return { error: 'cancelled' };
+        if (!this.isCurrent(known, client)) continue;
+        lanes = await this.reach(out, await this.lanesOf(client.device, this.learn(ways)));
+      } catch {
+        return this.output === out ? this.finish(out, { error: 'credentials_unavailable' }) : { error: 'cancelled' };
+      }
+      for (const asked of this.asked) await asked;
+      // A rest may have begun meanwhile.
+      while (this.stopping) await this.stopping;
+      if (this.output !== out) return { error: 'cancelled' };
+      if (!this.isCurrent(known, client)) continue;
+      // By the clock of now.
+      permission = standing();
+      break;
     }
-    for (const asked of this.asked) await asked;
-    // A rest may have begun meanwhile.
-    while (this.stopping) await this.stopping;
-    if (this.output !== out) return { error: 'cancelled' };
+    this.ahead = null;
     const now = Date.now();
     if (!permission) return this.finish(out, { error: 'device_not_found' });
     if (client.socket !== null && now - out.heartbeatAt >= HEARTBEAT_MS) return this.finish(out, { error: 'heartbeat_lost' });
@@ -524,7 +665,7 @@ export class DeviceSession extends DurableObject<Env> {
     // Before anything counts as sent, so there may be nothing to stop.
     if (!('lane' in picked)) return this.finish(out, picked);
     const { lane, first } = picked;
-    const { minMs, pulseMs, renewMs } = lane.timing;
+    const { minMs, pulseMs, renewMs } = this.budget.timing(lane);
     if (!out.sent && intensity > 0) {
       out.endsAt = Math.min(out.endsAt + now - out.askedAt, NEVER);
       if (out.startedAt === out.askedAt) out.startedAt = now;
@@ -564,7 +705,7 @@ export class DeviceSession extends DurableObject<Env> {
     course.first = first;
     if (first !== lane.way && !course.failed.includes(first!)) course.failed.push(first!);
     if (shock) {
-      const level = now < out.clearUntil ? null : warningLevel(permission, out.warn, now - (this.warned.get(warnedAs(client)) ?? -Infinity));
+      const level = now < out.clearUntil ? null : warningLevel(permission, out.warn, now - (this.warned.get(countedAs(client)) ?? -Infinity));
       if (level !== null) return this.warn(out, lane, permission.spaceId, level, command.intensity, now);
       out.clearUntil = now + ONE_SHOCK_MS;
     }
@@ -615,7 +756,8 @@ export class DeviceSession extends DurableObject<Env> {
     out.lane = lane;
     (out.used ??= new Set()).add(lane);
     this.last = out.course.way = lane.way;
-    this.budget.spend(lane);
+    this.confirmedAt = null;
+    this.budget.spend(lane, 1, true);
     const result = lane
       .send(command)
       .catch((): SendResult => ({ ok: false, error: 'The provider did not answer', unsure: true }))
@@ -661,7 +803,7 @@ export class DeviceSession extends DurableObject<Env> {
   /** This person had a warning before the shock that goes now. */
   private remember(client: Client, now: number) {
     for (const [person, at] of this.warned) if (now - at >= MAX_WARN * 1000) this.warned.delete(person);
-    this.warned.set(warnedAs(client), now);
+    this.warned.set(countedAs(client), now);
     // Forgetting it in a restart only means one warning more.
     void this.ctx.storage.put('warned', this.warned).catch((error) => console.error('warned', error));
   }
@@ -692,6 +834,8 @@ export class DeviceSession extends DurableObject<Env> {
   private take() {
     const out = this.output;
     this.output = null;
+    this.ahead = null;
+    clearTimeout(this.reader);
     clearTimeout(this.timer);
     if (out?.sent) {
       this.lastCommandAt = Date.now();
@@ -747,22 +891,24 @@ export class DeviceSession extends DurableObject<Env> {
       return result;
     })();
     this.stopping = run;
+    this.confirmedAt = null;
     // A restart during the stop must not bring the output back.
     void this.keep();
     const result = await run;
     if (this.stopping === run) this.stopping = null;
     if (!result.ok) return this.stopFailed(result.error);
     this.last = null;
-    this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: Date.now(), stopUnconfirmed: false, way: null };
+    this.confirmedAt = Date.now();
+    this.shown = { ...this.shown, mode: null, requestedLevel: 0, acknowledgedLevel: 0, lastAckAt: this.confirmedAt, stopUnconfirmed: false, way: null };
     await this.keep();
     return result;
   }
 
-  /** Tells one way, now and again after the pulse still on its way there, until it confirms or another one did. */
+  /** Tells one way, now and again after the pulse still on its way there, until it confirms or another one did. OpenShock is not asked again when it has no requests left. */
   private async stopBy(lane: Lane, sending: Promise<unknown> | null, over: () => boolean): Promise<DriverResult> {
     const attempt = () => {
-      this.budget.spend(lane);
-      return lane.stop().catch((): DriverResult => ({ ok: false, error: 'The provider did not answer' }));
+      this.budget.spend(lane, 1, this.output?.lane === lane);
+      return lane.stop().catch((): SendResult => ({ ok: false, error: 'The provider did not answer' }));
     };
     let result = await attempt();
     if (sending) {
@@ -770,7 +916,7 @@ export class DeviceSession extends DurableObject<Env> {
       result = await attempt();
     }
     for (const ms of STOP_RETRY_MS) {
-      if (result.ok || over() || lane.down) break;
+      if (result.ok || result.limited || over() || lane.down) break;
       await wait(ms);
       if (over()) break;
       result = await attempt();
@@ -816,7 +962,7 @@ export class DeviceSession extends DurableObject<Env> {
     this.ctx.acceptWebSocket(pair[1], [LIVE]);
     pair[1].serializeAttachment({ ...client, socket: crypto.randomUUID(), pressing: false, mustLift: false } satisfies Attachment);
     this.push(pair[1], this.frame(client));
-    this.ctx.waitUntil(this.warm(client.device));
+    this.ctx.waitUntil(this.warm(client));
     return new Response(null, { status: 101, webSocket: pair[0], headers });
   }
 
@@ -838,7 +984,7 @@ export class DeviceSession extends DurableObject<Env> {
     const message = LiveMessageSchema.safeParse(raw);
     if (!message.success) return this.close(ws, 1008, 'Invalid message');
     if (message.data.type === 'auth') return this.renew(ws, message.data.token);
-    if (message.data.type === 'ready') return this.warm(this.attachment(ws).device);
+    if (message.data.type === 'ready') return this.warm(this.attachment(ws));
     if (message.data.type === 'release') {
       this.mark(ws, { pressing: false, mustLift: false });
       return this.lift(ws);
@@ -881,10 +1027,10 @@ export class DeviceSession extends DurableObject<Env> {
     this.push(ws, { type: 'error', ...failure });
   }
 
-  private async warm(device: string) {
+  private async warm(client: Client) {
     try {
-      for (const lane of await this.connected(device)) lane.warm();
-      if (this.hardware) await this.lookFor(this.hardware);
+      for (const lane of await this.connected(client.device)) lane.warm();
+      await this.lookAs(client);
     } catch {
       /* The next command says what is wrong. */
     }
@@ -908,7 +1054,11 @@ export class DeviceSession extends DurableObject<Env> {
     const actor = await (token.startsWith(TOKEN_PREFIX) ? verifyIntegration(this.env.DB, token) : this.verify(token, this.env, page));
     if (!actor || actor.kind !== current.kind || actor.id !== current.id) return this.close(ws, CLOSE_EXPIRED, 'Token refused');
     this.mark(ws, { actor });
-    if (this.output?.client.socket === this.attachment(ws).socket) this.output.client.actor = actor;
+    const out = this.output;
+    if (out?.client.socket !== this.attachment(ws).socket) return;
+    out.client.actor = actor;
+    // What was read ends with the token before.
+    if (this.ahead) this.know(out);
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string) {
@@ -946,6 +1096,7 @@ export class DeviceSession extends DurableObject<Env> {
     const before = cable.phone;
     if (before) this.close(before, 1000, 'Another one opened');
     cable.drop(before);
+    this.confirmedAt = null;
     const pair = new WebSocketPair();
     const phone: Phone = { device, link: actor.id, kind, ...this.cables.next() };
     this.ctx.acceptWebSocket(pair[1], [CABLE]);
@@ -974,8 +1125,11 @@ export class DeviceSession extends DurableObject<Env> {
    * A hold needs a live token. A one-shot was authorised when it was sent, so only the grant or the invitation
    * can end it: a sign-in token lasts a minute, less than what an owner may ask for.
    */
-  private permissionOf({ actor, device, socket }: Client) {
-    return access(this.env.DB, socket === null ? { ...actor, expires: NEVER } : actor, device);
+  private standingOf({ actor, device, socket }: Client) {
+    return readAccess(this.env.DB, socket === null ? { ...actor, expires: NEVER } : actor, device);
+  }
+  private async permissionOf(client: Client) {
+    return (await this.standingOf(client))();
   }
   private attachment(ws: WebSocket) {
     return ws.deserializeAttachment() as Attachment;

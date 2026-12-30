@@ -26,7 +26,7 @@ type Felt = {
   logged?: Promise<void>;
 };
 
-/** Many uses in a row wake the phones only this often. Each of them reads the device, which also asks its provider. */
+/** Many uses in a row wake the phones only this often. Each of them reads the device, which may also ask its provider. */
 const TELL_EVERY_MS = 10_000;
 export const who = ({ actor }: Client) =>
   actor.kind === 'device_key'
