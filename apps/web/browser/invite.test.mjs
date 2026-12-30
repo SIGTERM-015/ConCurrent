@@ -512,6 +512,21 @@ it('a webhook is not with people, and has one permission', async () => {
   expect(member('webhook:h1').grants).toEqual({ [ids[1]]: { ...GRANT, maxIntensity: 9 } });
 });
 
+it('a link that the server cannot read any more is not there to copy, and can be paused and revoked', async () => {
+  world('Collar');
+  const link = { kind: 'guest', name: 'Fiesta', grant: { ...GRANT }, devices: [w.devices[0].id], unreadable: true };
+  w.invitations.set('AAAA-BBBB-CCCC', link);
+  const page = await open(PHONE, { path: '/#/access' });
+  await page.getByRole('switch', { name: /Fiesta/ }).click();
+  await until(() => link.grant.paused === true);
+  await page.getByRole('link', { name: /^Fiesta/ }).click();
+  await page.getByText('No se puede copiar').waitFor();
+  expect([await page.locator('.code').count(), await page.getByLabel('Enlace de invitación').count(), await page.getByRole('button', { name: 'Copiar' }).count()]).toEqual([0, 0, 0]);
+  await page.getByRole('button', { name: 'Anular' }).click();
+  await page.locator('.action.danger').click();
+  await until(() => w.invitations.size === 0);
+});
+
 it('copies the link and hands it to the share menu', async () => {
   world('Collar');
   w.invitations.set('AAAA-BBBB-CCCC', { kind: 'member', name: 'Vera', grant: { ...GRANT }, devices: [w.devices[0].id] });

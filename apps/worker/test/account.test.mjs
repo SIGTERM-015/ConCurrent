@@ -60,8 +60,8 @@ it('takes someone out of the spaces of others, and those stay', async () => {
   await use(other);
   const key = await json(f.device + '/keys', leo, 'POST', { name: 'Widget', shot: vibrate }, 201);
   await use(key.secret);
-  const { id } = await w.invite(f, { kind: 'member', grant });
-  await json(`/invitations/${id}/accept`, leo, 'POST');
+  const { code } = await w.invite(f, { kind: 'member', grant });
+  await json(`/invitations/${code}/accept`, leo, 'POST');
 
   await json('/me', leo, 'DELETE', undefined, 204);
   expect((await json(f.space + '/people')).map((m) => m.userId).sort()).toEqual(['owner', 'x:leo']);
@@ -157,8 +157,8 @@ it('waits for a device to confirm its stop, unless told to go on', async () => {
 
 it('is only for a person with an account', async () => {
   const f = await w.fixture();
-  const { id } = await w.invite(f, { kind: 'guest', grant });
-  await json('/me', 'cg_' + id, 'DELETE', undefined, 403);
+  const { code } = await w.invite(f, { kind: 'guest', grant });
+  await json('/me', 'cg_' + code, 'DELETE', undefined, 403);
   const key = await json(f.device + '/keys', owner, 'POST', { name: 'Widget', shot: vibrate }, 201);
   await json('/me', key.secret, 'DELETE', undefined, 403);
   await json(f.device);

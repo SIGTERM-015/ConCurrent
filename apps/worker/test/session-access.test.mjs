@@ -240,8 +240,8 @@ it('pauses one person and leaves the others alone', async () => {
 
 it('cuts a public link that is taken back without waiting for the next pulse', async () => {
   const f = await w.linked();
-  const { id } = await w.invite(f, { kind: 'guest', grant });
-  const s = await w.live(f, 'cg_' + id + '_phone');
+  const { id, code } = await w.invite(f, { kind: 'guest', grant });
+  const s = await w.live(f, 'cg_' + code + '_phone');
   s.hold(20);
   await until(() => outputs().length);
   const asked = Date.now();

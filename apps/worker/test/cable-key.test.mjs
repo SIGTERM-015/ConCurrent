@@ -165,7 +165,7 @@ it('lets nobody else take the orders', async () => {
   const plain = await make({});
   const widget = await make({ shot: { mode: 'vibrate', intensity: 20, durationMs: 500 } });
   const notice = await make({ notice: { push: 'https://fcm.googleapis.com/fcm/send/a' } });
-  for (const [name, who] of Object.entries({ owner: w.owner, member, guest: 'cg_' + link.id, plain, widget, notice }))
+  for (const [name, who] of Object.entries({ owner: w.owner, member, guest: 'cg_' + link.code, plain, widget, notice }))
     expect(await upgrade(f, bearer(who)), name).toBe(403);
   expect(await upgrade(other, bearer(secret))).toBe(403);
   for (const headers of [{}, bearer('ck_' + 'x'.repeat(43)), { 'Sec-WebSocket-Protocol': 'concurrent.v1, bearer.ck_' + 'x'.repeat(43) }]) expect(await upgrade(f, headers)).toBe(401);
@@ -237,7 +237,7 @@ it('tells the number of the shocker to its owner only, and a share has none', as
   const link = await w.invite(f, { kind: 'guest', grant });
   expect(await w.json(f.device)).toMatchObject({ shocker: 1001 });
   expect((await w.json('/devices')).find(({ id }) => id === f.id)).toMatchObject({ shocker: 1001 });
-  for (const who of [member, 'cg_' + link.id]) {
+  for (const who of [member, 'cg_' + link.code]) {
     expect(await w.json(f.device, who)).toMatchObject({ shocker: null, ways: [WIFI] });
     expect(await w.json('/devices', who)).toMatchObject([{ id: f.id, shocker: null }]);
   }

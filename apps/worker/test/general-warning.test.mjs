@@ -28,7 +28,7 @@ it('reaches a person, a link, a key, a widget and a webhook on every device, and
   const { json, call, owner } = b.w;
   const f = await b.w.linked();
   const vera = await b.w.join(f, 'vera', all);
-  const made = async (kind) => (await b.w.invite(f, { kind, grant: all })).id;
+  const made = async (kind) => (await b.w.invite(f, { kind, grant: all })).code;
   const [link, key] = ['cg_' + (await made('guest')), 'cc_sk_' + (await made('key'))];
   const widget = (await json(f.device + '/keys', vera, 'POST', { name: 'Widget', shot: shock }, 201)).secret;
   const hook = await json(f.device + '/webhooks', owner, 'POST', { name: 'Tips', rules: [{ when: [], command: shock }], grant: { ...all, webhooks: true } }, 201);

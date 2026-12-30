@@ -45,6 +45,23 @@ export class DeviceSession extends Base {
   instance() {
     return this.born;
   }
+  /** What the release before kept of a link: its code as its id, and nothing else. */
+  async asBefore(code: string) {
+    const { ctx } = this as any;
+    for (const ws of ctx.getWebSockets('live')) {
+      const { actor, ...rest } = ws.deserializeAttachment();
+      const { hash: _, ...plain } = actor;
+      ws.serializeAttachment({ ...rest, actor: { ...plain, id: code } });
+    }
+    const kept = (...words: string[]) => new Map(words.map((word) => [word + 'guest:' + code, { count: 5, at: Date.now() }]));
+    await Promise.all([ctx.storage.put('warned', new Map([['guest:' + code, Date.now()]])), ctx.storage.put('idle', kept('stop ', 'look ')), ctx.storage.put('rows', kept(''))]);
+  }
+  /** All that is kept of the device outside of D1, as text. */
+  async kept() {
+    const { ctx } = this as any;
+    const plain = (_: string, value: unknown) => (value instanceof Map ? [...value] : value);
+    return JSON.stringify([[...(await ctx.storage.list())], ctx.getWebSockets().map((ws: WebSocket) => ws.deserializeAttachment())], plain);
+  }
   crash() {
     (this as any).ctx.abort('injected restart');
   }
@@ -110,12 +127,15 @@ export default {
   async fetch(req: Request, env: any, ctx: any) {
     const url = new URL(req.url);
     if (url.pathname !== '/__faults') return (worker as any).fetch(req, env, ctx);
-    const { set, crash, instance, hub, hubCrash } = (await req.json()) as any;
+    const { set, crash, instance, asBefore, order, kept, hub, hubCrash } = (await req.json()) as any;
     if (set) Object.assign(p, set);
     const of = (id: string) => env.SESSIONS.get(env.SESSIONS.idFromName(id));
     if (crash) await of(crash).crash().catch(() => {});
+    if (asBefore) await of(asBefore.device).asBefore(asBefore.code);
+    // An order as a Worker hands it to the session of its device.
+    if (order) return Response.json(await of(order.client.device).command(order.client, order.command));
     const hubOf = (id: string) => env.HUBS.get(env.HUBS.idFromName(id));
     if (hubCrash) await hubOf(hubCrash).crash().catch(() => {});
-    return Response.json({ arrivals: p.arrivals, instance: instance && (await of(instance).instance()), hub: hub && (await hubOf(hub).kept()) });
+    return Response.json({ arrivals: p.arrivals, instance: instance && (await of(instance).instance()), kept: kept && (await of(kept).kept()), hub: hub && (await hubOf(hub).kept()) });
   },
 };

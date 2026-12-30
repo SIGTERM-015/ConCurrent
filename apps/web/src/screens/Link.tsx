@@ -23,7 +23,7 @@ export type Kind = InvitationView['kind'];
 /** `at` is its place in the addresses of this page: enough to find it, and far from enough to know its code, which is what opens it. An address stays in the history of a browser. */
 export type Sent = InvitationView & { spaceId: string; at: string };
 export async function sentOf(spaceId: string, link: InvitationView): Promise<Sent> {
-  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(link.id)));
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(link.code ?? link.id)));
   return { ...link, spaceId, at: [...hash.slice(0, 3)].map((byte) => byte.toString(16).padStart(2, '0')).join('') };
 }
 
@@ -95,7 +95,7 @@ export function Link({ api, link, devices, at, fresh, onChanged, problem }: Prop
   const [copied, setCopied] = useState('');
   const [revoking, setRevoking] = useState(false);
   const here = useHere();
-  const { id, spaceId, kind, grant, own } = link;
+  const { id, code, spaceId, kind, grant, own } = link;
   const key = kind === 'key';
   const name = linkName(link);
   const opens = devices.filter((d) => link.devices.includes(d.id));
@@ -154,13 +154,12 @@ export function Link({ api, link, devices, at, fresh, onChanged, problem }: Prop
         {problem}
       </Under>
     );
-  const url = linkOf(link);
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => setCopied(text), () => toast(t('No se ha podido copiar. Cópialo a mano.', 'Could not copy it. Copy it by hand.')));
   return (
     <Under class="people" back={ACCESS} title={name}>
-      <p class="says">{[kind === 'guest' && t('Cualquiera que tenga el enlace', 'Anyone with the link'), stateText(link)].filter(Boolean).join(' · ')}</p>
-      {key ? (
-        ([[t('Clave', 'Key'), keyOf(link)], [t('Dirección de la API', 'API address'), `${location.origin}/api/v1`], ['OpenAPI', `${location.origin}/openapi.json`], [t('Dirección MCP, para una IA', 'MCP address, for an AI'), `${location.origin}/mcp`]] as const).map(([label, value]) => (
+      <p class="says">{[kind === 'guest' && t('Cualquiera que tenga el enlace', 'Anyone with the link'), stateText(link), code === null && t('No se puede copiar', 'Cannot be copied')].filter(Boolean).join(' · ')}</p>
+      {code === null ? null : key ? (
+        ([[t('Clave', 'Key'), keyOf(code)], [t('Dirección de la API', 'API address'), `${location.origin}/api/v1`], ['OpenAPI', `${location.origin}/openapi.json`], [t('Dirección MCP, para una IA', 'MCP address, for an AI'), `${location.origin}/mcp`]] as const).map(([label, value]) => (
           <div class="between" key={label}>
             <Field label={label} grow value={value} />
             <button class="plain" aria-label={`${COPY} ${label}`} onClick={() => copy(value)}>
@@ -170,16 +169,16 @@ export function Link({ api, link, devices, at, fresh, onChanged, problem }: Prop
         ))
       ) : (
         <>
-          <p class="code">{id}</p>
-          <Field value={url} aria-label={t('Enlace de invitación', 'Invitation link')} />
+          <p class="code">{code}</p>
+          <Field value={linkOf(code)} aria-label={t('Enlace de invitación', 'Invitation link')} />
           <div class="actions">
             {'share' in navigator && (
               // Closing the share menu without choosing is not a failure.
-              <button class="action" onClick={() => navigator.share({ url }).catch(() => {})}>
+              <button class="action" onClick={() => navigator.share({ url: linkOf(code) }).catch(() => {})}>
                 {t('Enviar', 'Send')}
               </button>
             )}
-            <button class={'share' in navigator ? 'plain' : 'action'} onClick={() => copy(url)}>
+            <button class={'share' in navigator ? 'plain' : 'action'} onClick={() => copy(linkOf(code))}>
               {copied ? COPIED : COPY}
             </button>
           </div>

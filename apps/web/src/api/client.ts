@@ -86,9 +86,9 @@ export function defaultMode(device: Pick<DeviceView, 'grant' | 'owner'>): Mode |
   return allowedModes(device).find((mode) => mode !== 'shock') ?? null;
 }
 
-export const linkOf = ({ id }: Pick<InvitationView, 'id'>) => `${location.origin}/g/${id}`;
+export const linkOf = (code: string) => `${location.origin}/g/${code}`;
 /** What a program sends as its bearer token. */
-export const keyOf = ({ id }: Pick<InvitationView, 'id'>) => API_KEY_PREFIX + id;
+export const keyOf = (code: string) => API_KEY_PREFIX + code;
 
 /** A browser cannot set headers on a WebSocket. The subprotocol keeps the token out of the URL. */
 export function openSocket(path: string, token: string) {
@@ -136,8 +136,8 @@ export async function loadConfig(fetcher: Fetcher = browserFetch): Promise<Confi
 }
 
 /** What a link offers, for someone who may not have an account yet. */
-export async function loadInvitation(id: string, fetcher: Fetcher = browserFetch): Promise<InvitationPreview> {
-  const res = await fetcher(`/api/v1/invitations/${enc(id)}`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
+export async function loadInvitation(code: string, fetcher: Fetcher = browserFetch): Promise<InvitationPreview> {
+  const res = await fetcher(`/api/v1/invitations/${enc(code)}`, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
   if (!res.ok) throw new ApiError(res.status, res.status === 404 ? 'invitation_not_found' : 'unexpected_answer');
   return InvitationPreviewSchema.parse(await res.json());
 }
@@ -275,8 +275,8 @@ export class HttpClient {
   }
 
   /** Take the invitation of a link into this account. Answers with the devices it opens. */
-  async acceptInvitation(id: string) {
-    return (await this.read(InvitationAcceptedSchema, 'POST', `/invitations/${enc(id)}/accept`)).deviceIds;
+  async acceptInvitation(code: string) {
+    return (await this.read(InvitationAcceptedSchema, 'POST', `/invitations/${enc(code)}/accept`)).deviceIds;
   }
 
   /** What an integration asks for. `search` is the query it sent the person with. */

@@ -11,7 +11,7 @@ export async function page(c: Context<AppEnv>) {
   const { origin, pathname } = new URL(c.req.url);
   const code = invitationCode(/^\/g\/([^/]+)\/?$/.exec(pathname)?.[1] ?? '');
   // The page must open even when the database does not answer.
-  const invitation = code ? await previewOf(c.env.DB, code).catch(() => null) : null;
+  const invitation = code ? await previewOf(c.env, code).catch(() => null) : null;
   const found = await c.env.ASSETS.fetch(new Request(origin + '/'));
   const set = (property: string, content: string) =>
     [`meta[property="og:${property}"]`, { element: (el: Element) => void el.setAttribute('content', content) }] as const;

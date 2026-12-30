@@ -64,7 +64,7 @@ import {
   strictestWarn,
   invitationCode,
 } from '@concurrent/core';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname } from 'node:path';
@@ -270,9 +270,9 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
 
   function actorOf(token) {
     if (token.startsWith(GUEST_PREFIX)) {
-      const [id] = token.slice(GUEST_PREFIX.length).split('_');
-      const invitation = w.invitations.get(id);
-      return invitation?.kind === 'guest' && opens(invitation) ? { kind: 'guest', id, expires: Number.MAX_SAFE_INTEGER, invitation } : null;
+      const [code] = token.slice(GUEST_PREFIX.length).split('_');
+      const invitation = w.invitations.get(code);
+      return invitation?.kind === 'guest' && opens(invitation) ? { kind: 'guest', id: idOf(code), expires: Number.MAX_SAFE_INTEGER, invitation } : null;
     }
     try {
       const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
@@ -316,15 +316,18 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
     return { id, name, spaceId, kind, owner, grant, ownerName, ...(owner ? { told: false, takes: null } : toldOf(memberOf(spaceId, actor.id), id)), worn: device.worn, warn: device.warn, ownWarn: owner && device.ownWarn, paused: device.paused, pausedUntil: device.pausedUntil, linked: isLinked(id), ways, shocker: owner ? numberOf(id) : null, online: ways.some((o) => o.online) ? true : ways.length && ways.every((o) => o.online === false) ? false : null, lastUse: (owner && w.uses[0]) || null };
   };
 
-  const linkView = (id) => {
-    const { kind, name = null, grant, devices, own = {} } = w.invitations.get(id);
-    return { id, kind, name, grant, devices, own };
+  /** `w.invitations` has them by their code, which their id does not say. */
+  const idOf = (code) => createHash('sha256').update('id of ' + code).digest('hex');
+  const codeOf = (id) => [...w.invitations.keys(), ...w.revoked].find((code) => idOf(code) === id);
+  const linkView = (code) => {
+    const { kind, name = null, grant, devices, own = {}, unreadable = false } = w.invitations.get(code);
+    return { id: idOf(code), code: unreadable ? null : code, kind, name, grant, devices, own };
   };
   /** Whether it still gives something, each device until its own end. */
   const opens = (invitation) => invitation.devices.some((id) => w.devices.some((d) => d.id === id) && !isOver(grantOn(invitation, id)));
   /** A link of this space that nobody took. */
-  const linkIn = (spaceId, id) => {
-    const link = w.invitations.get(id);
+  const linkIn = (spaceId, code) => {
+    const link = w.invitations.get(code);
     return link && !link.usedBy && opens(link) && w.devices.some((d) => d.spaceId === spaceId && link.devices.includes(d.id)) ? link : null;
   };
   /**
@@ -344,8 +347,8 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
   const integrationView = ({ id, name, returnsTo, modes, mcp = false, userId, grants }, device, actor) => ({
     id, name, returnsTo, modes, mcp, mine: userId === actor.id, userName: w.members.find((m) => m.userId === userId)?.name ?? null, grant: grants[device],
   });
-  function previewOf(id) {
-    const invitation = w.invitations.get(id);
+  function previewOf(code) {
+    const invitation = w.invitations.get(code);
     if (!invitation || invitation.kind === 'key' || !opens(invitation)) return fail(404, 'invitation_not_found');
     const devices = w.devices.filter((d) => invitation.devices.includes(d.id));
     const ownerName = w.members.find((m) => m.userId === w.spaces.find((s) => s.id === devices[0].spaceId).ownerId)?.name ?? null;
@@ -518,22 +521,22 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         return ok(InvitationViewSchema, linkView(link), 201);
       }
       case 'PUT spaces/:id/invitations/:id': {
-        const invitation = linkIn(id, subId);
+        const invitation = linkIn(id, codeOf(subId));
         if (!invitation) return fail(404, 'invitation_not_found');
         const { grant, own } = read(InvitationChangeSchema);
         if ([[grant, invitation.grant], ...Object.entries(own ?? {}).map(([d, one]) => [one, grantOn(invitation, d)])].some(([next, before]) => isOver(next) && next.expiresAt !== before.expiresAt)) return fail(400, 'expired');
         Object.assign(invitation, { grant, own });
         invitation.devices.forEach(changedOn);
-        return ok(InvitationViewSchema, linkView(subId));
+        return ok(InvitationViewSchema, linkView(codeOf(subId)));
       }
       case 'PATCH spaces/:id/invitations/:id': {
-        const invitation = linkIn(id, subId);
+        const invitation = linkIn(id, codeOf(subId));
         if (!invitation) return fail(404, 'invitation_not_found');
         const { paused } = read(PauseSchema);
         invitation.grant = pausedAs(invitation.grant, paused);
         if (invitation.own) invitation.own = Object.fromEntries(Object.entries(invitation.own).map(([device, one]) => [device, pausedAs(one, paused)]));
         invitation.devices.forEach(changedOn);
-        return ok(InvitationViewSchema, linkView(subId));
+        return ok(InvitationViewSchema, linkView(codeOf(subId)));
       }
       case 'POST invitations/:id/accept': {
         const invitation = w.invitations.get(id);
@@ -553,11 +556,13 @@ export async function startServer(port, dist = process.env.DIST ? pathToFileURL(
         if (!memberOf(id, subId)) return fail(404, 'not_found');
         w.members = w.members.filter((m) => m !== memberOf(id, subId));
         return none;
-      case 'DELETE spaces/:id/invitations/:id':
-        if (w.invitations.get(subId)?.usedBy) return fail(409, 'invitation_used');
-        if (w.invitations.delete(subId)) w.revoked.push(subId);
+      case 'DELETE spaces/:id/invitations/:id': {
+        const code = codeOf(subId);
+        if (w.invitations.get(code)?.usedBy) return fail(409, 'invitation_used');
+        if (w.invitations.delete(code)) w.revoked.push(code);
         // Once more does no harm.
-        return w.revoked.includes(subId) ? none : fail(404, 'not_found');
+        return w.revoked.includes(code) ? none : fail(404, 'not_found');
+      }
       case 'PATCH spaces/:id/members/:id': {
         const member = memberOf(id, subId);
         if (!member) return fail(404, 'not_found');

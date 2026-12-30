@@ -2,6 +2,7 @@
 // What is sent goes through the same rules as in the offline panel, so the screens behave, and reaches no device.
 import {
   changed,
+  invitationCode,
   OWNER_GRANT,
   type ConnectionInput,
   type ConnectionView,
@@ -195,7 +196,7 @@ export class DemoClient implements ApiClient {
   }
   /** Its link opens nothing: there is nobody on the other side of a demo. */
   async inviteTo(_spaceId: string, { kind, name = '', grant: next, devices, own = {} }: Invitation) {
-    const link: InvitationView = { id: id(), kind, name: name || null, grant: next, devices, own };
+    const link: InvitationView = { id: id(), code: invitationCode(id().replaceAll('-', '').slice(0, 12)), kind, name: name || null, grant: next, devices, own };
     this.sent.unshift(link);
     return structuredClone(link);
   }

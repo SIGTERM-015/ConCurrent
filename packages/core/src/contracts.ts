@@ -136,16 +136,21 @@ export const WornChangeSchema = z
 /** PUT /api/v1/devices/:id/told, by the person the owner chose to tell. */
 export const ToldAnswerSchema = z.object({ takes: z.boolean() });
 
-/** An invitation that can still be used. Its id is the code people share, the link is `/g/<id>`, the bearer token of a guest is `cg_<id>` and that of a program `cc_sk_<id>`. */
+/**
+ * An invitation that can still be used. Its code is what people share: the link is `/g/<code>`, the bearer token of a guest is
+ * `cg_<code>` and that of a program `cc_sk_<code>`. The id only names it, and opens nothing.
+ */
 export const InvitationViewSchema = z.object({
   id: z.string().min(1),
+  /** Null when the server cannot read it any more. It still works, and can be taken back. */
+  code: z.string().min(1).nullable(),
   kind: InvitationSchema.shape.kind,
   name: z.string().nullable(),
   grant: GrantSchema,
   devices: z.array(z.string()),
   own: z.record(z.string(), GrantSchema).default({}),
 });
-/** GET /api/v1/invitations/:id. Public: what a link opens, for someone who may have no account. */
+/** GET /api/v1/invitations/:code. Public: what a link opens, for someone who may have no account. */
 export const InvitationPreviewSchema = z.object({
   kind: z.enum(['member', 'guest']),
   ownerName: z.string().nullable(),
@@ -155,7 +160,7 @@ export const InvitationPreviewSchema = z.object({
   own: z.array(z.object({ device: z.string(), grant: GrantSchema })).default([]),
   used: z.boolean(),
 });
-/** POST /api/v1/invitations/:id/accept */
+/** POST /api/v1/invitations/:code/accept */
 export const InvitationAcceptedSchema = z.object({ deviceIds: z.array(z.string()) });
 
 /** A public name: not an address, and not a name of an inside network. For what the server reads because somebody typed where. */

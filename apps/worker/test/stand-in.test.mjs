@@ -16,7 +16,7 @@ const cable = { name: 'Pixel', cable: { shocker: 1001 } };
 const LIMIT = 'PUT /spaces/{space}/members/vera/grant';
 const ON_COLLAR = '/devices/{collar}/grants/vera';
 const ON_BAND = '/devices/{band}/grants/vera';
-/** Who asks, what for, the body, and the name that the id in the answer has in the ones that come next. */
+/** Who asks, what for, the body, and the name that the id in the answer has in the ones that come next. Its code, if it has one, is `{<name>Code}`. */
 const REQUESTS = [
   // An owner with two devices
   ['ada', 'GET /me'],
@@ -30,12 +30,12 @@ const REQUESTS = [
   // Somebody with a link, on two levels
   ['ada', 'POST /spaces/{space}/invitations', { kind: 'member', name: 'Vera', devices: ['{collar}', '{band}'], grant, own: { '{band}': { ...grant, maxIntensity: 10 } } }, 'link'],
   ['ada', 'GET /spaces/{space}/invitations'],
-  ['nobody', 'GET /invitations/{link}'],
-  ['ada', 'POST /invitations/{link}/accept'],
-  ['vera', 'POST /invitations/{link}/accept'],
-  ['vera', 'POST /invitations/{link}/accept'],
-  ['leo', 'POST /invitations/{link}/accept'],
-  ['nobody', 'GET /invitations/{link}'],
+  ['nobody', 'GET /invitations/{linkCode}'],
+  ['ada', 'POST /invitations/{linkCode}/accept'],
+  ['vera', 'POST /invitations/{linkCode}/accept'],
+  ['vera', 'POST /invitations/{linkCode}/accept'],
+  ['leo', 'POST /invitations/{linkCode}/accept'],
+  ['nobody', 'GET /invitations/{linkCode}'],
   ['ada', 'DELETE /spaces/{space}/invitations/{link}'],
   ['ada', 'PATCH /spaces/{space}/invitations/{link}', { paused: true }],
   ['ada', 'GET /spaces/{space}/invitations'],
@@ -135,27 +135,27 @@ const REQUESTS = [
   ['ada', 'PUT /devices/{collar}/told/nobody'],
   // A public link and a key
   ['ada', 'POST /spaces/{space}/invitations', { kind: 'guest', devices: ['{collar}'], grant }, 'open'],
-  ['{open}', 'GET /me'],
-  ['{open}', 'GET /devices'],
-  ['{open}', 'POST /devices/{collar}/commands', vibrate],
-  ['{open}', 'GET /devices/{band}'],
-  ['{open}', 'GET /devices/{collar}/keys'],
-  ['{open}', 'PATCH /people/vera', { paused: true }],
+  ['{openCode}', 'GET /me'],
+  ['{openCode}', 'GET /devices'],
+  ['{openCode}', 'POST /devices/{collar}/commands', vibrate],
+  ['{openCode}', 'GET /devices/{band}'],
+  ['{openCode}', 'GET /devices/{collar}/keys'],
+  ['{openCode}', 'PATCH /people/vera', { paused: true }],
   ['ada', 'PATCH /spaces/{space}/invitations/{open}', { paused: true }],
-  ['{open}', 'GET /devices'],
+  ['{openCode}', 'GET /devices'],
   ['ada', 'PUT /spaces/{space}/invitations/{open}', { grant: { ...grant, maxIntensity: 15 } }],
   ['ada', 'PUT /spaces/{space}/invitations/{open}', { grant: { ...grant, expiresAt: PAST } }],
-  ['vera', 'POST /invitations/{open}/accept'],
+  ['vera', 'POST /invitations/{openCode}/accept'],
   ['ada', 'DELETE /spaces/{space}/invitations/{open}'],
   ['ada', 'DELETE /spaces/{space}/invitations/{open}'],
   ['ada', 'DELETE /spaces/{space}/invitations/nothing'],
-  ['{open}', 'GET /me'],
-  ['nobody', 'GET /invitations/{open}'],
+  ['{openCode}', 'GET /me'],
+  ['nobody', 'GET /invitations/{openCode}'],
   ['ada', 'POST /spaces/{space}/invitations', { kind: 'guest', devices: ['{collar}'], grant: { ...grant, expiresAt: PAST } }],
   ['ada', 'POST /spaces/{space}/invitations', { kind: 'guest', devices: ['nothing'], grant }],
   ['ada', 'POST /spaces/{space}/invitations', { kind: 'key', devices: ['{collar}'], grant }, 'key'],
-  ['nobody', 'GET /invitations/{key}'],
-  ['vera', 'POST /invitations/{key}/accept'],
+  ['nobody', 'GET /invitations/{keyCode}'],
+  ['vera', 'POST /invitations/{keyCode}/accept'],
   // Buttons, and the hub on a cable
   ['vera', 'POST /devices/{collar}/keys', { name: 'Widget', shot: { mode: 'vibrate', intensity: 20, durationMs: 500 } }, 'widget'],
   ['vera', 'POST /devices/{collar}/keys', { name: 'Widget', shot: { mode: 'shock', intensity: 20, durationMs: 500 } }],
@@ -233,7 +233,7 @@ const REQUESTS = [
   // Going
   ['ada', 'DELETE /spaces/{space}/members/vera'],
   ['vera', 'GET /devices'],
-  ['vera', 'POST /invitations/{link}/accept'],
+  ['vera', 'POST /invitations/{linkCode}/accept'],
   ['ada', 'DELETE /devices/{band}'],
   ['ada', 'GET /devices/{band}'],
   ['ada', 'DELETE /me'],
@@ -243,7 +243,8 @@ const REQUESTS = [
 
 /** What the stand-in leaves out: each test writes the history, and the page reads none of the others. */
 const NOT_THERE = ['lastUse', 'cable', 'space', 'visitor'];
-const isId = /^(?:[0-9a-f]{8}-[0-9a-f-]{27}|[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})$/;
+const isCode = /^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/;
+const isId = /^(?:[0-9a-f]{8}-[0-9a-f-]{27}|[0-9a-f]{64})$/;
 /** One of the two servers, with the names of the ids that it gave. */
 function side(ask) {
   const ids = {};
@@ -254,13 +255,13 @@ function side(ask) {
     if (['createdAt', 'lastAckAt', 'expires', 'secret'].includes(key)) return typeof value;
     if (typeof value !== 'string') return value;
     const name = Object.keys(ids).find((one) => ids[one] === value);
-    return name ? `{${name}}` : isId.test(value) ? 'an id' : value;
+    return name ? `{${name}}` : isId.test(value) ? 'an id' : isCode.test(value) ? 'a code' : value;
   };
   return async ([who, what, body, name]) => {
     const [method, path] = fill(what).split(' ');
     const response = await ask(path, fill(who), method, body && fill(JSON.stringify(body)));
     const answer = response.status === 204 ? null : await response.json();
-    if (name) ids[name] = answer.id;
+    if (name) Object.assign(ids, { [name]: answer.id }, answer.code && { [name + 'Code']: answer.code });
     return { status: response.status, ...plain({ answer }) };
   };
 }
@@ -268,7 +269,7 @@ function side(ask) {
 const flat = (value, at = '') => (value && typeof value === 'object' && Object.keys(value).length ? Object.assign({}, ...Object.entries(value).map(([key, one]) => flat(one, `${at}.${key}`))) : { [at]: JSON.stringify(value) });
 const headers = (jwt) => ({ Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' });
 /** A person by their name, or whoever has a link. */
-const guestOf = (who) => (isId.test(who) ? `cg_${who}_phone` : null);
+const guestOf = (who) => (isCode.test(who) ? `cg_${who}_phone` : null);
 
 it('the stand-in of the browser tests answers what this server does', async () => {
   const theirs = side((path, who, method, body) => fetch(standIn.origin + '/api/v1' + path, { method, headers: headers(guestOf(who) ?? standIn.token(who)), body }));

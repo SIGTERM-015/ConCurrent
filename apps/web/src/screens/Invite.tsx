@@ -40,8 +40,8 @@ const DraftSchema = z.object({
   own: z.record(z.string(), GrantSchema).default({}),
   /** How long a public link or a key lasts. 0 has no end. */
   hours: z.number().default(0),
-  /** The last try to make it, whose answer may never have come: when, which links there were before and what was chosen. */
-  sent: z.object({ at: z.number(), known: z.array(z.string()), choices: z.string(), invitation: InvitationSchema }).optional(),
+  /** The last try to make it, whose answer may never have come: when, which links there were before, by their place, and what was chosen. */
+  sent: z.object({ at: z.number(), there: z.array(z.string()), choices: z.string(), invitation: InvitationSchema }).optional(),
   /** Where the link that it became is. */
   made: z.string().optional(),
 });
@@ -223,14 +223,15 @@ export function Invite({ api, userId, devices, kind: only, base, at, back: from,
     void run(async () => {
       if (kind !== 'key' && chosen[0]!.ownerName === null && draft.mine.trim()) await api.renameMember(spaceId!, userId, draft.mine.trim());
       const { sent } = latest.current;
-      let links = await api.links(spaceId!);
-      const before = () => sent && links.find((link) => !sent.known.includes(link.id) && isOf(link, sent.invitation));
+      const read = async () => Promise.all((await api.links(spaceId!)).map((link) => sentOf(spaceId!, link)));
+      let links = await read();
+      const before = () => sent && links.find((link) => !sent.there.includes(link.at) && isOf(link, sent.invitation));
       // The answer to the last try never came, so it may be about to appear.
       while (sent && !before() && Date.now() < sent.at + SETTLED_MS) {
         await new Promise((done) => setTimeout(done, 500));
-        links = await api.links(spaceId!);
+        links = await read();
       }
-      let link = before();
+      let link: InvitationView | undefined = before();
       if (link && sent!.choices !== choices) {
         // Nobody has seen it, and it allows something else.
         await api.revokeInvitation(spaceId!, link.id);
@@ -238,7 +239,7 @@ export function Invite({ api, userId, devices, kind: only, base, at, back: from,
         link = undefined;
       }
       if (!link) {
-        choose({ sent: { at: Date.now(), known: links.map((one) => one.id), choices, invitation } });
+        choose({ sent: { at: Date.now(), there: links.map((one) => one.at), choices, invitation } });
         link = await api.inviteTo(spaceId!, invitation).catch((e) => {
           // The server said no, so there is none. When it breaks there may be one.
           if (e instanceof ApiError && e.status < 500) choose({ sent: undefined });

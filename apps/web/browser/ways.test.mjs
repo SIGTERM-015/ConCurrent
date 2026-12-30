@@ -149,7 +149,8 @@ it('shows the way that plays while somebody else holds it', async () => {
   await via(ada);
   await ada.locator('label', { hasText: 'Wi-Fi' }).getByText('En uso').waitFor();
   await touch.up(1);
-  await ada.getByText('En uso').waitFor({ state: 'detached' });
+  // Three places say it, and `waitFor` takes only one.
+  await until(async () => (await ada.getByText('En uso').count()) === 0);
 });
 
 it('somebody it is shared with chooses too', async () => {
